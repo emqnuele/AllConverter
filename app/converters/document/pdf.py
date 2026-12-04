@@ -29,9 +29,13 @@ _MAX_RENDER_PAGES = 2000
 
 def safe_dpi(page: pymupdf.Page, dpi: int) -> int:
     """Lower the dpi so one rendered page stays within a fixed pixel budget."""
+    if page.rect.width > 14400 or page.rect.height > 14400:
+        raise ConversionError("A page in this PDF is too large to render.")
     area_pt = max(1.0, page.rect.width * page.rect.height)
     max_dpi = int(72 * (_RENDER_PIXEL_BUDGET / area_pt) ** 0.5)
-    return max(18, min(dpi, max_dpi))
+    if max_dpi < 18:
+        raise ConversionError("A page in this PDF is too large to render.")
+    return min(dpi, max_dpi)
 
 
 def page_range(doc: pymupdf.Document, spec: str | None) -> list[int]:
