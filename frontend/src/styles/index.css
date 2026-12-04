@@ -1,0 +1,152 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Outfit Variable", "Outfit", ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-sunken: #f1f3f6;
+  --color-line: #e4e7ec;
+  --color-ink: #121620;
+  --color-ink-2: #3d4451;
+  --color-mute: #6b7280;
+  --color-faint: #9aa1ad;
+  --color-accent: #0e7c8f;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: #e3f3f6;
+  --color-ok: #15803d;
+  --color-ok-soft: #e7f6ec;
+  --color-bad: #c2410c;
+  --color-bad-soft: #fdf0e8;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  .dark {
+    --color-canvas: #07080c;
+    --color-surface: #0e1016;
+    --color-sunken: #14171f;
+    --color-line: #1d212b;
+    --color-ink: #e9edf3;
+    --color-ink-2: #c3c9d4;
+    --color-mute: #7d8594;
+    --color-faint: #565e6c;
+    --color-accent: #22c3e6;
+    --color-accent-ink: #04141a;
+    --color-accent-soft: #0b2a33;
+    --color-ok: #4ade80;
+    --color-ok-soft: #0f2a1a;
+    --color-bad: #fb923c;
+    --color-bad-soft: #2d1a0d;
+  }
+
+  html {
+    /* anchors land below the sticky header instead of under it */
+    scroll-padding-top: 4.5rem;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.5;
+    letter-spacing: 0.002em;
+    /* theme switches ease rather than flash */
+    transition: background-color 0.3s ease, color 0.2s ease;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@layer components {
+  .surface {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 12px 32px -12px rgb(16 24 40 / 0.12);
+  }
+  .dark .surface {
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.02), 0 24px 48px -24px rgb(0 0 0 / 0.8);
+  }
+
+  /* floating panels sit one step above the card they open from */
+  .popover {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    box-shadow: 0 2px 6px rgb(16 24 40 / 0.06), 0 20px 40px -12px rgb(16 24 40 / 0.22);
+  }
+  .dark .popover {
+    background: #171b24;
+    border-color: #262b37;
+    box-shadow: 0 24px 56px -12px rgb(0 0 0 / 0.85);
+  }
+
+  /* translucent chrome floating over scrolling content */
+  .material {
+    background: color-mix(in srgb, var(--color-canvas) 72%, transparent);
+    backdrop-filter: blur(20px) saturate(170%);
+    -webkit-backdrop-filter: blur(20px) saturate(170%);
+  }
+
+  .press {
+    transition: transform 120ms var(--ease-out-soft), background-color 150ms ease, color 150ms ease, opacity 150ms ease;
+  }
+  .press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .display {
+    font-size: clamp(2.4rem, 6vw, 3.4rem);
+    line-height: 1.04;
+    letter-spacing: -0.035em;
+    font-weight: 600;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .material {
+    background: var(--color-canvas);
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

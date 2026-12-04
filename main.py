@@ -4,12 +4,14 @@ import asyncio
 import contextlib
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import AsyncIterator
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from starlette.middleware.gzip import GZipMiddleware
+from starlette.types import ASGIApp, Receive, Scope, Send
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
@@ -21,6 +23,39 @@ from app.utils.cleanup import cleanup_loop
 
 logging.basicConfig(level=settings.LOG_LEVEL, format=settings.LOG_FORMAT)
 logger = logging.getLogger("allconverter")
+
+CSP = "; ".join(
+    [
+        "default-src 'self'",
+        # wasm codecs need wasm-unsafe-eval; no script is ever evaluated from a string
+        "script-src 'self' 'wasm-unsafe-eval'",
+        "worker-src 'self' blob:",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",
+        "img-src 'self' data: blob:",
+        "media-src 'self' blob:",
+        "connect-src 'self' blob: data:",
+        "manifest-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ]
+)
+
+
+class PathScopedGZip:
+    """GZip for everything except the job api, whose bodies are large binaries or event streams."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.inner = app
+        self.gzip = GZipMiddleware(app, minimum_size=1024, compresslevel=6)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and not scope["path"].startswith("/api/"):
+            await self.gzip(scope, receive, send)
+        else:
+            await self.inner(scope, receive, send)
 
 
 @asynccontextmanager
@@ -43,7 +78,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     app = FastAPI(
         title="AllConverter API",
-        description="Universal file conversion service — images, audio, video, documents.",
+        description="File conversion jobs for the formats a browser cannot convert on its own.",
         version="4.0.0",
         lifespan=lifespan,
         docs_url="/api/docs",
@@ -74,25 +109,14 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["X-XSS-Protection"] = "1; mode=block"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-        response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; "
-            "script-src 'self'; "
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-            "font-src 'self' https://fonts.gstatic.com; "
-            "img-src 'self' data: blob:; "
-            "connect-src 'self'; "
-            "object-src 'none'; "
-            "frame-ancestors 'none';"
-        )
-        if request.url.scheme == "https":
-            response.headers["Strict-Transport-Security"] = (
-                "max-age=31536000; includeSubDomains"
-            )
+        h = response.headers
+        h["X-Content-Type-Options"] = "nosniff"
+        h["X-Frame-Options"] = "DENY"
+        h["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+        h["Content-Security-Policy"] = CSP
+        if request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https":
+            h["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
 
     cors_origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
@@ -111,34 +135,47 @@ def create_app() -> FastAPI:
     async def health():
         return JSONResponse({"status": "ok"})
 
+    # compression helps the app shell and wasm; job uploads and results are binaries or event streams
+    app.add_middleware(PathScopedGZip)
     _mount_frontend(app)
     return app
 
 
+def _cache_control(rel: str) -> str:
+    if rel.startswith("assets/"):
+        # vite fingerprints everything in assets, so a url never changes meaning
+        return "public, max-age=31536000, immutable"
+    if rel.endswith(".html") or rel in {"sw.js", "registerSW.js", "site.webmanifest"}:
+        return "no-cache"
+    return "public, max-age=86400"
+
+
 def _mount_frontend(app: FastAPI) -> None:
-    dist = settings.FRONTEND_DIST
-    if not dist.exists():
-        logger.info("Frontend dist not found — skipping static file serving")
+    dist = settings.FRONTEND_DIST.resolve()
+    if not (dist / "index.html").exists():
+        logger.info("frontend build not found, serving the api only")
         return
 
-    assets_dir = dist / "assets"
-    if assets_dir.exists():
-        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+    def send(path: Path, status: int = 200) -> FileResponse:
+        rel = path.relative_to(dist).as_posix()
+        return FileResponse(path, status_code=status, headers={"Cache-Control": _cache_control(rel)})
 
-    @app.get("/{full_path:path}", include_in_schema=False)
-    async def serve_spa(full_path: str):
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def serve_frontend(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404)
+        if full_path.endswith("/") and full_path.strip("/"):
+            # one canonical url per page: /pdf, never /pdf/
+            return RedirectResponse("/" + full_path.rstrip("/"), status_code=301)
         candidate = (dist / full_path).resolve()
-        dist_resolved = dist.resolve()
-        try:
-            candidate.relative_to(dist_resolved)
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid path")
-        if candidate.exists() and candidate.is_file():
-            return FileResponse(str(candidate))
-        index = dist / "index.html"
-        if index.exists():
-            return HTMLResponse(index.read_text(encoding="utf-8"))
-        raise HTTPException(status_code=404)
+        if not candidate.is_relative_to(dist):
+            raise HTTPException(status_code=404)
+        if candidate.is_file():
+            return send(candidate)
+        page = candidate / "index.html"
+        if page.is_file():
+            return send(page)
+        return send(dist / "404.html", 404) if (dist / "404.html").exists() else send(dist / "index.html", 404)
 
 
 app = create_app()
@@ -152,5 +189,5 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=8000,
         reload=True,
-        reload_excludes=["uploads/*", "converted/*", "frontend/*", ".venv/*"],
+        reload_excludes=["jobs/*", "frontend/*", ".venv/*"],
     )

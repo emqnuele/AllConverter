@@ -8,9 +8,10 @@ def _get_real_ip(request: Request) -> str:
     from app.config import settings  # deferred to avoid circular import at module load
 
     if settings.TRUST_PROXY_HEADERS:
-        xff = request.headers.get("X-Forwarded-For", "")
-        if xff:
-            return xff.split(",")[0].strip()
+        hops = [h.strip() for h in request.headers.get("X-Forwarded-For", "").split(",") if h.strip()]
+        if hops:
+            # the left entries are whatever the client sent; only those appended by our own proxies are trustworthy
+            return hops[-min(settings.TRUSTED_PROXY_HOPS, len(hops))]
         x_real = request.headers.get("X-Real-IP", "")
         if x_real:
             return x_real.strip()

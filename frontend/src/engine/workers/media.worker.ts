@@ -31,15 +31,16 @@ import type { MediaOptions, ProgressFn, WorkerResult } from "../types";
 import { LocalUnsupported } from "../types";
 import { opfsSink } from "../opfs";
 
-let encodersRegistered = false;
+const registered = new Set<string>();
 
-async function registerWasmEncoders() {
-  if (encodersRegistered) return;
-  encodersRegistered = true;
-  // no browser ships an mp3 encoder and flac support is patchy; wasm encoders fill the gap
-  const { registerMp3Encoder } = await import("@mediabunny/mp3-encoder");
-  registerMp3Encoder();
-  if (!(await canEncodeAudio("flac"))) {
+/** No browser ships an mp3 encoder and flac support is patchy; wasm encoders fill the gap. */
+async function ensureEncoder(target: string) {
+  if (registered.has(target)) return;
+  registered.add(target);
+  if (target === "mp3" && !(await canEncodeAudio("mp3"))) {
+    const { registerMp3Encoder } = await import("@mediabunny/mp3-encoder");
+    registerMp3Encoder();
+  } else if (target === "flac" && !(await canEncodeAudio("flac"))) {
     const { registerFlacEncoder } = await import("@mediabunny/flac-encoder");
     registerFlacEncoder();
   }
@@ -132,7 +133,7 @@ const api = {
       }
       if (target === "gif") return { blob: await toGif(input, opts, progress) };
 
-      await registerWasmEncoders();
+      await ensureEncoder(target);
       const { target: out, finish } = await makeTarget(file.size);
       const output = new Output({ format: outputFormat(target), target: out });
       const audioOnly = AUDIO_ONLY.has(target);

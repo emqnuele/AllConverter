@@ -1,0 +1,107 @@
+import { MotionConfig } from "motion/react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { clearOpfs } from "@/engine/opfs";
+import { fetchCapabilities } from "@/engine/server";
+import { useLegacyHashRedirect, useHydrated, usePath } from "@/lib/router";
+import { useDropTarget } from "@/lib/useDropTarget";
+import { metaFor, parseRoute, relatedPairs } from "@/seo/catalog";
+import { applyHead } from "@/seo/head";
+import { useStore } from "@/state/store";
+import { PopularConversions, RelatedConversions } from "./components/Conversions";
+import Converter from "./components/Converter";
+import Faq from "./components/Faq";
+import Footer from "./components/Footer";
+import Formats from "./components/Formats";
+import Header from "./components/Header";
+import History from "./components/History";
+
+const PdfStudio = lazy(() => import("./components/pdf/PdfStudio"));
+
+function toggleTheme() {
+  const dark = !document.documentElement.classList.contains("dark");
+  document.documentElement.classList.toggle("dark", dark);
+  localStorage.setItem("ac-theme", dark ? "dark" : "light");
+}
+
+export default function App({ path: serverPath = "/" }: { path?: string }) {
+  const path = usePath(serverPath);
+  const route = useMemo(() => parseRoute(path), [path]);
+  const meta = metaFor(route);
+  const mode = route.kind === "pdf" ? "pdf" : "convert";
+  const hydrated = useHydrated();
+
+  const [pdfInbox, setPdfInbox] = useState<File[]>([]);
+  const addFiles = useStore((s) => s.addFiles);
+  const setCaps = useStore((s) => s.setCaps);
+  const setPreferred = useStore((s) => s.setPreferred);
+  const hasItems = useStore((s) => s.items.length > 0);
+  const clear = useStore((s) => s.clear);
+
+  useLegacyHashRedirect();
+
+  useEffect(() => {
+    void fetchCapabilities().then(setCaps);
+    void clearOpfs();
+  }, [setCaps]);
+
+  useEffect(() => {
+    applyHead(route);
+    setPreferred(route.kind === "pair" ? { from: route.pair.from, to: route.pair.to } : null);
+  }, [route, setPreferred]);
+
+  const onFiles = useCallback(
+    (files: File[]) => {
+      if (mode === "pdf") setPdfInbox(files);
+      else addFiles(files);
+    },
+    [mode, addFiles],
+  );
+  const dragging = useDropTarget(onFiles);
+  // the reading content steps aside once files arrive, so the list stays the focus
+  const showContent = mode === "pdf" || !hasItems;
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="flex min-h-dvh flex-col">
+        <a
+          href="#main"
+          className="sr-only rounded-lg bg-surface px-3 py-2 text-sm font-medium text-ink focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60]"
+        >
+          Skip to content
+        </a>
+        <Header mode={mode} onToggleTheme={toggleTheme} onHome={() => mode === "convert" && clear()} />
+        <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-4 pt-12 sm:px-6 sm:pt-16">
+          <div className={`text-center transition-[margin] duration-300 ${hasItems && mode === "convert" ? "mb-8" : "mb-12"}`}>
+            <h1 className="display text-balance text-ink">{meta.h1}</h1>
+            <p className="mx-auto mt-4 max-w-xl text-[1rem] text-balance text-mute">{meta.lede}</p>
+          </div>
+
+          {mode === "convert" ? (
+            <div className="mx-auto max-w-[46rem]">
+              <Converter dragging={dragging} />
+              {hydrated && !hasItems && <History />}
+            </div>
+          ) : (
+            <Suspense fallback={<div className="surface mx-auto h-[19rem] max-w-[56rem] rounded-[1.6rem]" />}>
+              <PdfStudio dragging={dragging} inbox={pdfInbox} onInboxTaken={() => setPdfInbox([])} />
+            </Suspense>
+          )}
+
+          {showContent && (
+            <>
+              {route.kind === "pair" && <RelatedConversions pairs={relatedPairs(route.pair)} />}
+              {(route.kind === "home" || route.kind === "notfound") && (
+                <>
+                  <Formats />
+                  <PopularConversions />
+                </>
+              )}
+              <Faq items={meta.faq} />
+            </>
+          )}
+        </main>
+        <Footer />
+      </div>
+    </MotionConfig>
+  );
+}

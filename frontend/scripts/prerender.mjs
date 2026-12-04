@@ -1,0 +1,65 @@
+// writes one static html page per public route, plus sitemap, robots and llms.txt
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const dist = join(root, "dist");
+const ssr = join(root, "dist-ssr");
+const mod = await import(pathToFileURL(join(ssr, "entry-server.js")).href);
+const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, PAIRS, metaFor, name, pairPath } = mod;
+
+const template = await readFile(join(dist, "index.html"), "utf8");
+if (!template.includes("<!--app-head-->") || !template.includes("<!--app-html-->")) throw new Error("index.html lost its placeholders");
+
+const page = (route, path) => template.replace("<!--app-head-->", headTags(route)).replace("<!--app-html-->", render(path));
+
+for (const route of ALL_ROUTES) {
+  const path = routePath(route);
+  const file = path === "/" ? join(dist, "index.html") : join(dist, path.slice(1), "index.html");
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, page(route, path));
+}
+await writeFile(join(dist, "404.html"), page(parseRoute("/404"), "/404"));
+
+const today = new Date().toISOString().slice(0, 10);
+const urls = ALL_ROUTES.map((r) => routePath(r));
+await writeFile(
+  join(dist, "sitemap.xml"),
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
+    .map((u) => `  <url><loc>${SITE_URL}${u}</loc><lastmod>${today}</lastmod></url>`)
+    .join("\n")}\n</urlset>\n`,
+);
+
+await writeFile(join(dist, "robots.txt"), `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
+
+const home = metaFor({ kind: "home" });
+const pdf = metaFor({ kind: "pdf" });
+await writeFile(
+  join(dist, "llms.txt"),
+  `# AllConverter
+
+> ${home.description}
+
+AllConverter is a free web app that converts files between formats. Most conversions run inside the browser with WebAssembly and the device's own media encoders, so files are never uploaded. Conversions the browser cannot do, such as Word to PDF or PDF to editable Word, run on the server and the files are deleted right after download. There is no account, no watermark and no file count limit.
+
+- Images: JPG, PNG, WebP, AVIF, HEIC, GIF, TIFF, BMP, ICO, SVG
+- Video: MP4, MOV, MKV, WebM, AVI, and video to GIF or MP3
+- Audio: MP3, WAV, FLAC, AAC, M4A, Opus, OGG
+- Documents: PDF, Word (DOCX), ODT, RTF, Markdown, HTML, EPUB, PowerPoint to PDF
+- Spreadsheets and data: XLSX, XLS, ODS, Numbers, CSV, TSV, JSON, XML
+- PDF tools: merge, reorder, rotate, split, page numbers, watermark, images to PDF, compress, password protect and unlock
+
+## Pages
+
+- [Converter](${SITE_URL}/): ${home.lede}
+- [PDF tools](${SITE_URL}/pdf): ${pdf.lede}
+
+## Conversions
+
+${PAIRS.map((p) => `- [${name(p.from)} to ${name(p.to)}](${SITE_URL}${pairPath(p)}): ${p.why}`).join("\n")}
+`,
+);
+
+await rm(ssr, { recursive: true, force: true });
+console.log(`prerendered ${ALL_ROUTES.length + 1} pages`);

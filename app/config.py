@@ -29,6 +29,8 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: str = ""
     TRUST_PROXY_HEADERS: bool = False
+    # reverse proxies in front of the app, e.g. 1 for traefik alone, 2 for cloudflare in front of traefik
+    TRUSTED_PROXY_HOPS: int = 1
     REQUIRE_INTERNAL_HEADER: bool = True
     INTERNAL_HEADER_VALUE: str = "AllConverter"
 
@@ -37,6 +39,7 @@ class Settings(BaseSettings):
     LOG_FORMAT: str = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
     LOG_LEVEL: str = "INFO"
 
+    # downloads an ffmpeg build at first use when none is installed; the docker image ships its own
     USE_STATIC_FFMPEG: bool = True
     FFMPEG_TIMEOUT_SECONDS: int = 3600
     OFFICE_TIMEOUT_SECONDS: int = 240

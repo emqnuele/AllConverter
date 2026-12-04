@@ -118,11 +118,29 @@ async function download(url: string, total: number | null, progress: ProgressFn,
   return new Blob(chunks as BlobPart[]);
 }
 
+// each server job holds an upload and a server worker, so only a few run at once
+let freeSlots = 3;
+const waiting: (() => void)[] = [];
+async function slot<T>(fn: () => Promise<T>): Promise<T> {
+  while (freeSlots === 0) await new Promise<void>((r) => waiting.push(r));
+  freeSlots--;
+  try {
+    return await fn();
+  } finally {
+    freeSlots++;
+    waiting.shift()?.();
+  }
+}
+
 /**
  * Upload, server-side conversion and download mapped onto one 0..1 progress:
  * 30% upload, 60% processing, 10% download.
  */
-export async function convertOnServer(
+export function convertOnServer(...args: Parameters<typeof convertOnServerNow>) {
+  return slot(() => convertOnServerNow(...args));
+}
+
+async function convertOnServerNow(
   file: Blob,
   name: string,
   target: string,
