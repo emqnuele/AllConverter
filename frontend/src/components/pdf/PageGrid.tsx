@@ -40,18 +40,19 @@ const Thumb = memo(function Thumb({ item, thumbnail }: { item: PageItem; thumbna
     };
   }, [item.src, item.page, thumbnail]);
   return (
-    <div ref={ref} className="flex aspect-[3/4] items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-line">
+    <div ref={ref} className="flex aspect-[3/4] items-center justify-center overflow-hidden rounded-lg bg-sunken p-2 ring-1 ring-line">
       {url ? (
         <m.img
           src={url}
           alt=""
           draggable={false}
-          animate={{ rotate: item.rotate }}
+          // a sideways page must shrink to fit the portrait slot instead of being clipped
+          animate={{ rotate: item.rotate, scale: item.rotate % 180 ? 0.74 : 1 }}
           transition={{ type: "spring", bounce: 0, duration: 0.4 }}
-          className="max-h-full max-w-full object-contain"
+          className="max-h-full max-w-full rounded-[3px] bg-white object-contain shadow-[0_1px_3px_rgb(16_24_40/0.2)] ring-1 ring-black/5"
         />
       ) : (
-        <div className="h-full w-full animate-pulse bg-sunken" />
+        <div className="aspect-[1/1.414] h-full max-w-full animate-pulse rounded-[3px] bg-line/60" />
       )}
     </div>
   );

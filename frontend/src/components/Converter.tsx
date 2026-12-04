@@ -5,6 +5,7 @@ import { HINT, LABEL } from "@/engine/formats";
 import { commonTargets, targetsFor } from "@/engine/routes";
 import { bytes, download } from "@/lib/format";
 import { useHydrated } from "@/lib/router";
+import { useAutoHeight } from "@/lib/useAutoHeight";
 import { useStore } from "@/state/store";
 import FileRow from "./FileRow";
 import OptionsPanel from "./OptionsPanel";
@@ -87,7 +88,7 @@ function TargetChips() {
   return (
     <div>
       <p className="mb-2 px-1 text-[0.8rem] font-medium text-ink-2">Convert everything to</p>
-      <div className="scrollbar-none -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+      <div className="scrollbar-none scroll-fade -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
         {sorted.map((t) => (
           <button
             key={t}
@@ -188,75 +189,78 @@ export default function Converter({ dragging }: { dragging: boolean }) {
   const editable = items.some((i) => i.status === "idle" || i.status === "error");
   // every layout row is re-measured on each update, which turns long batches into dropped frames
   const animateRows = items.length <= 40;
+  const [body, bodyHeight] = useAutoHeight<HTMLDivElement>();
 
   return (
     <>
       {pickers.inputs}
-      <m.section
-        layout
-        transition={spring}
+      <section
         className={`surface relative overflow-hidden rounded-[1.6rem] transition-[border-color,box-shadow] duration-200 ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}
         aria-label="Files to convert"
       >
-        <AnimatePresence mode="popLayout" initial={false}>
-          {items.length === 0 ? (
-            <EmptyState dragging={dragging} onPick={pickers.pickFiles} onFolder={pickers.pickFolder} />
-          ) : (
-            <m.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-              <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-5">
-                <p className="tabular text-[0.84rem] text-mute">
-                  <span className="font-semibold text-ink">
-                    {items.length} file{items.length === 1 ? "" : "s"}
-                  </span>{" "}
-                  {bytes(totalSize)}
-                </p>
-                <div className="flex items-center gap-1">
-                  <button type="button" onClick={pickers.pickFiles} className="press flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[0.8rem] font-medium text-ink-2 hover:bg-sunken">
-                    <Plus className="h-3.5 w-3.5" />
-                    Add
-                  </button>
-                  <button type="button" onClick={clear} className="press h-8 rounded-lg px-2.5 text-[0.8rem] font-medium text-mute hover:bg-sunken hover:text-ink">
-                    Clear
-                  </button>
-                </div>
-              </div>
-
-              <ul className="max-h-[min(52vh,34rem)] space-y-0.5 overflow-y-auto px-2 pb-2 sm:px-2.5">
-                <AnimatePresence initial={false}>
-                  {items.map((item) => (
-                    <FileRow key={item.id} item={item} animateLayout={animateRows} />
-                  ))}
-                </AnimatePresence>
-              </ul>
-
-              <div className="space-y-4 border-t border-line bg-canvas/40 px-4 pt-4 pb-4 sm:px-5">
-                {editable && <TargetChips />}
-                {editable && targets.size > 0 && (
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setShowOptions((v) => !v)}
-                      aria-expanded={showOptions}
-                      className="press flex items-center gap-1.5 rounded-md px-1 text-[0.8rem] font-medium text-mute hover:text-ink"
-                    >
-                      <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${showOptions ? "" : "-rotate-90"}`} />
-                      Options
-                    </button>
-                    <AnimatePresence initial={false}>
-                      {showOptions && (
-                        <m.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden px-1">
-                          <OptionsPanel kinds={kinds} targets={targets} />
-                        </m.div>
-                      )}
-                    </AnimatePresence>
+        <m.div initial={false} animate={{ height: bodyHeight }} transition={spring}>
+          <div ref={body} className="relative">
+            <AnimatePresence mode="popLayout" initial={false}>
+              {items.length === 0 ? (
+                <EmptyState dragging={dragging} onPick={pickers.pickFiles} onFolder={pickers.pickFolder} />
+              ) : (
+                <m.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+                  <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-5">
+                    <p className="tabular text-[0.84rem] text-mute">
+                      <span className="font-semibold text-ink">
+                        {items.length} file{items.length === 1 ? "" : "s"}
+                      </span>{" "}
+                      {bytes(totalSize)}
+                    </p>
+                    <div className="flex items-center gap-1">
+                      <button type="button" onClick={pickers.pickFiles} className="press flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[0.8rem] font-medium text-ink-2 hover:bg-sunken">
+                        <Plus className="h-3.5 w-3.5" />
+                        Add
+                      </button>
+                      <button type="button" onClick={clear} className="press h-8 rounded-lg px-2.5 text-[0.8rem] font-medium text-mute hover:bg-sunken hover:text-ink">
+                        Clear
+                      </button>
+                    </div>
                   </div>
-                )}
-                <ActionBar />
-              </div>
-            </m.div>
-          )}
-        </AnimatePresence>
-      </m.section>
+    
+                  <ul className="max-h-[min(52vh,34rem)] space-y-0.5 overflow-y-auto px-2 pb-2 sm:px-2.5">
+                    <AnimatePresence initial={false}>
+                      {items.map((item) => (
+                        <FileRow key={item.id} item={item} animateLayout={animateRows} />
+                      ))}
+                    </AnimatePresence>
+                  </ul>
+    
+                  <div className="space-y-4 border-t border-line bg-canvas/40 px-4 pt-4 pb-4 sm:px-5">
+                    {editable && <TargetChips />}
+                    {editable && targets.size > 0 && (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setShowOptions((v) => !v)}
+                          aria-expanded={showOptions}
+                          className="press flex items-center gap-1.5 rounded-md px-1 text-[0.8rem] font-medium text-mute hover:text-ink"
+                        >
+                          <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${showOptions ? "" : "-rotate-90"}`} />
+                          Options
+                        </button>
+                        <AnimatePresence initial={false}>
+                          {showOptions && (
+                            <m.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden px-1">
+                              <OptionsPanel kinds={kinds} targets={targets} />
+                            </m.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    )}
+                    <ActionBar />
+                  </div>
+                </m.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </m.div>
+      </section>
     </>
   );
 }
