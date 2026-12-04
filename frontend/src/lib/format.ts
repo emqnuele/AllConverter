@@ -26,9 +26,15 @@ export function ago(ts: number): string {
 
 export function sizeDelta(before: number, after: number): string | null {
   if (!before || !after) return null;
-  const pct = Math.round(((after - before) / before) * 100);
+  const ratio = after / before;
+  // past double a multiplier reads better than +900%; past ten the sizes alone tell the story
+  if (ratio >= 10) return null;
+  if (ratio >= 2) return `${ratio.toFixed(1)}×`;
+  const pct = (ratio - 1) * 100;
   if (Math.abs(pct) < 1) return null;
-  return pct < 0 ? `${pct}%` : `+${pct}%`;
+  // rounding a 99.6% saving up to -100% would claim the file vanished
+  if (pct <= -99) return `${Math.max(-99.9, pct).toFixed(1)}%`;
+  return pct < 0 ? `${Math.round(pct)}%` : `+${Math.round(pct)}%`;
 }
 
 export function download(blob: Blob | string, name: string) {

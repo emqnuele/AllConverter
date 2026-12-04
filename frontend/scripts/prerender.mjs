@@ -1,5 +1,5 @@
 // writes one static html page per public route, plus sitemap, robots and llms.txt
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -12,7 +12,13 @@ const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, PAIRS, me
 const template = await readFile(join(dist, "index.html"), "utf8");
 if (!template.includes("<!--app-head-->") || !template.includes("<!--app-html-->")) throw new Error("index.html lost its placeholders");
 
-const page = (route, path) => template.replace("<!--app-head-->", headTags(route)).replace("<!--app-html-->", render(path));
+// the latin face is needed for every page; preloading it saves a round trip behind the stylesheet
+const font = (await readdir(join(dist, "assets"))).find((f) => /^outfit-latin-wght-normal-.*\.woff2$/.test(f));
+if (!font) throw new Error("outfit latin font not found in the build");
+const preload = `<link rel="preload" href="/assets/${font}" as="font" type="font/woff2" crossorigin />`;
+
+const page = (route, path) =>
+  template.replace("<!--app-head-->", `${preload}\n    ${headTags(route)}`).replace("<!--app-html-->", render(path));
 
 for (const route of ALL_ROUTES) {
   const path = routePath(route);

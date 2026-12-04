@@ -1,6 +1,7 @@
 import { RotateCw, Trash2 } from "lucide-react";
-import { animate, motion, useMotionValue } from "motion/react";
+import { animate, m, useMotionValue } from "motion/react";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { PageItem } from "./usePdfSources";
 
 interface Props {
@@ -41,7 +42,7 @@ const Thumb = memo(function Thumb({ item, thumbnail }: { item: PageItem; thumbna
   return (
     <div ref={ref} className="flex aspect-[3/4] items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-line">
       {url ? (
-        <motion.img
+        <m.img
           src={url}
           alt=""
           draggable={false}
@@ -163,7 +164,7 @@ export default function PageGrid({ pages, onChange, selected, onToggle, thumbnai
           const isDragged = drag?.key === p.key;
           const isSelected = selected.has(p.key);
           return (
-            <motion.li
+            <m.li
               key={p.key}
               layout
               transition={{ type: "spring", bounce: 0, duration: 0.35 }}
@@ -204,12 +205,12 @@ export default function PageGrid({ pages, onChange, selected, onToggle, thumbnai
                   </button>
                 </span>
               </div>
-            </motion.li>
+            </m.li>
           );
         })}
       </ul>
-      {drag && dragged && (
-        <motion.div
+      {drag && dragged && createPortal(
+        <m.div
           className="pointer-events-none fixed top-0 left-0 z-50 rounded-xl bg-surface p-1.5 shadow-[0_24px_48px_-12px_rgb(16_24_40/0.35)] ring-1 ring-line"
           style={{ x, y, width: drag.width }}
           initial={{ scale: 1 }}
@@ -217,7 +218,8 @@ export default function PageGrid({ pages, onChange, selected, onToggle, thumbnai
           transition={{ type: "spring", bounce: 0, duration: 0.25 }}
         >
           <Thumb item={dragged} thumbnail={thumbnail} />
-        </motion.div>
+        </m.div>,
+        document.body,
       )}
     </>
   );

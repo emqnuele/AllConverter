@@ -1,5 +1,5 @@
 import { ChevronDown, Cloud, FolderOpen, Plus, ShieldCheck, Upload } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useMemo, useRef, useState } from "react";
 import { HINT, LABEL } from "@/engine/formats";
 import { commonTargets, targetsFor } from "@/engine/routes";
@@ -42,20 +42,20 @@ function usePasteHint(): string | null {
 function EmptyState({ dragging, onPick, onFolder }: { dragging: boolean; onPick(): void; onFolder(): void }) {
   const paste = usePasteHint();
   return (
-    <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+    <m.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
       <button
         type="button"
         onClick={onPick}
         className="group flex w-full flex-col items-center px-6 pt-14 pb-10 text-center outline-none sm:pt-16"
         aria-label="Choose files to convert"
       >
-        <motion.span
+        <m.span
           animate={{ y: dragging ? -6 : 0, scale: dragging ? 1.06 : 1 }}
           transition={{ type: "spring", bounce: 0.25, duration: 0.4 }}
           className={`flex h-20 w-20 items-center justify-center rounded-[22px] transition-colors duration-200 ${dragging ? "bg-accent text-accent-ink" : "bg-sunken text-ink-2 group-hover:text-ink"}`}
         >
           <Upload className="h-7 w-7" strokeWidth={1.75} />
-        </motion.span>
+        </m.span>
         <span className="mt-7 text-[1.05rem] font-semibold tracking-[-0.01em] text-ink">{dragging ? "Drop to add" : "Drag & drop your files here"}</span>
         <span className="mt-1.5 text-[0.88rem] text-mute">{paste ? `or click to browse, or paste with ${paste}` : "or browse your files"}</span>
       </button>
@@ -69,7 +69,7 @@ function EmptyState({ dragging, onPick, onFolder }: { dragging: boolean; onPick(
           Converted on your device whenever possible
         </span>
       </div>
-    </motion.div>
+    </m.div>
   );
 }
 
@@ -137,7 +137,7 @@ function ActionBar() {
     return (
       <div className="flex gap-2">
         <div className="relative h-12 flex-1 overflow-hidden rounded-xl bg-sunken" role="status">
-          <motion.div className="absolute inset-y-0 left-0 bg-accent/15" animate={{ width: `${overall * 100}%` }} transition={spring} />
+          <m.div className="absolute inset-y-0 left-0 bg-accent/15" animate={{ width: `${overall * 100}%` }} transition={spring} />
           <p className="tabular relative flex h-full items-center justify-center text-[0.9rem] font-medium text-ink-2">
             {done.length} of {done.length + running.length} done
           </p>
@@ -186,11 +186,13 @@ export default function Converter({ dragging }: { dragging: boolean }) {
   const kinds = new Set(items.map((i) => (i.ext === "pdf" ? "pdf" : i.category)));
   const targets = new Set(items.map((i) => i.target).filter(Boolean) as string[]);
   const editable = items.some((i) => i.status === "idle" || i.status === "error");
+  // every layout row is re-measured on each update, which turns long batches into dropped frames
+  const animateRows = items.length <= 40;
 
   return (
     <>
       {pickers.inputs}
-      <motion.section
+      <m.section
         layout
         transition={spring}
         className={`surface relative overflow-hidden rounded-[1.6rem] transition-[border-color,box-shadow] duration-200 ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}
@@ -200,7 +202,7 @@ export default function Converter({ dragging }: { dragging: boolean }) {
           {items.length === 0 ? (
             <EmptyState dragging={dragging} onPick={pickers.pickFiles} onFolder={pickers.pickFolder} />
           ) : (
-            <motion.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+            <m.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
               <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-5">
                 <p className="tabular text-[0.84rem] text-mute">
                   <span className="font-semibold text-ink">
@@ -222,7 +224,7 @@ export default function Converter({ dragging }: { dragging: boolean }) {
               <ul className="max-h-[min(52vh,34rem)] space-y-0.5 overflow-y-auto px-2 pb-2 sm:px-2.5">
                 <AnimatePresence initial={false}>
                   {items.map((item) => (
-                    <FileRow key={item.id} item={item} />
+                    <FileRow key={item.id} item={item} animateLayout={animateRows} />
                   ))}
                 </AnimatePresence>
               </ul>
@@ -242,19 +244,19 @@ export default function Converter({ dragging }: { dragging: boolean }) {
                     </button>
                     <AnimatePresence initial={false}>
                       {showOptions && (
-                        <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden px-1">
+                        <m.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden px-1">
                           <OptionsPanel kinds={kinds} targets={targets} />
-                        </motion.div>
+                        </m.div>
                       )}
                     </AnimatePresence>
                   </div>
                 )}
                 <ActionBar />
               </div>
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
-      </motion.section>
+      </m.section>
     </>
   );
 }

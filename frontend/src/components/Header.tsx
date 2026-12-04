@@ -1,5 +1,5 @@
 import { Moon, Sun, SlidersHorizontal } from "lucide-react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useState } from "react";
 import { Link } from "@/lib/router";
 import Settings from "./Settings";
@@ -31,21 +31,21 @@ export default function Header({ mode, onToggleTheme, onHome }: { mode: Mode; on
         </Link>
 
         <nav className="mx-auto flex rounded-xl bg-sunken p-1" aria-label="Main">
-          {MODES.map((m) => (
+          {MODES.map((tab) => (
             <Link
-              key={m.id}
-              href={m.href}
-              aria-current={mode === m.id ? "page" : undefined}
-              className={`press relative rounded-[9px] px-3.5 py-1.5 text-[0.82rem] font-medium ${mode === m.id ? "text-ink" : "text-mute hover:text-ink-2"}`}
+              key={tab.id}
+              href={tab.href}
+              aria-current={mode === tab.id ? "page" : undefined}
+              className={`press relative rounded-[9px] px-3.5 py-1.5 text-[0.82rem] font-medium ${mode === tab.id ? "text-ink" : "text-mute hover:text-ink-2"}`}
             >
-              {mode === m.id && (
-                <motion.span
+              {mode === tab.id && (
+                <m.span
                   layoutId="mode-pill"
                   className="absolute inset-0 rounded-[9px] bg-surface shadow-[0_1px_2px_rgb(16_24_40/0.08),0_0_0_1px_var(--color-line)]"
                   transition={{ type: "spring", bounce: 0, duration: 0.35 }}
                 />
               )}
-              <span className="relative">{m.label}</span>
+              <span className="relative">{tab.label}</span>
             </Link>
           ))}
         </nav>
