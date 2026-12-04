@@ -1,0 +1,252 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Outfit Variable", "Outfit", ui-sans-serif, system-ui, sans-serif;
+
+  --color-canvas: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-sunken: #f1f3f6;
+  --color-line: #e4e7ec;
+  --color-ink: #121620;
+  --color-ink-2: #3d4451;
+  --color-mute: #6b7280;
+  --color-faint: #9aa1ad;
+  --color-accent: #0e7c8f;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: #e3f3f6;
+  --color-ok: #15803d;
+  --color-ok-soft: #e7f6ec;
+  --color-bad: #c2410c;
+  --color-bad-soft: #fdf0e8;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  .dark {
+    --color-canvas: #07080c;
+    --color-surface: #0e1016;
+    --color-sunken: #14171f;
+    --color-line: #1d212b;
+    --color-ink: #e9edf3;
+    --color-ink-2: #c3c9d4;
+    --color-mute: #7d8594;
+    --color-faint: #565e6c;
+    --color-accent: #22c3e6;
+    --color-accent-ink: #04141a;
+    --color-accent-soft: #0b2a33;
+    --color-ok: #4ade80;
+    --color-ok-soft: #0f2a1a;
+    --color-bad: #fb923c;
+    --color-bad-soft: #2d1a0d;
+  }
+
+  html {
+    /* anchors land below the sticky header instead of under it */
+    scroll-padding-top: 4.5rem;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.5;
+    letter-spacing: 0.002em;
+    /* theme switches ease rather than flash */
+    transition: background-color 0.3s ease, color 0.2s ease;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@layer components {
+  .surface {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 12px 32px -12px rgb(16 24 40 / 0.12);
+  }
+  .dark .surface {
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.02), 0 24px 48px -24px rgb(0 0 0 / 0.8);
+  }
+
+  /* floating panels sit one step above the card they open from */
+  .popover {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    box-shadow: 0 2px 6px rgb(16 24 40 / 0.06), 0 20px 40px -12px rgb(16 24 40 / 0.22);
+  }
+  .dark .popover {
+    background: #171b24;
+    border-color: #262b37;
+    box-shadow: 0 24px 56px -12px rgb(0 0 0 / 0.85);
+  }
+
+  /* translucent chrome floating over scrolling content */
+  .material {
+    background: color-mix(in srgb, var(--color-canvas) 72%, transparent);
+    backdrop-filter: blur(20px) saturate(170%);
+    -webkit-backdrop-filter: blur(20px) saturate(170%);
+  }
+
+  .press {
+    transition: transform 120ms var(--ease-out-soft), background-color 150ms ease, color 150ms ease, opacity 150ms ease;
+  }
+  .press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .display {
+    font-size: clamp(2.4rem, 6vw, 3.4rem);
+    line-height: 1.04;
+    letter-spacing: -0.035em;
+    font-weight: 600;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* long batches only lay out and paint the rows on screen */
+  .row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 60px;
+  }
+
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* strips that scroll sideways fade at the edge that has more to show */
+  .scroll-fade {
+    --fade: 1.5rem;
+    mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent);
+  }
+  @supports (animation-timeline: scroll()) {
+    .scroll-fade {
+      /* with nothing to scroll the timeline is inactive, the variables stay unset and no mask applies */
+      mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+      animation: scroll-fade linear both;
+      animation-timeline: scroll(self inline);
+    }
+  }
+}
+
+@layer components {
+  /* modal sheets live in the top layer, so no z-index can ever cover them */
+  .sheet {
+    margin: auto;
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    opacity: 0;
+    scale: 0.97;
+    transition: opacity 0.2s ease, scale 0.25s var(--ease-out-soft), overlay 0.25s allow-discrete, display 0.25s allow-discrete;
+  }
+  .sheet[open] {
+    opacity: 1;
+    scale: 1;
+  }
+  .sheet::backdrop {
+    background: rgb(7 8 12 / 0);
+    backdrop-filter: blur(0);
+    transition: background-color 0.25s ease, backdrop-filter 0.25s ease, overlay 0.25s allow-discrete, display 0.25s allow-discrete;
+  }
+  .sheet[open]::backdrop {
+    background: rgb(7 8 12 / 0.55);
+    backdrop-filter: blur(6px);
+  }
+  @starting-style {
+    .sheet[open] {
+      opacity: 0;
+      scale: 0.97;
+    }
+    .sheet[open]::backdrop {
+      background: rgb(7 8 12 / 0);
+      backdrop-filter: blur(0);
+    }
+  }
+
+  /* the usual editor checkerboard, so transparent areas read as transparent rather than white */
+  .checker {
+    background-color: #fff;
+    background-image: conic-gradient(#e9ecf0 25%, transparent 0 50%, #e9ecf0 0 75%, transparent 0);
+    background-size: 16px 16px;
+  }
+  .dark .checker {
+    background-color: #1a1d25;
+    background-image: conic-gradient(#22262f 25%, transparent 0 50%, #22262f 0 75%, transparent 0);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .material {
+    background: var(--color-canvas);
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+  /* scroll-driven, not time-driven, so the reduced-motion clamp must not stop it */
+  .scroll-fade {
+    animation-duration: auto !important;
+  }
+}
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes scroll-fade {
+  from {
+    --fade-start: 0px;
+    --fade-end: 1.5rem;
+  }
+  8%,
+  92% {
+    --fade-start: 1.5rem;
+    --fade-end: 1.5rem;
+  }
+  to {
+    --fade-start: 1.5rem;
+    --fade-end: 0px;
+  }
+}

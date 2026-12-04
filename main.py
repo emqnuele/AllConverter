@@ -1,74 +1,74 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import AsyncIterator
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from app.config import settings
 from app.ratelimit import limiter
-from app.routes import (
-    convert_router,
-    download_router,
-    formats_router,
-)
+from app.jobs import runner
+from app.routes import jobs_router
 from app.utils.cleanup import cleanup_loop
 
 logging.basicConfig(level=settings.LOG_LEVEL, format=settings.LOG_FORMAT)
 logger = logging.getLogger("allconverter")
 
+# the slim image has no /etc/mime.types, and wasm streaming compilation requires the exact type
+for _type, _ext in (("application/wasm", ".wasm"), ("text/javascript", ".mjs"), ("application/manifest+json", ".webmanifest")):
+    mimetypes.add_type(_type, _ext)
+
+CSP = "; ".join(
+    [
+        "default-src 'self'",
+        # wasm codecs need wasm-unsafe-eval; no script is ever evaluated from a string
+        "script-src 'self' 'wasm-unsafe-eval'",
+        "worker-src 'self' blob:",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",
+        "img-src 'self' data: blob:",
+        "media-src 'self' blob:",
+        "connect-src 'self' blob: data:",
+        "manifest-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ]
+)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    settings.CONVERTED_DIR.mkdir(parents=True, exist_ok=True)
-
-    from app.converters._ffmpeg import warmup_ffmpeg
-    await warmup_ffmpeg()
-
+    settings.JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    runner.start()
     cleanup_task = asyncio.create_task(
-        cleanup_loop(
-            converted_dir=settings.CONVERTED_DIR,
-            upload_dir=settings.UPLOAD_DIR,
-            ttl_hours=settings.SESSION_TTL_HOURS,
-            interval_seconds=settings.CLEANUP_INTERVAL_SECONDS,
-        )
+        cleanup_loop(settings.JOBS_DIR, settings.JOB_TTL_HOURS, settings.CLEANUP_INTERVAL_SECONDS)
     )
     if "*" in settings.CORS_ORIGINS:
-        logger.warning(
-            "SECURITY WARNING: CORS_ORIGINS contains '*' — all origins are allowed. "
-            "Set CORS_ORIGINS to your actual domain(s) in .env for production."
-        )
-
-    logger.info("AllConverter API started ✓")
-
+        logger.warning("CORS_ORIGINS contains '*': every origin may call the api")
+    logger.info("allconverter api started with %d conversion workers", settings.worker_count)
     yield
-
     cleanup_task.cancel()
-    try:
+    with contextlib.suppress(asyncio.CancelledError):
         await cleanup_task
-    except asyncio.CancelledError:
-        pass
-
-    # shut down the conversion thread-pool gracefully
-    from app.routes.convert import _executor
-    _executor.shutdown(wait=False)
-
-    logger.info("AllConverter API stopped")
+    runner.stop()
 
 
 def create_app() -> FastAPI:
     app = FastAPI(
         title="AllConverter API",
-        description="Universal file conversion service — images, audio, video, documents.",
-        version="3.0.0",
+        description="File conversion jobs for the formats a browser cannot convert on its own.",
+        version="4.0.0",
         lifespan=lifespan,
         docs_url="/api/docs",
         redoc_url="/api/redoc",
@@ -82,13 +82,10 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def require_internal_header(request: Request, call_next):
         if settings.REQUIRE_INTERNAL_HEADER and request.url.path.startswith("/api/"):
-            # download endpoints are already protected by a signed download_token,
-            # so skip the internal-header check for direct browser link navigation.
-            is_download = request.url.path.startswith("/api/download")
-            client_host = (request.client.host if request.client else "") or ""
-            is_localhost = client_host in ("127.0.0.1", "::1", "localhost")
+            # results and event streams are opened by the browser directly and carry a job token instead
+            is_download = request.url.path.startswith("/api/jobs/") and request.method == "GET"
             sent_header = request.headers.get("X-Requested-With", "")
-            if not is_download and not is_localhost and sent_header != settings.INTERNAL_HEADER_VALUE:
+            if not is_download and sent_header != settings.INTERNAL_HEADER_VALUE:
                 return JSONResponse(
                     status_code=403,
                     content={"detail": "Forbidden: API is for internal use only"},
@@ -99,25 +96,14 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
-        response.headers["X-XSS-Protection"] = "1; mode=block"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-        response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; "
-            "script-src 'self'; "
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-            "font-src 'self' https://fonts.gstatic.com; "
-            "img-src 'self' data: blob:; "
-            "connect-src 'self'; "
-            "object-src 'none'; "
-            "frame-ancestors 'none';"
-        )
-        if request.url.scheme == "https":
-            response.headers["Strict-Transport-Security"] = (
-                "max-age=31536000; includeSubDomains"
-            )
+        h = response.headers
+        h["X-Content-Type-Options"] = "nosniff"
+        h["X-Frame-Options"] = "DENY"
+        h["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+        h["Content-Security-Policy"] = CSP
+        if request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https":
+            h["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
 
     cors_origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
@@ -126,13 +112,11 @@ def create_app() -> FastAPI:
         allow_origins=cors_origins,
         allow_credentials=False,
         allow_methods=["GET", "HEAD", "POST", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "X-Requested-With"],
+        allow_headers=["Content-Type", "X-Requested-With", "X-File-Name", "X-Target", "X-Operation", "X-Job-Options"],
     )
 
     prefix = "/api"
-    app.include_router(formats_router, prefix=prefix, tags=["Formats"])
-    app.include_router(convert_router, prefix=prefix, tags=["Convert"])
-    app.include_router(download_router, prefix=prefix, tags=["Download"])
+    app.include_router(jobs_router, prefix=prefix, tags=["Jobs"])
 
     @app.api_route("/health", methods=["GET", "HEAD"], include_in_schema=False)
     async def health():
@@ -142,30 +126,52 @@ def create_app() -> FastAPI:
     return app
 
 
+def _cache_control(rel: str) -> str:
+    if rel.startswith("assets/"):
+        # vite fingerprints everything in assets, so a url never changes meaning
+        return "public, max-age=31536000, immutable"
+    if rel.endswith(".html") or rel in {"sw.js", "registerSW.js", "site.webmanifest"}:
+        return "no-cache"
+    return "public, max-age=86400"
+
+
 def _mount_frontend(app: FastAPI) -> None:
-    dist = settings.FRONTEND_DIST
-    if not dist.exists():
-        logger.info("Frontend dist not found — skipping static file serving")
+    dist = settings.FRONTEND_DIST.resolve()
+    if not (dist / "index.html").exists():
+        logger.info("frontend build not found, serving the api only")
         return
 
-    assets_dir = dist / "assets"
-    if assets_dir.exists():
-        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+    def send(request: Request, path: Path, status: int = 200) -> FileResponse:
+        rel = path.relative_to(dist).as_posix()
+        headers = {"Cache-Control": _cache_control(rel)}
+        media_type = mimetypes.guess_type(path.name)[0]
+        accepted = request.headers.get("accept-encoding", "")
+        # the build writes .br and .gz siblings; compressing per request would cost cpu on every hit
+        for encoding, suffix in (("br", ".br"), ("gzip", ".gz")):
+            compressed = path.with_name(path.name + suffix)
+            if encoding in accepted and compressed.is_file():
+                headers |= {"Content-Encoding": encoding, "Vary": "Accept-Encoding"}
+                return FileResponse(compressed, status_code=status, headers=headers, media_type=media_type)
+        if any(path.with_name(path.name + s).is_file() for s in (".br", ".gz")):
+            headers["Vary"] = "Accept-Encoding"
+        return FileResponse(path, status_code=status, headers=headers, media_type=media_type)
 
-    @app.get("/{full_path:path}", include_in_schema=False)
-    async def serve_spa(full_path: str):
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def serve_frontend(request: Request, full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404)
+        if full_path.endswith("/") and full_path.strip("/"):
+            # one canonical url per page: /pdf, never /pdf/
+            return RedirectResponse("/" + full_path.rstrip("/"), status_code=301)
         candidate = (dist / full_path).resolve()
-        dist_resolved = dist.resolve()
-        try:
-            candidate.relative_to(dist_resolved)
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid path")
-        if candidate.exists() and candidate.is_file():
-            return FileResponse(str(candidate))
-        index = dist / "index.html"
-        if index.exists():
-            return HTMLResponse(index.read_text(encoding="utf-8"))
-        raise HTTPException(status_code=404)
+        if not candidate.is_relative_to(dist):
+            raise HTTPException(status_code=404)
+        if candidate.is_file():
+            return send(request, candidate)
+        page = candidate / "index.html"
+        if page.is_file():
+            return send(request, page)
+        return send(request, dist / "404.html", 404) if (dist / "404.html").exists() else send(request, dist / "index.html", 404)
 
 
 app = create_app()
@@ -179,5 +185,5 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=8000,
         reload=True,
-        reload_excludes=["uploads/*", "converted/*", "frontend/*", ".venv/*"],
+        reload_excludes=["jobs/*", "frontend/*", ".venv/*"],
     )

@@ -1,249 +1,173 @@
 from __future__ import annotations
-import io
-import logging
-import os
-import re as _re
-import tempfile
-from pathlib import Path
-from typing import Any, List, Optional, Tuple, Union
-from PIL import Image, ImageFilter, ImageOps
 
-_LANCZOS: Image.Resampling = getattr(Image, "Resampling", Image).LANCZOS  # type: ignore[attr-defined]
+import io
+import re
+from pathlib import Path
+from typing import Any, Mapping
+
+from PIL import Image, ImageOps
+
+from .base import BaseConverter, ConversionError, ProgressFn, _noop
 
 try:
     from pillow_heif import register_heif_opener
+
     register_heif_opener()
-except ImportError:
-    pass
+    _HEIF = True
+except ImportError:  # pragma: no cover
+    _HEIF = False
 
 try:
-    import fitz as _fitz
-    _PYMUPDF: bool = True
-except Exception:
+    import pymupdf
+
+    _PYMUPDF = True
+except ImportError:  # pragma: no cover
     _PYMUPDF = False
 
-try:
-    import cairosvg as _cairosvg
-    _CAIROSVG: bool = True
-except Exception:
-    _CAIROSVG = False
+Image.MAX_IMAGE_PIXELS = 180_000_000
+_FRAME_PIXEL_BUDGET = 600_000_000
 
-try:
-    from svglib.svglib import svg2rlg as _svg2rlg          # type: ignore[import]
-    from reportlab.graphics import renderPM as _renderPM   # type: ignore[import]
-    _SVGLIB: bool = True
-except Exception:
-    _SVGLIB = False
+IMAGE_IN = frozenset({
+    "jpg", "jpeg", "jfif", "png", "apng", "gif", "bmp", "tiff", "tif", "webp", "ico",
+    "ppm", "pgm", "pbm", "pnm", "avif", "tga", "psd", "dds", "jp2", "qoi",
+    *(("heic", "heif") if _HEIF else ()),
+    *(("svg",) if _PYMUPDF else ()),
+})
+IMAGE_OUT = frozenset({"jpg", "png", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf", "ppm"})
 
-from .base import BaseConverter
+_PIL_FORMAT = {"jpg": "JPEG", "jpeg": "JPEG", "tif": "TIFF", "tiff": "TIFF", "pnm": "PPM"}
+_NO_ALPHA = frozenset({"jpg", "jpeg", "bmp", "ppm", "pdf"})
 
-logger = logging.getLogger(__name__)
-
-_SVG_SCRIPT_RE = _re.compile(r"<script[\s\S]*?</script\s*>", _re.IGNORECASE)
-_SVG_ON_ATTR_RE = _re.compile(r"\s+on\w+\s*=\s*([\"']).*?\1", _re.IGNORECASE | _re.DOTALL)
-_SVG_JS_HREF_RE = _re.compile(
-    r"\s+(?:xlink:)?href\s*=\s*([\"'])\s*javascript:[^\1]*?\1",
-    _re.IGNORECASE,
+_SVG_DANGEROUS = re.compile(
+    r"<script[\s\S]*?</script\s*>|\s+on\w+\s*=\s*([\"']).*?\1|(?:xlink:)?href\s*=\s*([\"'])\s*javascript:[^\"']*\2",
+    re.IGNORECASE,
 )
 
 
-def _sanitize_svg_file(svg_path: str) -> str:
-    """Return path to a sanitized copy of the SVG (temp file).
-
-    Strips <script> elements, on* event attributes, and javascript: hrefs.
-    The caller is responsible for deleting the returned temp file.
-    """
-    with open(svg_path, "r", encoding="utf-8", errors="replace") as fh:
-        content = fh.read()
-    content = _SVG_SCRIPT_RE.sub("", content)
-    content = _SVG_ON_ATTR_RE.sub("", content)
-    content = _SVG_JS_HREF_RE.sub("", content)
-    tmp_fd, tmp_path = tempfile.mkstemp(suffix=".svg")
-    try:
-        os.close(tmp_fd)
-        with open(tmp_path, "w", encoding="utf-8") as fh:
-            fh.write(content)
-        return tmp_path
-    except Exception:
-        Path(tmp_path).unlink(missing_ok=True)
-        raise
-
-_NO_ALPHA = {"jpeg", "jpg", "bmp", "ppm", "pgm", "pbm", "pnm", "ico", "gif"}
-_PIL_FORMAT = {
-    "jpg": "JPEG",
-    "jpeg": "JPEG",
-    "tif": "TIFF",
-    "pnm": "PPM",
-}
+def _open(path: Path, max_side: int | None) -> Image.Image:
+    if path.suffix.lower() == ".svg":
+        if not _PYMUPDF:
+            raise ConversionError("SVG rendering is not available on this server.")
+        svg = _SVG_DANGEROUS.sub("", path.read_text(encoding="utf-8", errors="replace"))
+        with pymupdf.open(stream=svg.encode(), filetype="svg") as doc:
+            page = doc[0]
+            longest = max(page.rect.width, page.rect.height) or 1
+            zoom = (max_side or 2048) / longest
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=True)
+            return Image.open(io.BytesIO(pix.tobytes("png")))
+    img = Image.open(path)
+    if max_side and img.format == "JPEG":
+        # jpeg dct scaling decodes straight to a smaller size, far cheaper than a full decode
+        img.draft("RGB", (max_side, max_side))
+    return img
 
 
 class ImageConverter(BaseConverter):
+    category = "image"
 
-    def get_supported_input_formats(self) -> List[str]:
-        base = [
-            "jpg", "jpeg", "png", "gif", "bmp", "tiff", "tif", "webp",
-            "heic", "heif", "ico", "ppm", "pgm", "pbm", "pnm", "avif",
-        ]
-        if _PYMUPDF or _CAIROSVG or _SVGLIB:
-            base.append("svg")
-        return base
+    def routes(self) -> Mapping[str, frozenset[str]]:
+        return {src: IMAGE_OUT for src in IMAGE_IN}
 
-    def get_supported_output_formats(self) -> List[str]:
-        return [
-            "jpg", "jpeg", "png", "gif", "bmp", "tiff", "tif", "webp",
-            "ico", "pdf", "ppm", "pgm", "pbm", "pnm", "avif",
-        ]
+    def convert(
+        self,
+        input_path: Path,
+        output_path: Path,
+        options: dict[str, Any],
+        progress: ProgressFn = _noop,
+    ) -> Path:
+        ext = self.ext(output_path)
+        max_side = options.get("max_side")
+        progress(0.1, "decoding")
+        try:
+            img = _open(input_path, max_side)
+        except ConversionError:
+            raise
+        except Exception as exc:
+            raise ConversionError("This image could not be decoded.") from exc
+
+        frames = self._frames(img, ext)
+        progress(0.4, "processing")
+        frames = [self._transform(f, options, ext) for f in frames]
+        progress(0.7, "encoding")
+        self._save(frames, output_path, ext, options)
+        return output_path
 
     @staticmethod
-    def _rasterize_svg(input_path: str) -> Image.Image:
-        sanitized = _sanitize_svg_file(input_path)
-        try:
-            if _PYMUPDF:
-                doc = _fitz.open(sanitized)
-                page = doc[0]
-                mat = _fitz.Matrix(3, 3)
-                pix = page.get_pixmap(matrix=mat, alpha=True)
-                return Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGBA")
-            if _CAIROSVG:
-                png_bytes = _cairosvg.svg2png(url=sanitized)
-                if png_bytes is None:
-                    raise ValueError(f"cairosvg returned no data for: {input_path}")
-                return Image.open(io.BytesIO(png_bytes)).convert("RGBA")
-            if _SVGLIB:
-                drawing = _svg2rlg(sanitized)
-                if drawing is None:
-                    raise ValueError(f"svglib could not parse SVG: {input_path}")
-                buf = io.BytesIO()
-                _renderPM.drawToFile(drawing, buf, fmt="PNG")
-                buf.seek(0)
-                return Image.open(buf).convert("RGBA")
-            raise RuntimeError(
-                "No SVG rasterizer available. Install pymupdf, cairosvg, or svglib."
-            )
-        finally:
-            if sanitized != input_path:
-                Path(sanitized).unlink(missing_ok=True)
+    def _frames(img: Image.Image, ext: str) -> list[Image.Image]:
+        n = getattr(img, "n_frames", 1)
+        # multi-page tiffs map naturally to multi-page pdfs; everything else keeps the first frame
+        if n > 1 and ext in ("pdf", "tiff", "gif", "webp"):
+            out: list[Image.Image] = []
+            budget = _FRAME_PIXEL_BUDGET
+            # frames may differ in size, so the budget is charged per decoded frame
+            for i in range(min(n, 300)):
+                img.seek(i)
+                area = img.width * img.height
+                if area > Image.MAX_IMAGE_PIXELS:
+                    raise ConversionError("This image is too large to process.")
+                budget -= area
+                if budget < 0:
+                    break
+                out.append(img.copy())
+            if not out:
+                raise ConversionError("This image is too large to process.")
+            return out
+        return [img]
 
-    def convert(self, input_path: str, output_path: str, **options: Any) -> bool:
-        try:
-            src_ext = self.src_ext(input_path)
-            if src_ext == "svg":
-                img = self._rasterize_svg(input_path)
-            else:
-                img = Image.open(input_path)
-            img = ImageOps.exif_transpose(img)
-
-            img = self._apply_transforms(img, options)
-            img = self._normalise_mode(img, self.dst_ext(output_path))
-            self._save(img, output_path, options)
-            return True
-
-        except Exception:
-            logger.exception("Image conversion failed: %s → %s", input_path, output_path)
-            return False
-
-    def _apply_transforms(self, img: Image.Image, opts: dict) -> Image.Image:
-        resize: Optional[Union[Tuple[int, int], float]] = opts.get("resize")
-        rotate: Optional[int] = opts.get("rotate")
-        flip: Optional[str] = opts.get("flip")
-        filter_name: Optional[str] = opts.get("filter")
-
-        if resize is not None:
-            img = self._resize(img, resize)
-
-        if rotate:
-            img = img.rotate(-rotate, expand=True)
-
-        if flip == "horizontal":
+    @staticmethod
+    def _transform(img: Image.Image, opts: dict[str, Any], ext: str) -> Image.Image:
+        img = ImageOps.exif_transpose(img) or img
+        max_side = opts.get("max_side")
+        if max_side and max(img.size) > max_side:
+            img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS, reducing_gap=3.0)
+        if opts.get("rotate"):
+            img = img.rotate(-int(opts["rotate"]), expand=True)
+        if opts.get("flip") == "horizontal":
             img = ImageOps.mirror(img)
-        elif flip == "vertical":
+        elif opts.get("flip") == "vertical":
             img = ImageOps.flip(img)
+        if opts.get("grayscale"):
+            img = ImageOps.grayscale(img)
 
-        if filter_name:
-            img = self._apply_filter(img, filter_name)
-
-        return img
-
-    @staticmethod
-    def _resize(
-        img: Image.Image, resize: Union[Tuple[int, int], float]
-    ) -> Image.Image:
-        if isinstance(resize, (int, float)) and 0 < resize <= 1:
-            w = max(1, int(img.width * resize))
-            h = max(1, int(img.height * resize))
-            return img.resize((w, h), _LANCZOS)
-        if isinstance(resize, (list, tuple)) and len(resize) == 2:
-            w, h = int(resize[0]) or img.width, int(resize[1]) or img.height
-            return img.resize((w, h), _LANCZOS)
-        return img
-
-    @staticmethod
-    def _apply_filter(img: Image.Image, name: str) -> Image.Image:
-        _MAP = {
-            "blur": ImageFilter.BLUR,
-            "sharpen": ImageFilter.SHARPEN,
-            "contour": ImageFilter.CONTOUR,
-            "detail": ImageFilter.DETAIL,
-            "edge_enhance": ImageFilter.EDGE_ENHANCE,
-            "emboss": ImageFilter.EMBOSS,
-        }
-        if name == "grayscale":
-            return ImageOps.grayscale(img).convert("RGB")
-        flt = _MAP.get(name)
-        return img.filter(flt) if flt else img
-
-    @staticmethod
-    def _normalise_mode(img: Image.Image, ext: str) -> Image.Image:
-        fmt = ext.lower()
-
-        if fmt in _NO_ALPHA:
-            if img.mode in ("RGBA", "LA", "PA"):
-                bg = Image.new("RGB", img.size, (255, 255, 255))
-                alpha = img.split()[-1]
-                if img.mode == "PA":
-                    img = img.convert("RGBA")
-                    alpha = img.split()[-1]
-                bg.paste(img.convert("RGB"), mask=alpha)
+        if ext in _NO_ALPHA:
+            if img.mode in ("RGBA", "LA", "PA", "P"):
+                rgba = img.convert("RGBA")
+                bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.getchannel("A"))
                 return bg
-            if img.mode == "P":
-                return img.convert("RGB")
             if img.mode not in ("RGB", "L"):
                 return img.convert("RGB")
-            return img
-
-        if fmt == "pdf":
-            if img.mode not in ("RGB", "RGBA", "L"):
-                return img.convert("RGB")
-            return img
-
-        if img.mode == "P":
-            return img.convert("RGBA")
+        elif img.mode in ("P", "CMYK", "I;16", "I", "F", "YCbCr"):
+            return img.convert("RGBA" if "transparency" in img.info or img.mode == "P" else "RGB")
         return img
 
-    def _save(self, img: Image.Image, output_path: str, opts: dict) -> None:
-        ext = self.dst_ext(output_path)
-        pil_fmt = _PIL_FORMAT.get(ext, ext.upper())
-        quality: int = int(opts.get("quality", 95))
-        dpi: Optional[int] = opts.get("dpi")
-        save_kw: dict = {}
-
-        if pil_fmt in ("JPEG", "WEBP"):
-            save_kw["quality"] = quality
-            save_kw["optimize"] = True
-        elif pil_fmt == "PNG":
-            compress = max(0, min(9, int(9 - (quality / 100.0 * 9))))
-            save_kw["compress_level"] = compress
-            save_kw["optimize"] = True
-        elif pil_fmt == "TIFF":
-            save_kw["compression"] = "tiff_deflate"
-        elif pil_fmt == "GIF":
-            save_kw["optimize"] = True
-        elif pil_fmt == "ICO":
-            if img.width > 256 or img.height > 256:
-                img = img.copy()
-                img.thumbnail((256, 256), _LANCZOS)
-
-        if dpi:
-            save_kw["dpi"] = (dpi, dpi)
-
-        img.save(output_path, format=pil_fmt, **save_kw)
+    @staticmethod
+    def _save(frames: list[Image.Image], out: Path, ext: str, opts: dict[str, Any]) -> None:
+        fmt = _PIL_FORMAT.get(ext, ext.upper())
+        raw_quality = opts.get("quality") or 85
+        quality = {"high": 92, "balanced": 82, "small": 65}.get(raw_quality, raw_quality) if isinstance(raw_quality, str) else int(raw_quality)
+        kw: dict[str, Any] = {}
+        if not opts.get("strip_metadata", True):
+            exif = frames[0].info.get("exif")
+            if exif:
+                kw["exif"] = exif
+        match fmt:
+            case "JPEG":
+                kw |= {"quality": quality, "optimize": True, "progressive": True, "subsampling": "4:2:0" if quality < 90 else "4:4:4"}
+            case "WEBP":
+                kw |= {"quality": quality, "method": 4, "lossless": quality >= 100}
+            case "AVIF":
+                kw |= {"quality": quality, "speed": 7}
+            case "PNG":
+                kw |= {"optimize": quality < 100, "compress_level": 6}
+            case "TIFF":
+                kw |= {"compression": "tiff_adobe_deflate"}
+            case "GIF":
+                kw |= {"optimize": True, "loop": 0}
+            case "ICO":
+                kw |= {"sizes": [(s, s) for s in (16, 32, 48, 64, 128, 256) if s <= max(frames[0].size)] or [(16, 16)]}
+            case "PDF":
+                kw |= {"resolution": float(opts.get("dpi") or 150)}
+        if len(frames) > 1 and fmt in ("PDF", "TIFF", "GIF", "WEBP"):
+            kw |= {"save_all": True, "append_images": frames[1:]}
+        frames[0].save(out, format=fmt, **kw)

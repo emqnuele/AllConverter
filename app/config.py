@@ -1,5 +1,8 @@
 from __future__ import annotations
+
+import os
 from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BASE_DIR = Path(__file__).resolve().parents[1]
@@ -10,36 +13,40 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
+        extra="ignore",
     )
 
-    # directories (overridable via env vars)
     BASE_DIR: Path = _BASE_DIR
-    UPLOAD_DIR: Path = _BASE_DIR / "uploads"
-    CONVERTED_DIR: Path = _BASE_DIR / "converted"
+    JOBS_DIR: Path = _BASE_DIR / "jobs"
     FRONTEND_DIST: Path = _BASE_DIR / "frontend" / "dist"
 
-    # limits
-    MAX_FILE_SIZE: int = 300 * 1024 * 1024   # 300 MB
-    MAX_WORKERS: int = 4
-    MAX_FILES_PER_REQUEST: int = 20
+    MAX_FILE_SIZE: int = 1024 * 1024 * 1024  # 1 GiB
+    # 0 means one worker per cpu core
+    MAX_WORKERS: int = 0
 
-    SESSION_TTL_HOURS: float = 6.0
-    CLEANUP_INTERVAL_SECONDS: float = 3600.0
+    JOB_TTL_HOURS: float = 2.0
+    CLEANUP_INTERVAL_SECONDS: float = 600.0
 
     CORS_ORIGINS: str = ""
     TRUST_PROXY_HEADERS: bool = False
-    # internal-only API protection.
-    # when True, every /api/ request must carry the header.
-    # requests without it will receive 403.
+    # reverse proxies in front of the app, e.g. 1 for traefik alone, 2 for cloudflare in front of traefik
+    TRUSTED_PROXY_HOPS: int = 1
     REQUIRE_INTERNAL_HEADER: bool = True
     INTERNAL_HEADER_VALUE: str = "AllConverter"
 
-    # logging
-    LOG_FORMAT: str = "%(asctime)s │ %(levelname)-8s │ %(name)s │ %(message)s"
+    RATE_LIMIT_JOBS: str = "120/minute"
+
+    LOG_FORMAT: str = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
     LOG_LEVEL: str = "INFO"
 
-    # ffmpeg
-    # set USE_STATIC_FFMPEG=false in .env to manage ffmpeg yourself
+    # downloads an ffmpeg build at first use when none is installed; the docker image ships its own
     USE_STATIC_FFMPEG: bool = True
+    FFMPEG_TIMEOUT_SECONDS: int = 3600
+    OFFICE_TIMEOUT_SECONDS: int = 240
+
+    @property
+    def worker_count(self) -> int:
+        return self.MAX_WORKERS if self.MAX_WORKERS > 0 else max(1, os.cpu_count() or 1)
+
 
 settings = Settings()

@@ -1,255 +1,162 @@
 # AllConverter
 
-This is a small project i made a long time ago and now completely refactored to test [Claude Code](https://claude.ai/code), an AI coding tool by Anthropic. This is really simple: i threw a realistic project i did at it and see how far it could take me.
+**A file converter and compressor that runs in your browser.** Images, video, audio, PDF, Word and spreadsheets: most conversions and nearly all compression happen on your own device and the file is never uploaded. The few that browsers can't do, like Word to PDF, go to a small FastAPI server that deletes the file as soon as you download the result.
 
-AllConverter is a file converter for images, audio, video and documents. Nothing groundbreaking, just a good enough excuse to stress-test the tool. The UI was almost entirely designed and iterated through Claude Code, including the dark glassmorphism look, all the custom form controls, and the component architecture.
+[allconverter.emqnuele.dev](https://allconverter.emqnuele.dev)
 
-It's not meant to be a product or anything production-grade. Take it as what it is, an experiment!
+## What it does
 
-*— ema*
+- **Images.** JPG, PNG, WebP, AVIF, HEIC, GIF, TIFF, BMP, ICO, SVG, with resizing and quality control. Encoded on the device with the same codecs image tools use (MozJPEG, libwebp, libavif, OxiPNG) compiled to WebAssembly.
+- **Video and audio.** MP4, MOV, MKV, WebM, GIF, MP3, M4A, AAC, Opus, OGG, FLAC, WAV. Uses the device's hardware encoders through WebCodecs. Changing the container without re-encoding takes seconds, even for long videos, and large outputs stream to disk instead of memory.
+- **Documents.** PDF to text, Markdown, HTML, images or editable Word. Word, ODT, RTF, PowerPoint, Markdown and HTML to PDF. OCR, password protection and unlocking.
+- **Spreadsheets and data.** XLSX, XLS, ODS, Numbers, CSV with any delimiter, TSV, JSON with nested fields flattened, XML.
+- **Compression.** Makes images, GIFs, PDFs, video, audio, Word and PowerPoint files smaller, by quality level or to an exact size such as 100 KB or 10 MB, with a before and after slider for images. Nothing is uploaded, and a file that can't get smaller comes back untouched.
+- **PDF tools.** Over twenty tools that chain on one document: merge with bookmarks, split, organize, rotate, delete and extract pages, edit (text, images, shapes, white-out), sign (draw, type or upload), redact for real, fill and flatten forms, watermark, page numbers, crop with automatic margin trimming, page size, pages per sheet, metadata, repair, extract images, compress, protect with permissions and unlock. Every step can be undone.
+- **Batches.** Drop hundreds of files or whole folders, pick one format for all, download everything as one ZIP. Previews are made only for the rows on screen, and the ZIP is streamed to disk so a batch of large videos never has to fit in memory.
+- **Privacy switch.** Turn the server off in settings and no file ever leaves the device.
+- **Installs as an app.** Once installed it opens files from the operating system ("Open with AllConverter"), and works offline for every engine it has already loaded.
 
----
+## How it works
 
-## Stack
+```
+browser ─┬─ image worker pool    jSquash (wasm), heic-to, utif2
+         ├─ media worker pool    mediabunny (WebCodecs), wasm mp3 and flac encoders, OPFS for large files
+         ├─ office worker pool   SheetJS, mammoth, marked
+         ├─ pdf worker pool      pdf-lib            ─ pdf.js on the main thread for rendering
+         └─ server (only when needed)
+               POST /api/jobs ─ raw streamed upload ─ process pool ─ SSE progress ─ GET result ─ deleted
+                               ffmpeg, LibreOffice, pandoc, PyMuPDF, pdf2docx, WeasyPrint, tesseract
+```
+
+Every conversion picks the local engine first. If the browser lacks a codec for a particular file, the same job is retried on the server automatically, unless the server is switched off.
+
+Outputs too large for memory are written to the origin private file system. Each tab writes into its own folder and holds a Web Lock on it, so opening a second tab never deletes the first one's results; folders of closed tabs are removed on the next visit.
+
+The server keeps no database: each job is a folder with an atomically written `state.json`, removed two hours after its last change at the latest. Conversions run in a process pool so a crashing converter never takes the API down. LibreOffice gets a fresh profile per call and only sees files whose content matches their extension.
+
+### Compression
+
+Each kind of file gets the technique the best dedicated tools use, running on the device:
+
+- **JPG** through MozJPEG with trellis quantization and progressive scans; **WebP** and **AVIF** through libwebp and libavif at their slower, more thorough settings.
+- **PNG** quantized to a palette of up to 256 colours, with Floyd-Steinberg error diffusion for photos (the pngquant approach), then repacked by OxiPNG.
+- **Animated GIF** re-encoded with one shared palette, and pixels that barely change between frames written as transparent, so LZW stores them almost for free (the idea behind gifsicle's lossy mode).
+- **PDF** images recompressed in place with pdf-lib: JPEG and Flate images, including PNG-predicted ones, are scaled to a print-safe resolution and re-encoded with MozJPEG. Text, fonts, links and forms are untouched. Encrypted PDFs fall back to PyMuPDF on the server.
+- **Video and audio** re-encoded with WebCodecs at a quantizer-based quality level. With a target size the bitrate is computed from the duration, the resolution drops only below about 0.06 bits per pixel, and one corrective pass runs if the hardware encoder overshoots.
+- **Word, PowerPoint, Excel, OpenDocument, EPUB** are unzipped, their pictures downscaled and recompressed, and the archive rezipped, keeping the stored `mimetype` entry first as OpenDocument and EPUB require.
+
+For exact sizes, images bisect the quality to the highest level that fits and scale down only when even low quality would not; PDFs, GIFs and Office files step through stronger levels until one fits.
+
+### PDF tools
+
+The studio keeps the document as a list of page references into the files you dropped, so reordering, rotating, duplicating and deleting are instant and undoable; pages are only copied into a new file when a tool runs or you save. A tool that returns a PDF replaces the document, one undo step away, so tools chain.
+
+- **Placement** works in the page as the reader sees it: every stamp, signature and crop is mapped through the page's crop box and rotation, so it lands upright on rotated and landscape pages. Watermarks and page numbers share their layout code with the live preview beside them.
+- **Text** uses the standard PDF fonts, so it stays vector and searchable; characters those fonts can't encode are drawn by the browser and embedded as an image instead of failing.
+- **Redaction** flattens each marked page into an image with the boxes burned in, then rebuilds the file from reachable objects only, because pdf-lib otherwise writes the old page content back out. Find and redact locates matches through pdf.js text positions.
+- **Auto crop and blank page detection** render each page small and measure where the ink is.
+- **Pages per sheet and page size** embed pages as form XObjects, choosing the grid and sheet direction that print the pages largest.
+- **Protect** encrypts with AES-256 on the server; when printing, copying or editing is restricted, the owner password is a random secret, since the owner password lifts every restriction.
 
 | Layer | Technology |
 |---|---|
-| API | FastAPI / Uvicorn (ASGI) |
-| Frontend | Vite 5 / React 18 / TypeScript |
-| Styling | Tailwind CSS 3 / CSS custom properties |
-| Animations | Framer Motion 11 |
-| Image processing | Pillow, pillow-heif, PyMuPDF, cairosvg, svglib |
-| Audio / Video | FFmpeg (bundled via static-ffmpeg) |
-| Documents | pypdf ≥ 4, python-docx, pdf2docx, ReportLab, WeasyPrint, openpyxl, python-pptx, LibreOffice (optional), Pandoc (optional) |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, Motion, Zustand, Comlink |
+| On-device engines | mediabunny, jSquash, pdf.js, pdf-lib, SheetJS, mammoth, fflate |
+| API | FastAPI, Uvicorn, Pydantic |
+| Server engines | FFmpeg, LibreOffice, Pandoc, PyMuPDF, pymupdf4llm, pdf2docx, WeasyPrint, Pillow, Tesseract |
 
----
+The build writes Brotli and gzip copies of every asset next to the original, and the server picks one by `Accept-Encoding`, so nothing is compressed at request time. Hashed assets are cached for a year.
 
-## Requirements
+Every public page (the converter, the compressor, the PDF tools, one page per popular conversion such as `/convert/heic-to-jpg`, one per compression task such as `/compress/image-to-100kb` and one per PDF tool such as `/pdf/sign`) is prerendered at build time with its own title, description, structured data and FAQ, then hydrated. The build also writes `sitemap.xml`, `robots.txt` and `llms.txt`.
 
-- Python 3.13+
-- Node.js 18+
-- FFmpeg — **not required on `PATH`** by default; the app bundles it automatically via `static-ffmpeg`. Set `USE_STATIC_FFMPEG=false` in `.env` if you prefer to manage your own FFmpeg installation.
-- Pandoc (optional, enables EPUB, LaTeX, RST, AsciiDoc, Org and ODS conversions)
-- LibreOffice (optional, improves DOCX/ODT/PPTX → PDF quality)
+## Development
 
-### Installing Pandoc (optional)
+Requires [uv](https://docs.astral.sh/uv/) and Node.js 24. Optional: `ffmpeg`, `libreoffice`, `pandoc` and `tesseract` on your `PATH` for the server-side formats; without ffmpeg a static build is downloaded on first use.
 
 ```bash
-# Debian / Ubuntu
-apt install pandoc
-
-# macOS
-brew install pandoc
-
-# Windows
-# Download from https://pandoc.org/installing.html
+uv sync
+npm --prefix frontend install
 ```
 
-### Installing LibreOffice (optional)
+Run the API and the frontend in two terminals:
 
 ```bash
-# Debian / Ubuntu
-apt install libreoffice
-
-# macOS
-brew install --cask libreoffice
-
-# Windows
-# Download from https://www.libreoffice.org/download/download/
+uv run uvicorn main:app --reload
 ```
-
----
-
-## Running in dev mode
-
-Two scripts are provided, pick the one for your shell.
-
-**macOS / Linux / WSL**
 
 ```bash
-git clone https://github.com/emqnuele/AllConverter.git
-cd AllConverter
-pip install -r requirements.txt
-./start-dev.sh
+npm --prefix frontend run dev
 ```
 
-**Windows (PowerShell)**
+Open http://localhost:5173. The dev server proxies `/api` to the API on port 8000.
 
-```powershell
-git clone https://github.com/emqnuele/AllConverter.git
-cd AllConverter
-pip install -r requirements.txt
-.\start-dev.ps1
-```
-
-Both scripts install frontend deps on first run, then start:
-
-- FastAPI backend at `http://localhost:8000`
-- Vite dev server at `http://localhost:5173` (proxies `/api` to the backend)
-
-
-**Manual startup**
+Tests and type checks:
 
 ```bash
-# Terminal 1 — backend
-uvicorn main:app --host 0.0.0.0 --port 8000 --reload
-
-# Terminal 2 — frontend
-cd frontend && npm install && npm run dev
+uv run pytest
 ```
-
----
-
-## Production build
-
-Build the frontend, then start Uvicorn. FastAPI picks up `frontend/dist/` automatically and serves it as static files.
 
 ```bash
-cd frontend
-npm run build
-cd ..
-uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4
+npm --prefix frontend run typecheck
 ```
 
-For higher traffic, put nginx or Caddy in front and have it serve `frontend/dist/` directly for static assets.
+## Production
 
----
+The `Dockerfile` builds the frontend, installs every server engine and serves both from one container on port 8000.
 
-## Project structure
-
-```
-AllConverter/
-├── main.py
-├── requirements.txt
-├── start-dev.sh
-├── start-dev.ps1
-│
-├── app/
-│   ├── config.py
-│   ├── models.py
-│   ├── ratelimit.py
-│   ├── converters/
-│   │   ├── _ffmpeg.py
-│   │   ├── base.py
-│   │   ├── factory.py
-│   │   ├── image.py
-│   │   ├── audio.py
-│   │   ├── video.py
-│   │   └── document.py
-│   ├── routes/
-│   │   ├── convert.py
-│   │   ├── download.py
-│   │   └── formats.py
-│   └── utils/
-│       ├── cleanup.py
-│       ├── detection.py
-│       └── options.py
-│
-└── frontend/
-    ├── index.html
-    ├── vite.config.ts
-    ├── tailwind.config.js
-    ├── package.json
-    └── src/
-        ├── App.tsx
-        ├── index.css
-        ├── api/client.ts
-        ├── types/index.ts
-        ├── utils/fileUtils.ts
-        ├── hooks/useHistory.ts
-        └── components/
-            ├── Header.tsx
-            ├── DropZone.tsx
-            ├── FileList.tsx
-            ├── FormatSelector.tsx
-            ├── ConversionOptions.tsx
-            ├── Progress.tsx
-            ├── Results.tsx
-            ├── Footer.tsx
-            ├── RecentHistory.tsx
-            └── options/
-                ├── Controls.tsx
-                ├── ImageOptions.tsx
-                ├── AudioOptions.tsx
-                ├── VideoOptions.tsx
-                └── DocumentOptions.tsx
+```bash
+docker build -t allconverter .
 ```
 
----
+```bash
+docker run --rm -p 8000:8000 allconverter
+```
 
-## API reference
+### Dokploy
 
-| Method | Path | Description |
+1. Create an **Application**, connect this repository and choose the **Dockerfile** build type.
+2. Under **Domains**, add your domain with container port `8000` and HTTPS on.
+3. Under **Environment**, set `TRUST_PROXY_HEADERS=true` so rate limits apply per visitor behind Traefik. If Cloudflare proxies the domain too, also set `TRUSTED_PROXY_HOPS=2`.
+4. Deploy. The container reports its health on `/health`.
+
+Jobs live in `/app/jobs` and are temporary, so no volume is needed. To add OCR languages, set the build argument `OCR_LANGS`, for example `eng ita deu`.
+
+If you deploy on another domain, change `SITE_URL` in `frontend/src/seo/catalog.ts` so canonical links and the sitemap point to it.
+
+## Configuration
+
+All settings are environment variables; see [`.env.example`](.env.example) for the full list with defaults.
+
+| Variable | Default | Purpose |
 |---|---|---|
-| `GET` | `/api/formats` | Supported input/output formats per category |
-| `POST` | `/api/convert` | Convert one or more files |
-| `GET` | `/api/download/{session}/{file}` | Download a single converted file |
-| `GET` | `/api/download-all/{session}` | Download all session files as ZIP |
-| `DELETE` | `/api/session/{session}` | Delete session and associated files |
+| `TRUST_PROXY_HEADERS` | `false` | Read the visitor's IP from `X-Forwarded-For` |
+| `TRUSTED_PROXY_HOPS` | `1` | Reverse proxies that append to `X-Forwarded-For` |
+| `MAX_FILE_SIZE` | `1073741824` | Largest upload, in bytes |
+| `MAX_WORKERS` | `0` | Conversion processes, `0` for one per CPU core |
+| `RATE_LIMIT_JOBS` | `120/minute` | Jobs a visitor may submit |
+| `JOB_TTL_HOURS` | `2` | When leftover jobs are deleted |
+| `CORS_ORIGINS` | empty | Other origins allowed to call the API |
 
+## Project layout
 
-### POST /api/convert
-
-| Field | Type | Description |
-|---|---|---|
-| `files` | `File[]` | One or more input files (multipart), up to 20 files / 300 MB each |
-| `target_format` | `string` | Target extension, e.g. `webp`, `mp3`, `pdf` |
-| `options` | `string` | JSON-encoded conversion options |
-
-**Rate limit:** 20 requests/minute per IP.
-
-Download endpoints require the `token` query parameter returned in the `/api/convert` response.
-
----
-
-## Supported formats
-
-**Images**
-- Input: `jpg jpeg png gif bmp tiff tif webp heic heif ico ppm pgm pbm pnm avif svg`¹
-- Output: `jpg jpeg png gif bmp tiff tif webp ico pdf ppm pgm pbm pnm avif`
-
-**Audio**
-- Input: `mp3 wav ogg flac aac m4a wma aiff alac opus ac3 amr`
-- Output: `mp3 wav ogg flac aac m4a opus`
-
-**Video**
-- Input: `mp4 avi mov wmv flv mkv webm m4v mpeg mpg 3gp vob ogv mts m2ts`
-- Output: `mp4 avi mov mkv webm flv gif mp3 ogg aac flac wav`
-
-**Documents**
-- Input: `pdf docx doc odt txt rtf html htm md csv json xml xlsx xls`² `pptx`³ `epub tex org rst adoc ods`⁴
-- Output: `pdf docx txt html md csv json xml xlsx`² `epub tex org rst odt rtf`⁴
-
-¹ SVG input requires at least one of: cairosvg, svglib, or PyMuPDF.  
-² `xlsx`/`xls` input and `xlsx` output require openpyxl.  
-³ `pptx` input requires python-pptx or LibreOffice.  
-⁴ `epub`, `tex`, `org`, `rst`, `adoc`, `ods` require Pandoc.
-
----
-
-## Troubleshooting
-
-**HEIC/HEIF files fail to open**
-
-```bash
-# Debian / Ubuntu
-apt-get install libheif-dev
-
-# macOS
-brew install libheif
 ```
-
-**Document conversions produce no output**
-
-Make sure Pandoc is on `PATH` for formats that need it (EPUB, LaTeX, RST, AsciiDoc, Org).
-For better DOCX/ODT/PPTX → PDF quality, install LibreOffice.
-
-**Large video files time out**
-
-If you have a reverse proxy in front, increase its read/write timeouts. For very large files, set `MAX_FILE_SIZE` in a `.env` file (default: 300 MB).
-
----
+main.py                    app factory, security headers, static serving
+app/
+  converters/              one module per family, plus a registry of routes
+  jobs/                    job store, option validation, process pool runner
+  routes/jobs.py           the HTTP API
+frontend/
+  src/engine/              routing between engines, worker pools, server client
+  src/engine/workers/      image, media, office and pdf workers, shared codecs, compression
+  src/components/          converter, compressor, PDF tools, shared UI
+  src/seo/                 page catalog shared by the app and the prerenderer
+  scripts/prerender.mjs    writes one static page per route after the build
+  scripts/compress.mjs     writes brotli and gzip copies of every asset
+scripts/brand_assets.py    renders the icons and the social preview image
+tests/                     API, converter and static serving tests
+.github/workflows/ci.yml   tests, type checks, build and docker image on every push
+```
 
 ## License
 
-Open source. Use freely.
+[MIT](LICENSE)

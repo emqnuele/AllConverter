@@ -1,47 +1,28 @@
-import { Github, Globe } from "lucide-react";
+import { Link } from "@/lib/router";
+
+const link = "text-mute underline-offset-2 hover:text-ink hover:underline";
 
 export default function Footer() {
-  const links = [
-    {
-      label: "GitHub",
-      href: "https://github.com/emqnuele/AllConverter",
-      icon: Github,
-    },
-    {
-      label: "Portfolio",
-      href: "https://emanuelefaraci.com",
-      icon: Globe,
-    },
-  ];
-
   return (
-    <footer className="relative z-10 border-t border-border/30 dark:border-white/[0.05]">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 text-center">
-        <p className="text-xs sm:text-sm text-muted-foreground mb-4">
-          Coded by{" "}
-          <span className="font-semibold text-foreground">emqnuele</span>
-        </p>
-
-        <div className="flex items-center justify-center gap-4">
-          {links.map((link) => {
-            const Icon = link.icon;
-            return (
-              <a
-                key={link.label}
-                href={link.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-muted-foreground hover:text-primary dark:hover:bg-white/[0.03] hover:bg-muted transition-all duration-200"
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{link.label}</span>
-              </a>
-            );
-          })}
-        </div>
-
-        <p className="text-[11px] text-muted-foreground/60 mt-6">
-          Built as an experiment.
+    <footer className="mx-auto w-full max-w-3xl px-4 pt-14 pb-10 text-[0.78rem] text-faint sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-6">
+        <p>Files converted on your device never leave it. Server conversions are deleted as soon as you download them.</p>
+        <p className="flex gap-4">
+          <Link href="/compress" className={link}>
+            Compress
+          </Link>
+          <Link href="/pdf" className={link}>
+            PDF tools
+          </Link>
+          <span>
+            Made by{" "}
+            <a href="https://emanuelefaraci.com" target="_blank" rel="noopener" className={link}>
+              emqnuele
+            </a>
+          </span>
+          <a href="https://github.com/emqnuele/allconverter" target="_blank" rel="noopener" className={link}>
+            Source
+          </a>
         </p>
       </div>
     </footer>
