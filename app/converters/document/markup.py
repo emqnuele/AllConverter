@@ -109,6 +109,8 @@ def sanitize_html(html: str) -> str:
             value = str(el.attrs[attr]).strip().lower()
             if attr.lower().startswith("on") or value.startswith("javascript:"):
                 del el.attrs[attr]
+            elif attr.lower() in ("src", "href", "srcset", "data", "poster") and not value.startswith(("data:", "#", "http:", "https:", "mailto:")):
+                del el.attrs[attr]
     return str(soup)
 
 
@@ -120,19 +122,20 @@ def _page_css(opts: dict[str, Any]) -> str:
     return f"@page {{ size: {paper}{landscape}; margin: {margin}mm; }} {font}"
 
 
-def html_to_pdf(html: str, out: Path, opts: dict[str, Any], base_dir: Path | None = None) -> None:
+def html_to_pdf(html: str, out: Path, opts: dict[str, Any]) -> None:
     html = sanitize_html(html)
     if _WEASYPRINT:
         def fetcher(url: str, **kw: Any) -> Any:
             from weasyprint import default_url_fetcher
 
-            if not url.startswith(("data:", "file:")):
+            # file: would let a crafted document embed arbitrary server files into the pdf
+            if not url.startswith("data:"):
                 raise ValueError("external resources are disabled")
             return default_url_fetcher(url, **kw)
 
         from weasyprint import CSS
 
-        WeasyHTML(string=html, base_url=str(base_dir or out.parent), url_fetcher=fetcher).write_pdf(
+        WeasyHTML(string=html, base_url=None, url_fetcher=fetcher).write_pdf(
             out, stylesheets=[CSS(string=_page_css(opts))], presentational_hints=True,
         )
         return
