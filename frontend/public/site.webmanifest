@@ -1,17 +1,20 @@
 {
   "name": "AllConverter",
   "short_name": "AllConverter",
-  "description": "Free online file converter for images, audio, video and documents.",
+  "description": "Convert images, video, audio, PDF, Word and spreadsheet files in your browser.",
+  "id": "/",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#0a0a0a",
-  "theme_color": "#0a0a0a",
+  "background_color": "#f7f8fa",
+  "theme_color": "#f7f8fa",
+  "categories": ["utilities", "productivity"],
   "icons": [
-    {
-      "src": "/icon.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "PDF tools", "url": "/pdf", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
   ]
 }

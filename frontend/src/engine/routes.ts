@@ -91,3 +91,8 @@ export function defaultTarget(src: string, caps: Capabilities | null): string | 
 }
 
 export const PDF_TOOLS = ["merge", "organize", "split", "compress", "protect", "unlock", "watermark", "number"] as const;
+
+/** True when the browser can do this conversion without the server. */
+export function runsLocally(src: string, dst: string): boolean {
+  return Boolean(LOCAL[canonical(src)]?.[dst]);
+}
