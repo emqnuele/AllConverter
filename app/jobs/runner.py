@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+import logging
+import multiprocessing as mp
+import sys
+import time
+from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+from pathlib import Path
+
+from app.config import settings
+
+from . import store
+
+logger = logging.getLogger(__name__)
+
+_pool: ProcessPoolExecutor | None = None
+
+
+def _warm() -> int:
+    # importing the converters up front moves pillow/pymupdf/ffmpeg setup out of the first request
+    from app.converters import capabilities
+    from app.converters._ffmpeg import ensure_ffmpeg
+
+    ensure_ffmpeg()
+    return len(capabilities()["routes"])
+
+
+def execute(job_id: str) -> None:
+    """Runs inside a worker process; all state goes through the job directory."""
+    from app.converters import ConversionError, resolve
+    from app.converters.document import DocumentConverter
+
+    state = store.read_state(job_id)
+    state.status, state.stage, state.progress = "running", "starting", 0.01
+    store.write_state(state)
+
+    last_flush = 0.0
+
+    def progress(pct: float, stage: str) -> None:
+        nonlocal last_flush
+        now = time.monotonic()
+        state.progress = max(state.progress, min(0.99, pct))
+        state.stage = stage
+        # throttled because every flush is a file write the event stream polls
+        if now - last_flush > 0.15:
+            last_flush = now
+            store.write_state(state)
+
+    src = store.input_path(state)
+    stem = Path(state.src_name).stem
+    try:
+        if state.operation == "convert":
+            converter = resolve(state.src_ext, state.target)
+            if converter is None:
+                raise ConversionError(f"Converting .{state.src_ext} to .{state.target} is not supported.")
+            out = store.job_dir(job_id) / f"{stem}.{state.target}"
+            produced = converter.convert(src, out, state.options, progress)
+        else:
+            out = store.job_dir(job_id) / f"{stem}.pdf"
+            produced = DocumentConverter.run_operation(state.operation, src, out, state.options, progress)
+        if not produced.exists() or produced.stat().st_size == 0:
+            raise ConversionError("The conversion produced an empty file.")
+        state.status, state.stage, state.progress = "done", "done", 1.0
+        state.out_file = produced.name
+        state.out_name = produced.name
+        state.size = produced.stat().st_size
+    except ConversionError as exc:
+        state.status, state.error = "error", str(exc)
+    except Exception:
+        logging.getLogger("app.jobs").exception("job %s crashed", job_id)
+        state.status, state.error = "error", "Unexpected error while converting this file."
+    finally:
+        src.unlink(missing_ok=True)
+        store.write_state(state)
+
+
+def _make_pool() -> ProcessPoolExecutor:
+    # spawn avoids inheriting the event loop and threads of the server process
+    ctx = mp.get_context("forkserver" if sys.platform.startswith("linux") else "spawn")
+    return ProcessPoolExecutor(
+        max_workers=settings.worker_count, mp_context=ctx, max_tasks_per_child=200,
+    )
+
+
+def start() -> None:
+    global _pool
+    _pool = _make_pool()
+    for _ in range(settings.worker_count):
+        _pool.submit(_warm)
+
+
+def stop() -> None:
+    if _pool is not None:
+        _pool.shutdown(wait=False, cancel_futures=True)
+
+
+def submit(job_id: str) -> None:
+    global _pool
+    if _pool is None:
+        start()
+    assert _pool is not None
+    try:
+        fut: Future[None] = _pool.submit(execute, job_id)
+    except BrokenProcessPool:
+        logger.warning("process pool was broken, recreating")
+        _pool = _make_pool()
+        fut = _pool.submit(execute, job_id)
+
+    def _done(f: Future[None]) -> None:
+        exc = None if f.cancelled() else f.exception()
+        if exc is not None:
+            # a worker killed by the os (oom) never writes its own failure state
+            logger.error("job %s worker died: %r", job_id, exc)
+            try:
+                state = store.read_state(job_id)
+                if state.status not in ("done", "error"):
+                    state.status, state.error = "error", "The converter ran out of resources on this file."
+                    store.write_state(state)
+            except KeyError:
+                pass
+
+    fut.add_done_callback(_done)

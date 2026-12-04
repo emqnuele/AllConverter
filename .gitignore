@@ -71,4 +71,4 @@ frontend/dist/
 frontend/.vite/
 
 # Logs
-*.log
+*.logjobs/

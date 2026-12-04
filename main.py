@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
@@ -14,11 +15,8 @@ from slowapi.errors import RateLimitExceeded
 
 from app.config import settings
 from app.ratelimit import limiter
-from app.routes import (
-    convert_router,
-    download_router,
-    formats_router,
-)
+from app.jobs import runner
+from app.routes import jobs_router
 from app.utils.cleanup import cleanup_loop
 
 logging.basicConfig(level=settings.LOG_LEVEL, format=settings.LOG_FORMAT)
@@ -27,48 +25,26 @@ logger = logging.getLogger("allconverter")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    settings.CONVERTED_DIR.mkdir(parents=True, exist_ok=True)
-
-    from app.converters._ffmpeg import warmup_ffmpeg
-    await warmup_ffmpeg()
-
+    settings.JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    runner.start()
     cleanup_task = asyncio.create_task(
-        cleanup_loop(
-            converted_dir=settings.CONVERTED_DIR,
-            upload_dir=settings.UPLOAD_DIR,
-            ttl_hours=settings.SESSION_TTL_HOURS,
-            interval_seconds=settings.CLEANUP_INTERVAL_SECONDS,
-        )
+        cleanup_loop(settings.JOBS_DIR, settings.JOB_TTL_HOURS, settings.CLEANUP_INTERVAL_SECONDS)
     )
     if "*" in settings.CORS_ORIGINS:
-        logger.warning(
-            "SECURITY WARNING: CORS_ORIGINS contains '*' — all origins are allowed. "
-            "Set CORS_ORIGINS to your actual domain(s) in .env for production."
-        )
-
-    logger.info("AllConverter API started ✓")
-
+        logger.warning("CORS_ORIGINS contains '*': every origin may call the api")
+    logger.info("allconverter api started with %d conversion workers", settings.worker_count)
     yield
-
     cleanup_task.cancel()
-    try:
+    with contextlib.suppress(asyncio.CancelledError):
         await cleanup_task
-    except asyncio.CancelledError:
-        pass
-
-    # shut down the conversion thread-pool gracefully
-    from app.routes.convert import _executor
-    _executor.shutdown(wait=False)
-
-    logger.info("AllConverter API stopped")
+    runner.stop()
 
 
 def create_app() -> FastAPI:
     app = FastAPI(
         title="AllConverter API",
         description="Universal file conversion service — images, audio, video, documents.",
-        version="3.0.0",
+        version="4.0.0",
         lifespan=lifespan,
         docs_url="/api/docs",
         redoc_url="/api/redoc",
@@ -82,9 +58,8 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def require_internal_header(request: Request, call_next):
         if settings.REQUIRE_INTERNAL_HEADER and request.url.path.startswith("/api/"):
-            # download endpoints are already protected by a signed download_token,
-            # so skip the internal-header check for direct browser link navigation.
-            is_download = request.url.path.startswith("/api/download")
+            # results and event streams are opened by the browser directly and carry a job token instead
+            is_download = request.url.path.startswith("/api/jobs/") and request.method == "GET"
             client_host = (request.client.host if request.client else "") or ""
             is_localhost = client_host in ("127.0.0.1", "::1", "localhost")
             sent_header = request.headers.get("X-Requested-With", "")
@@ -126,13 +101,11 @@ def create_app() -> FastAPI:
         allow_origins=cors_origins,
         allow_credentials=False,
         allow_methods=["GET", "HEAD", "POST", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "X-Requested-With"],
+        allow_headers=["Content-Type", "X-Requested-With", "X-File-Name", "X-Target", "X-Operation", "X-Job-Options"],
     )
 
     prefix = "/api"
-    app.include_router(formats_router, prefix=prefix, tags=["Formats"])
-    app.include_router(convert_router, prefix=prefix, tags=["Convert"])
-    app.include_router(download_router, prefix=prefix, tags=["Download"])
+    app.include_router(jobs_router, prefix=prefix, tags=["Jobs"])
 
     @app.api_route("/health", methods=["GET", "HEAD"], include_in_schema=False)
     async def health():

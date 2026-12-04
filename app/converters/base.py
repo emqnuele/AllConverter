@@ -1,37 +1,40 @@
 from __future__ import annotations
-import logging
+
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Callable, Mapping
+
+ProgressFn = Callable[[float, str], None]
 
 
-logger = logging.getLogger(__name__)
+def _noop(_pct: float, _stage: str) -> None:
+    return None
+
+
+class ConversionError(Exception):
+    """Raised with a message that is safe to show to the end user."""
 
 
 class BaseConverter(ABC):
+    category: str = ""
 
     @abstractmethod
-    def get_supported_input_formats(self) -> List[str]:
-        pass
+    def routes(self) -> Mapping[str, frozenset[str]]:
+        """Map of source extension to the set of reachable target extensions."""
 
     @abstractmethod
-    def get_supported_output_formats(self) -> List[str]:
-        pass
+    def convert(
+        self,
+        input_path: Path,
+        output_path: Path,
+        options: dict[str, Any],
+        progress: ProgressFn = _noop,
+    ) -> Path:
+        """Convert and return the produced file (may differ from output_path, e.g. a zip)."""
 
-    @abstractmethod
-    def convert(self, input_path: str, output_path: str, **options: Any) -> bool:
-        pass
-
-    def is_conversion_supported(self, src_ext: str, dst_ext: str) -> bool:
-        return (
-            src_ext.lower() in self.get_supported_input_formats()
-            and dst_ext.lower() in self.get_supported_output_formats()
-        )
+    def supports(self, src: str, dst: str) -> bool:
+        return dst in self.routes().get(src, frozenset())
 
     @staticmethod
-    def src_ext(input_path: str) -> str:
-        return Path(input_path).suffix.lstrip(".").lower()
-
-    @staticmethod
-    def dst_ext(output_path: str) -> str:
-        return Path(output_path).suffix.lstrip(".").lower()
+    def ext(path: Path) -> str:
+        return path.suffix.lstrip(".").lower()
