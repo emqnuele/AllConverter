@@ -17,6 +17,8 @@ import History from "./components/History";
 
 const PdfStudio = lazy(() => import("./components/pdf/PdfStudio"));
 
+const studioPlaceholder = <div className="surface mx-auto h-[19rem] max-w-[56rem] rounded-[1.6rem]" aria-hidden />;
+
 function toggleTheme() {
   const dark = !document.documentElement.classList.contains("dark");
   document.documentElement.classList.toggle("dark", dark);
@@ -82,9 +84,14 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
               {hydrated && !hasItems && <History />}
             </div>
           ) : (
-            <Suspense fallback={<div className="surface mx-auto h-[19rem] max-w-[56rem] rounded-[1.6rem]" />}>
-              <PdfStudio dragging={dragging} inbox={pdfInbox} onInboxTaken={() => setPdfInbox([])} />
-            </Suspense>
+            // the studio is code-split, so prerender and hydration both show its placeholder
+            hydrated ? (
+              <Suspense fallback={studioPlaceholder}>
+                <PdfStudio dragging={dragging} inbox={pdfInbox} onInboxTaken={() => setPdfInbox([])} />
+              </Suspense>
+            ) : (
+              studioPlaceholder
+            )
           )}
 
           {showContent && (
