@@ -7,7 +7,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const ssr = join(root, "dist-ssr");
 const mod = await import(pathToFileURL(join(ssr, "entry-server.js")).href);
-const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, PAIRS, metaFor, name, pairPath } = mod;
+const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, PAIRS, metaFor, name, pairPath, COMPRESS_PAGES, compressPath, compressTitle } = mod;
 
 const template = await readFile(join(dist, "index.html"), "utf8");
 if (!template.includes("<!--app-head-->") || !template.includes("<!--app-html-->")) throw new Error("index.html lost its placeholders");
@@ -41,29 +41,36 @@ await writeFile(join(dist, "robots.txt"), `User-agent: *\nAllow: /\nDisallow: /a
 
 const home = metaFor({ kind: "home" });
 const pdf = metaFor({ kind: "pdf" });
+const squeeze = metaFor({ kind: "compress", page: null });
 await writeFile(
   join(dist, "llms.txt"),
   `# AllConverter
 
 > ${home.description}
 
-AllConverter is a free web app that converts files between formats. Most conversions run inside the browser with WebAssembly and the device's own media encoders, so files are never uploaded. Conversions the browser cannot do, such as Word to PDF or PDF to editable Word, run on the server and the files are deleted right after download. There is no account, no watermark and no file count limit.
+AllConverter is a free web app that converts and compresses files. Most conversions run inside the browser with WebAssembly and the device's own media encoders, so files are never uploaded. Conversions the browser cannot do, such as Word to PDF or PDF to editable Word, run on the server and the files are deleted right after download. There is no account, no watermark and no file count limit.
 
 - Images: JPG, PNG, WebP, AVIF, HEIC, GIF, TIFF, BMP, ICO, SVG
 - Video: MP4, MOV, MKV, WebM, AVI, and video to GIF or MP3
 - Audio: MP3, WAV, FLAC, AAC, M4A, Opus, OGG
 - Documents: PDF, Word (DOCX), ODT, RTF, Markdown, HTML, EPUB, PowerPoint to PDF
 - Spreadsheets and data: XLSX, XLS, ODS, Numbers, CSV, TSV, JSON, XML
+- Compression: images (JPG, PNG, WebP, GIF, HEIC), PDF, video, audio, Word and PowerPoint, by quality level or to an exact size such as 100 KB, all on the device
 - PDF tools: merge, reorder, rotate, split, page numbers, watermark, images to PDF, compress, password protect and unlock
 
 ## Pages
 
 - [Converter](${SITE_URL}/): ${home.lede}
+- [Compress files](${SITE_URL}/compress): ${squeeze.lede}
 - [PDF tools](${SITE_URL}/pdf): ${pdf.lede}
 
 ## Conversions
 
 ${PAIRS.map((p) => `- [${name(p.from)} to ${name(p.to)}](${SITE_URL}${pairPath(p)}): ${p.why}`).join("\n")}
+
+## Compression
+
+${COMPRESS_PAGES.map((p) => `- [${compressTitle(p)}](${SITE_URL}${compressPath(p)}): ${p.why} ${p.how}`).join("\n")}
 `,
 );
 

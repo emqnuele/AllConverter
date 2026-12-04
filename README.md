@@ -1,6 +1,6 @@
 # AllConverter
 
-**A file converter that runs in your browser.** Images, video, audio, PDF, Word and spreadsheets: most conversions happen on your own device and the file is never uploaded. The few that browsers can't do, like Word to PDF, go to a small FastAPI server that deletes the file as soon as you download the result.
+**A file converter and compressor that runs in your browser.** Images, video, audio, PDF, Word and spreadsheets: most conversions and nearly all compression happen on your own device and the file is never uploaded. The few that browsers can't do, like Word to PDF, go to a small FastAPI server that deletes the file as soon as you download the result.
 
 [allconverter.emqnuele.dev](https://allconverter.emqnuele.dev)
 
@@ -8,8 +8,9 @@
 
 - **Images.** JPG, PNG, WebP, AVIF, HEIC, GIF, TIFF, BMP, ICO, SVG, with resizing and quality control. Encoded on the device with the same codecs image tools use (MozJPEG, libwebp, libavif, OxiPNG) compiled to WebAssembly.
 - **Video and audio.** MP4, MOV, MKV, WebM, GIF, MP3, M4A, AAC, Opus, OGG, FLAC, WAV. Uses the device's hardware encoders through WebCodecs. Changing the container without re-encoding takes seconds, even for long videos, and large outputs stream to disk instead of memory.
-- **Documents.** PDF to text, Markdown, HTML, images or editable Word. Word, ODT, RTF, PowerPoint, Markdown and HTML to PDF. PDF compression, OCR, password protection and unlocking.
+- **Documents.** PDF to text, Markdown, HTML, images or editable Word. Word, ODT, RTF, PowerPoint, Markdown and HTML to PDF. OCR, password protection and unlocking.
 - **Spreadsheets and data.** XLSX, XLS, ODS, Numbers, CSV with any delimiter, TSV, JSON with nested fields flattened, XML.
+- **Compression.** Makes images, GIFs, PDFs, video, audio, Word and PowerPoint files smaller, by quality level or to an exact size such as 100 KB or 10 MB, with a before and after slider for images. Nothing is uploaded, and a file that can't get smaller comes back untouched.
 - **PDF tools.** Merge files, reorder pages by dragging, rotate, split, add page numbers or a watermark, turn images into pages.
 - **Batches.** Drop hundreds of files or whole folders, pick one format for all, download everything as one ZIP. Previews are made only for the rows on screen, and the ZIP is streamed to disk so a batch of large videos never has to fit in memory.
 - **Privacy switch.** Turn the server off in settings and no file ever leaves the device.
@@ -33,6 +34,19 @@ Outputs too large for memory are written to the origin private file system. Each
 
 The server keeps no database: each job is a folder with an atomically written `state.json`, removed two hours after its last change at the latest. Conversions run in a process pool so a crashing converter never takes the API down. LibreOffice gets a fresh profile per call and only sees files whose content matches their extension.
 
+### Compression
+
+Each kind of file gets the technique the best dedicated tools use, running on the device:
+
+- **JPG** through MozJPEG with trellis quantization and progressive scans; **WebP** and **AVIF** through libwebp and libavif at their slower, more thorough settings.
+- **PNG** quantized to a palette of up to 256 colours, with Floyd-Steinberg error diffusion for photos (the pngquant approach), then repacked by OxiPNG.
+- **Animated GIF** re-encoded with one shared palette, and pixels that barely change between frames written as transparent, so LZW stores them almost for free (the idea behind gifsicle's lossy mode).
+- **PDF** images recompressed in place with pdf-lib: JPEG and Flate images, including PNG-predicted ones, are scaled to a print-safe resolution and re-encoded with MozJPEG. Text, fonts, links and forms are untouched. Encrypted PDFs fall back to PyMuPDF on the server.
+- **Video and audio** re-encoded with WebCodecs at a quantizer-based quality level. With a target size the bitrate is computed from the duration, the resolution drops only below about 0.06 bits per pixel, and one corrective pass runs if the hardware encoder overshoots.
+- **Word, PowerPoint, Excel, OpenDocument, EPUB** are unzipped, their pictures downscaled and recompressed, and the archive rezipped, keeping the stored `mimetype` entry first as OpenDocument and EPUB require.
+
+For exact sizes, images bisect the quality to the highest level that fits and scale down only when even low quality would not; PDFs, GIFs and Office files step through stronger levels until one fits.
+
 | Layer | Technology |
 |---|---|
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, Motion, Zustand, Comlink |
@@ -42,7 +56,7 @@ The server keeps no database: each job is a folder with an atomically written `s
 
 The build writes Brotli and gzip copies of every asset next to the original, and the server picks one by `Accept-Encoding`, so nothing is compressed at request time. Hashed assets are cached for a year.
 
-Every public page (the converter, the PDF tools and one page per popular conversion such as `/convert/heic-to-jpg`) is prerendered at build time with its own title, description, structured data and FAQ, then hydrated. The build also writes `sitemap.xml`, `robots.txt` and `llms.txt`.
+Every public page (the converter, the compressor, the PDF tools, one page per popular conversion such as `/convert/heic-to-jpg` and one per compression task such as `/compress/image-to-100kb`) is prerendered at build time with its own title, description, structured data and FAQ, then hydrated. The build also writes `sitemap.xml`, `robots.txt` and `llms.txt`.
 
 ## Development
 
@@ -122,7 +136,8 @@ app/
   routes/jobs.py           the HTTP API
 frontend/
   src/engine/              routing between engines, worker pools, server client
-  src/components/          converter, PDF tools, shared UI
+  src/engine/workers/      image, media, office and pdf workers, shared codecs, compression
+  src/components/          converter, compressor, PDF tools, shared UI
   src/seo/                 page catalog shared by the app and the prerenderer
   scripts/prerender.mjs    writes one static page per route after the build
   scripts/compress.mjs     writes brotli and gzip copies of every asset

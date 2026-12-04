@@ -1,6 +1,7 @@
 import { AlertCircle, Check, Cloud, Cpu, Download, FileAudio, FileText, FileVideo, Image as ImageIcon, RotateCw, Sheet, X } from "lucide-react";
 import { m } from "motion/react";
 import { memo, useEffect, useRef } from "react";
+import { categoryOf } from "@/engine/formats";
 import { targetsFor } from "@/engine/routes";
 import { bytes, download, seconds, sizeDelta } from "@/lib/format";
 import { useStore, type Item } from "@/state/store";
@@ -8,8 +9,8 @@ import FormatMenu from "./FormatMenu";
 
 const ICON = { image: ImageIcon, video: FileVideo, audio: FileAudio, document: FileText, data: Sheet, unknown: FileText };
 
-function Thumb({ item }: { item: Item }) {
-  const Icon = ICON[item.category];
+export function Thumb({ item }: { item: { thumb?: string; ext: string } }) {
+  const Icon = ICON[categoryOf(item.ext)];
   return (
     <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-sunken ring-1 ring-line">
       {item.thumb ? (

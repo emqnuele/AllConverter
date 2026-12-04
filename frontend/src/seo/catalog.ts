@@ -1,6 +1,7 @@
 // single source for every public page: read by the app at runtime and by the prerenderer at build time
 import { LABEL, categoryOf } from "../engine/formats";
 import { runsLocally } from "../engine/routes";
+import { COMPRESS_PAGES, compressHeading, compressPath, compressTitle, findCompressPage, type CompressPage } from "./compress";
 
 export const SITE_URL = "https://allconverter.emqnuele.dev";
 export const SITE_NAME = "AllConverter";
@@ -68,18 +69,25 @@ export const pairSlug = (p: Pair) => `${p.from}-to-${p.to}`;
 export const pairPath = (p: Pair) => `/convert/${pairSlug(p)}`;
 export const findPair = (slug: string) => PAIRS.find((p) => pairSlug(p) === slug) ?? null;
 
-export type Route = { kind: "home" } | { kind: "pdf" } | { kind: "pair"; pair: Pair } | { kind: "notfound" };
+export type Route = { kind: "home" } | { kind: "pdf" } | { kind: "pair"; pair: Pair } | { kind: "compress"; page: CompressPage | null } | { kind: "notfound" };
 
 export function parseRoute(path: string): Route {
   const clean = path.replace(/\/+$/, "") || "/";
   if (clean === "/") return { kind: "home" };
   if (clean === "/pdf") return { kind: "pdf" };
+  if (clean === "/compress") return { kind: "compress", page: null };
+  const c = /^\/compress\/([a-z0-9-]+)$/.exec(clean);
+  if (c) {
+    const page = findCompressPage(c[1]!);
+    return page ? { kind: "compress", page } : { kind: "notfound" };
+  }
   const m = /^\/convert\/([a-z0-9]+-to-[a-z0-9]+)$/.exec(clean);
   const pair = m ? findPair(m[1]!) : null;
   return pair ? { kind: "pair", pair } : { kind: "notfound" };
 }
 
 export function routePath(r: Route): string {
+  if (r.kind === "compress") return compressPath(r.page);
   return r.kind === "home" ? "/" : r.kind === "pdf" ? "/pdf" : r.kind === "pair" ? pairPath(r.pair) : "/404";
 }
 
@@ -118,7 +126,7 @@ export const PDF_FAQ: Faq[] = [
   },
   {
     q: "Are my PDFs uploaded?",
-    a: "Merging, reordering, rotating, splitting, watermarks and page numbers run in your browser. Compressing and password protection use the server, and those files are deleted right after.",
+    a: "Merging, reordering, rotating, splitting, compressing, watermarks and page numbers run in your browser. Only password protection uses the server, and those files are deleted right after.",
   },
   {
     q: "Can I open a password-protected PDF?",
@@ -148,6 +156,50 @@ export function pairFaq(p: Pair): Faq[] {
   ];
 }
 
+export const COMPRESS_FAQ: Faq[] = [
+  {
+    q: "Will compressing lower the quality?",
+    a: "Balanced, the default, is tuned so the difference can't be seen at normal viewing size. Open the before and after view on any image to check for yourself, zoomed in. Choose Best quality for a lighter touch, or Smallest file when size matters most.",
+  },
+  {
+    q: "Are my files uploaded?",
+    a: "No. Images, PDFs, videos, audio and Office files are compressed in your browser, so they never leave your device. Only a PDF the browser can't open, such as an encrypted one, is sent to the server, and only if the server is turned on in settings.",
+  },
+  {
+    q: "Can I compress a file to an exact size?",
+    a: "Yes. Turn on Target size and pick a limit such as 100 KB or 10 MB. AllConverter finds the highest quality that fits under it, and only scales the file down if no quality level would fit.",
+  },
+  {
+    q: "What if a file is already as small as it gets?",
+    a: "You get the original back, untouched. AllConverter never hands you a compressed file that is larger than the one you started with.",
+  },
+  {
+    q: "Is it free?",
+    a: "Yes. There's no sign-up, no watermark, no daily limit and no cap on the number of files.",
+  },
+];
+
+export function compressFaq(p: CompressPage): Faq[] {
+  const noun = p.noun;
+  const it = /s$|audio/.test(noun) ? "them" : "it";
+  return [
+    {
+      q: p.sizeLabel ? `How do I ${compressHeading(p).replace(/^Compress/, "compress")}?` : `How do I compress ${noun}?`,
+      a: p.sizeLabel
+        ? `Drop the file on this page. The ${p.sizeLabel} limit is already set, so choose Compress, then Save. AllConverter finds the highest quality that fits.`
+        : `Drop your files on this page or click to choose ${it}. Balanced is selected, so choose Compress, then Save each file or all of them as a ZIP.`,
+    },
+    { q: "How does it work?", a: p.how },
+    {
+      q: "Are my files uploaded?",
+      a: p.group === "PDF and documents" && p.slug.startsWith("pdf")
+        ? "No. The PDF is compressed in your browser. Only a PDF the browser can't open, such as an encrypted one, goes to the server, and only if the server is turned on in settings."
+        : "No. Everything happens in your browser, so the file never leaves your device.",
+    },
+    COMPRESS_FAQ[3]!,
+  ];
+}
+
 export interface PageMeta {
   title: string;
   description: string;
@@ -155,6 +207,8 @@ export interface PageMeta {
   h1: string;
   lede: string;
   faq: Faq[];
+  /** how the tool treats this kind of file, shown under the tool */
+  how?: string;
 }
 
 export function metaFor(r: Route): PageMeta {
@@ -179,6 +233,29 @@ export function metaFor(r: Route): PageMeta {
         lede: "Merge, reorder, split and stamp PDFs on your device. Drop images too; each becomes a page.",
         faq: PDF_FAQ,
       };
+    case "compress": {
+      const p = r.page;
+      if (!p)
+        return {
+          title: "Compress images, PDFs and videos online, free and private | AllConverter",
+          description:
+            "Make images, PDFs, videos, audio and Word files smaller without visible quality loss, or fit them to an exact size. Runs in your browser; nothing is uploaded.",
+          path: "/compress",
+          h1: "Compress files",
+          lede: "Make images, PDFs, videos and documents smaller, without a visible loss of quality. Everything runs on your device.",
+          faq: COMPRESS_FAQ,
+        };
+      const title = compressTitle(p);
+      return {
+        title: `${title} online, free and private | AllConverter`,
+        description: `${title}, free. ${p.why} Compressed in your browser, nothing uploaded, no sign-up.`,
+        path: compressPath(p),
+        h1: compressHeading(p),
+        lede: `${p.why} Compressed on your device, never uploaded.`,
+        faq: compressFaq(p),
+        how: p.how,
+      };
+    }
     case "pair": {
       const p = r.pair;
       const from = name(p.from);
@@ -247,6 +324,7 @@ export function jsonLd(r: Route): object[] {
         "Most conversions run on the device; files are never uploaded",
         "Merge, split, reorder, rotate, compress and password-protect PDFs",
         "Batch conversion with ZIP download",
+        "Compresses images, PDFs, video, audio and Office files on the device, to a quality level or an exact size",
       ],
       author: { "@type": "Person", name: "Emanuele Faraci", url: "https://emanuelefaraci.com" },
     });
@@ -258,13 +336,27 @@ export function jsonLd(r: Route): object[] {
       mainEntity: m.faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
     });
   }
-  if (r.kind === "pair" || r.kind === "pdf") {
+  if (r.kind !== "home" && r.kind !== "notfound") {
+    const trail = [{ name: SITE_NAME, item: SITE_URL + "/" }];
+    if (r.kind === "compress" && r.page) trail.push({ name: "Compress files", item: SITE_URL + "/compress" });
+    trail.push({ name: m.h1, item: url });
     graph.push({
       "@context": "https://schema.org",
       "@type": "BreadcrumbList",
-      itemListElement: [
-        { "@type": "ListItem", position: 1, name: SITE_NAME, item: SITE_URL + "/" },
-        { "@type": "ListItem", position: 2, name: m.h1, item: url },
+      itemListElement: trail.map((t, i) => ({ "@type": "ListItem", position: i + 1, ...t })),
+    });
+  }
+  if (r.kind === "compress" && r.page) {
+    const p = r.page;
+    graph.push({
+      "@context": "https://schema.org",
+      "@type": "HowTo",
+      name: `How to ${m.h1.replace(/^Compress/, "compress")}`,
+      totalTime: "PT1M",
+      step: [
+        { "@type": "HowToStep", position: 1, name: "Add files", text: `Drop your files on the page or click to choose them.` },
+        { "@type": "HowToStep", position: 2, name: "Compress", text: p.sizeLabel ? `The ${p.sizeLabel} limit is preset. Choose Compress.` : "Keep Balanced, or pick Smallest file or Best quality, then choose Compress." },
+        { "@type": "HowToStep", position: 3, name: "Save", text: "Save each file, or all of them as a ZIP." },
       ],
     });
   }
@@ -286,4 +378,9 @@ export function jsonLd(r: Route): object[] {
   return graph;
 }
 
-export const ALL_ROUTES: Route[] = [{ kind: "home" }, { kind: "pdf" }, ...PAIRS.map((pair) => ({ kind: "pair" as const, pair }))];
+export const ALL_ROUTES: Route[] = [
+  { kind: "home" },
+  { kind: "pdf" },
+  { kind: "compress", page: null },
+  ...COMPRESS_PAGES.map((page) => ({ kind: "compress" as const, page })),
+  ...PAIRS.map((pair) => ({ kind: "pair" as const, pair }))];

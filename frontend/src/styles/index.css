@@ -155,6 +155,56 @@
   }
 }
 
+@layer components {
+  /* modal sheets live in the top layer, so no z-index can ever cover them */
+  .sheet {
+    margin: auto;
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    opacity: 0;
+    scale: 0.97;
+    transition: opacity 0.2s ease, scale 0.25s var(--ease-out-soft), overlay 0.25s allow-discrete, display 0.25s allow-discrete;
+  }
+  .sheet[open] {
+    opacity: 1;
+    scale: 1;
+  }
+  .sheet::backdrop {
+    background: rgb(7 8 12 / 0);
+    backdrop-filter: blur(0);
+    transition: background-color 0.25s ease, backdrop-filter 0.25s ease, overlay 0.25s allow-discrete, display 0.25s allow-discrete;
+  }
+  .sheet[open]::backdrop {
+    background: rgb(7 8 12 / 0.55);
+    backdrop-filter: blur(6px);
+  }
+  @starting-style {
+    .sheet[open] {
+      opacity: 0;
+      scale: 0.97;
+    }
+    .sheet[open]::backdrop {
+      background: rgb(7 8 12 / 0);
+      backdrop-filter: blur(0);
+    }
+  }
+
+  /* the usual editor checkerboard, so transparent areas read as transparent rather than white */
+  .checker {
+    background-color: #fff;
+    background-image: conic-gradient(#e9ecf0 25%, transparent 0 50%, #e9ecf0 0 75%, transparent 0);
+    background-size: 16px 16px;
+  }
+  .dark .checker {
+    background-color: #1a1d25;
+    background-image: conic-gradient(#22262f 25%, transparent 0 50%, #22262f 0 75%, transparent 0);
+  }
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .material {
     background: var(--color-canvas);

@@ -4,6 +4,7 @@ import { canonical, categoryOf, extOf, stemOf, type Category } from "@/engine/fo
 import { defaultTarget, type Capabilities, type Engine } from "@/engine/routes";
 import type { DocumentOptions, ImageOptions, MediaOptions } from "@/engine/types";
 import { Cancelled } from "@/engine/types";
+import { frameProgress } from "@/lib/progress";
 import { makeThumbnail } from "@/lib/thumbs";
 
 export type Status = "idle" | "queued" | "running" | "done" | "error";
@@ -99,20 +100,8 @@ export const useStore = create<State>((set, get) => {
     controllers.set(id, ctrl);
     const { options, caps, allowServer } = get();
     const opts = { ...options.image, ...options.media, ...options.document };
-    // progress events arrive far faster than frames; coalesce them per animation frame
-    let pending: { p: number; s: string } | null = null;
-    let raf = 0;
-    // progress travels on its own message channel, so a last update can arrive after the result
-    let settled = false;
-    const progress = (p: number, s: string) => {
-      if (settled) return;
-      pending = { p, s };
-      if (!raf)
-        raf = requestAnimationFrame(() => {
-          raf = 0;
-          if (pending && !settled) patch(id, { status: "running", progress: pending.p, stage: pending.s });
-        });
-    };
+    const tracker = frameProgress((p, stage) => patch(id, { status: "running", progress: p, stage }));
+    const progress = tracker.push;
     patch(id, { status: "queued", progress: 0, stage: "waiting", startedAt: performance.now(), error: undefined });
     try {
       const target = item.target;
@@ -128,8 +117,7 @@ export const useStore = create<State>((set, get) => {
           patch(id, { engine });
         },
       });
-      settled = true;
-      cancelAnimationFrame(raf);
+      tracker.settle();
       const ext = out.ext ?? target;
       const name = `${stemOf(item.file.name)}.${ext}`;
       const old = get().items.find((i) => i.id === id)?.result;
@@ -146,8 +134,7 @@ export const useStore = create<State>((set, get) => {
       set({ history });
       localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
     } catch (e) {
-      settled = true;
-      cancelAnimationFrame(raf);
+      tracker.settle();
       // an aborted fetch rejects with its own AbortError rather than Cancelled
       if (ctrl.signal.aborted || e instanceof Cancelled || (e as Error).name === "Cancelled") {
         patch(id, { status: "idle", progress: 0, stage: "", engine: undefined });
