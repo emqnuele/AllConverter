@@ -82,6 +82,7 @@ function follow(id: string, token: string, progress: ProgressFn, signal?: AbortS
       // the stream can drop behind proxies; a single status read settles it
       try {
         const res = await fetch(`/api/jobs/${id}?token=${encodeURIComponent(token)}`);
+        if (res.status === 404) return reject(new Error("The server dropped this job."));
         const state = (await res.json()) as JobState;
         if (state.status === "done" || state.status === "error") resolve(state);
         else resolve(await poll(id, token, progress, signal));
@@ -96,7 +97,9 @@ async function poll(id: string, token: string, progress: ProgressFn, signal?: Ab
   for (;;) {
     if (signal?.aborted) throw new Cancelled();
     await new Promise((r) => setTimeout(r, 700));
-    const state = (await (await fetch(`/api/jobs/${id}?token=${encodeURIComponent(token)}`)).json()) as JobState;
+    const res = await fetch(`/api/jobs/${id}?token=${encodeURIComponent(token)}`, { signal });
+    if (!res.ok) throw new Error(res.status === 404 ? "The server dropped this job." : `Server error ${res.status}`);
+    const state = (await res.json()) as JobState;
     if (state.status === "done" || state.status === "error") return state;
     progress(state.progress, state.stage);
   }
@@ -105,17 +108,16 @@ async function poll(id: string, token: string, progress: ProgressFn, signal?: Ab
 async function download(url: string, total: number | null, progress: ProgressFn, signal?: AbortSignal): Promise<Blob> {
   const res = await fetch(url, { signal });
   if (!res.ok || !res.body) throw new Error(`Download failed (${res.status}).`);
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
   let received = 0;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.length;
-    if (total) progress(received / total, "downloading");
-  }
-  return new Blob(chunks as BlobPart[]);
+  const counter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, ctrl) {
+      received += chunk.length;
+      if (total) progress(received / total, "downloading");
+      ctrl.enqueue(chunk);
+    },
+  });
+  // a blob assembled by the browser can live on disk; an array of chunks would stay in js memory
+  return new Response(res.body.pipeThrough(counter)).blob();
 }
 
 // each server job holds an upload and a server worker, so only a few run at once

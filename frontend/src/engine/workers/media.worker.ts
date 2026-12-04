@@ -48,13 +48,15 @@ async function ensureEncoder(target: string) {
 
 const AUDIO_ONLY = new Set(["mp3", "m4a", "aac", "opus", "ogg", "flac", "wav"]);
 
-function outputFormat(target: string): OutputFormat {
+function outputFormat(target: string, streaming: boolean): OutputFormat {
+  // in-memory fast start buffers every sample until the end, which defeats streaming to disk
+  const fastStart = streaming ? "reserve" : "in-memory";
   switch (target) {
     case "mp4":
     case "m4a":
-      return new Mp4OutputFormat({ fastStart: "in-memory" });
+      return new Mp4OutputFormat({ fastStart });
     case "mov":
-      return new MovOutputFormat({ fastStart: "in-memory" });
+      return new MovOutputFormat({ fastStart });
     case "mkv":
       return new MkvOutputFormat();
     case "webm":
@@ -82,16 +84,19 @@ const AUDIO_CODEC: Record<string, AudioCodec> = {
 };
 const QUALITY = { high: QUALITY_HIGH, balanced: QUALITY_MEDIUM, small: QUALITY_LOW };
 
-async function makeTarget(size: number): Promise<{ target: Target; finish: () => Promise<Blob> }> {
-  // past a few hundred mb an in-memory buffer risks the tab's memory limit; stream to disk instead
-  if (size > 256 * 1024 * 1024) {
-    const sink = await opfsSink();
+const UNCOMPRESSED = new Set(["wav", "flac"]);
+
+async function makeTarget(size: number, target: string, tab: string): Promise<{ target: Target; streaming: boolean; finish: () => Promise<Blob> }> {
+  // uncompressed audio can come out ten times larger than its source
+  const expected = UNCOMPRESSED.has(target) ? size * 10 : size;
+  if (expected > 128 * 1024 * 1024) {
+    const sink = await opfsSink(tab);
     if (sink) {
-      return { target: new StreamTarget(sink.stream, { chunked: true }), finish: sink.finish };
+      return { target: new StreamTarget(sink.stream, { chunked: true }), streaming: true, finish: sink.finish };
     }
   }
-  const target = new BufferTarget();
-  return { target, finish: async () => new Blob([target.buffer!]) };
+  const buffer = new BufferTarget();
+  return { target: buffer, streaming: false, finish: async () => new Blob([buffer.buffer!]) };
 }
 
 async function toGif(input: Input, opts: MediaOptions, progress: ProgressFn): Promise<Blob> {
@@ -122,7 +127,7 @@ async function toGif(input: Input, opts: MediaOptions, progress: ProgressFn): Pr
 }
 
 const api = {
-  async convert(file: Blob, srcExt: string, target: string, opts: MediaOptions, progress: ProgressFn): Promise<WorkerResult> {
+  async convert(file: Blob, srcExt: string, target: string, opts: MediaOptions, progress: ProgressFn, tab: string): Promise<WorkerResult> {
     progress(0.01, "reading");
     const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
     try {
@@ -134,8 +139,8 @@ const api = {
       if (target === "gif") return { blob: await toGif(input, opts, progress) };
 
       await ensureEncoder(target);
-      const { target: out, finish } = await makeTarget(file.size);
-      const output = new Output({ format: outputFormat(target), target: out });
+      const { target: out, streaming, finish } = await makeTarget(file.size, target, tab);
+      const output = new Output({ format: outputFormat(target, streaming), target: out });
       const audioOnly = AUDIO_ONLY.has(target);
       const quality = QUALITY[opts.tier ?? "balanced"];
       const transformVideo = Boolean(opts.height || opts.fps || (opts.tier && opts.tier !== "balanced"));

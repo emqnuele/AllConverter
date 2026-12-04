@@ -15,7 +15,9 @@ function useFilePickers({ onFiles }: { onFiles(files: File[]): void }) {
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const take = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files?.length) onFiles([...e.target.files]);
+    // folder picks include system files such as .DS_Store
+    const picked = [...(e.target.files ?? [])].filter((f) => !f.name.startsWith("."));
+    if (picked.length) onFiles(picked);
     e.target.value = "";
   };
   return {
@@ -110,30 +112,41 @@ function ActionBar() {
   const items = useStore((s) => s.items);
   const convertAll = useStore((s) => s.convertAll);
   const clear = useStore((s) => s.clear);
-  const [zipping, setZipping] = useState(false);
+  const [zipProgress, setZipProgress] = useState<number | null>(null);
   const pending = items.filter((i) => (i.status === "idle" || i.status === "error") && i.target);
   const running = items.filter((i) => i.status === "running" || i.status === "queued");
   const done = items.filter((i) => i.status === "done" && i.result);
-  const overall = running.length ? running.reduce((n, i) => n + i.progress, 0) / running.length : 0;
+  // finished files count toward the batch, so the bar never slides back as rows complete
+  const overall = running.length ? (done.length + running.reduce((n, i) => n + i.progress, 0)) / (done.length + running.length) : 0;
 
   const downloadAll = async () => {
-    setZipping(true);
+    setZipProgress(0);
     try {
       const { zipBlobs } = await import("@/lib/zip");
-      const zip = await zipBlobs(done.map((i) => ({ name: i.result!.name, blob: i.result!.blob })));
+      const zip = await zipBlobs(
+        done.map((i) => ({ name: i.result!.name, blob: i.result!.blob })),
+        (p) => setZipProgress(Math.floor(p * 100) / 100),
+      );
       download(zip, `allconverter-${new Date().toISOString().slice(0, 10)}.zip`);
     } finally {
-      setZipping(false);
+      setZipProgress(null);
     }
   };
 
   if (running.length) {
     return (
-      <div className="relative h-12 overflow-hidden rounded-xl bg-sunken" role="status">
-        <motion.div className="absolute inset-y-0 left-0 bg-accent/15" animate={{ width: `${overall * 100}%` }} transition={spring} />
-        <p className="tabular relative flex h-full items-center justify-center text-[0.9rem] font-medium text-ink-2">
-          {done.length} of {items.length} done
-        </p>
+      <div className="flex gap-2">
+        <div className="relative h-12 flex-1 overflow-hidden rounded-xl bg-sunken" role="status">
+          <motion.div className="absolute inset-y-0 left-0 bg-accent/15" animate={{ width: `${overall * 100}%` }} transition={spring} />
+          <p className="tabular relative flex h-full items-center justify-center text-[0.9rem] font-medium text-ink-2">
+            {done.length} of {done.length + running.length} done
+          </p>
+        </div>
+        {pending.length > 0 && (
+          <button type="button" onClick={convertAll} className="press h-12 rounded-xl bg-accent px-5 text-[0.9rem] font-semibold text-accent-ink hover:opacity-90">
+            Convert {pending.length} more
+          </button>
+        )}
       </div>
     );
   }
@@ -150,8 +163,8 @@ function ActionBar() {
     return (
       <div className="flex gap-2">
         {done.length > 1 && (
-          <button type="button" onClick={downloadAll} disabled={zipping} className="press h-12 flex-1 rounded-xl bg-accent text-[0.95rem] font-semibold text-accent-ink hover:opacity-90 disabled:opacity-60">
-            {zipping ? "Packing…" : `Save all as ZIP`}
+          <button type="button" onClick={downloadAll} disabled={zipProgress !== null} className="press h-12 flex-1 rounded-xl bg-accent text-[0.95rem] font-semibold text-accent-ink hover:opacity-90 disabled:opacity-60">
+            {zipProgress !== null ? `Packing ${Math.round(zipProgress * 100)}%` : "Save all as ZIP"}
           </button>
         )}
         <button type="button" onClick={clear} className={`press h-12 rounded-xl border border-line bg-surface px-5 text-[0.9rem] font-medium text-ink-2 hover:border-faint ${done.length > 1 ? "" : "flex-1"}`}>

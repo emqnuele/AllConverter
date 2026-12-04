@@ -1,5 +1,6 @@
 import * as Comlink from "comlink";
 import { canonical, extOf } from "./formats";
+import { tabFolder } from "./opfs";
 import { WorkerPool } from "./pool";
 import { planFor, type Capabilities, type Engine } from "./routes";
 import { convertOnServer } from "./server";
@@ -54,7 +55,7 @@ async function runLocal(engine: Exclude<Engine, "server">, file: File, target: s
       return pools.image.run((api) => api.convert(input instanceof ImageBitmap ? Comlink.transfer(input, [input]) : input, src, target, opts, cb), signal);
     }
     case "media":
-      return pools.media.run((api) => api.convert(file, src, target, opts, cb), signal);
+      return pools.media.run((api) => api.convert(file, src, target, opts, cb, tabFolder()), signal);
     case "office":
       return pools.office.run((api) => api.convert(file, src, target, opts, cb), signal);
     case "pdf": {

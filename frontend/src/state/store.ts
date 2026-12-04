@@ -140,7 +140,8 @@ export const useStore = create<State>((set, get) => {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
     } catch (e) {
       cancelAnimationFrame(raf);
-      if (e instanceof Cancelled || (e as Error).name === "Cancelled") {
+      // an aborted fetch rejects with its own AbortError rather than Cancelled
+      if (ctrl.signal.aborted || e instanceof Cancelled || (e as Error).name === "Cancelled") {
         patch(id, { status: "idle", progress: 0, stage: "", engine: undefined });
       } else {
         patch(id, { status: "error", error: (e as Error).message || "Conversion failed.", finishedAt: performance.now() });
@@ -205,7 +206,11 @@ export const useStore = create<State>((set, get) => {
       });
       set((s) => ({ items: [...s.items, ...withTargets] }));
       for (const it of fresh) {
-        void makeThumbnail(it.file, it.ext).then((thumb) => thumb && patch(it.id, { thumb }));
+        void makeThumbnail(it.file, it.ext).then((thumb) => {
+          if (!thumb) return;
+          if (get().items.some((i) => i.id === it.id)) patch(it.id, { thumb });
+          else URL.revokeObjectURL(thumb);
+        });
       }
     },
 
