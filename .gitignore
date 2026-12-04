@@ -72,3 +72,4 @@ frontend/.vite/
 
 # Logs
 *.logjobs/
+public/pdfjs/
