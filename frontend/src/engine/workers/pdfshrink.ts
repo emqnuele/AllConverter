@@ -14,10 +14,10 @@ const LEVEL: Record<Step, { side: number; q: number }> = {
   tiny: { side: 900, q: 44 },
 };
 
-const name = (o: PDFObject | undefined) => (o instanceof PDFName ? o.asString() : null);
-const num = (o: PDFObject | undefined) => (o instanceof PDFNumber ? o.asNumber() : null);
+export const name = (o: PDFObject | undefined) => (o instanceof PDFName ? o.asString() : null);
+export const num = (o: PDFObject | undefined) => (o instanceof PDFNumber ? o.asNumber() : null);
 
-function filters(dict: PDFDict, doc: PDFDocument): string[] {
+export function filters(dict: PDFDict, doc: PDFDocument): string[] {
   const f = doc.context.lookup(dict.get(PDFName.of("Filter")));
   if (f instanceof PDFName) return [f.asString()];
   if (f instanceof PDFArray) return f.asArray().map((x) => name(doc.context.lookup(x)) ?? "?");
@@ -25,7 +25,7 @@ function filters(dict: PDFDict, doc: PDFDocument): string[] {
 }
 
 /** Channel count for colour spaces a jpeg can carry; cmyk, indexed and lab images are left alone. */
-function channels(dict: PDFDict, doc: PDFDocument): 1 | 3 | null {
+export function channels(dict: PDFDict, doc: PDFDocument): 1 | 3 | null {
   const cs = doc.context.lookup(dict.get(PDFName.of("ColorSpace")));
   const n = name(cs);
   if (n === "/DeviceRGB" || n === "/CalRGB") return 3;
@@ -65,7 +65,7 @@ function unpredict(data: Uint8Array, w: number, h: number, bpp: number): Uint8Ar
   return out;
 }
 
-async function bitmapOf(stream: PDFRawStream, kind: string, w: number, h: number, comps: 1 | 3, doc: PDFDocument): Promise<ImageBitmap | null> {
+export async function bitmapOf(stream: PDFRawStream, kind: string, w: number, h: number, comps: 1 | 3, doc: PDFDocument): Promise<ImageBitmap | null> {
   const bytes = stream.contents;
   if (kind === "/DCTDecode") return createImageBitmap(new Blob([bytes as BlobPart], { type: "image/jpeg" }));
   const { unzlibSync } = await import("fflate");

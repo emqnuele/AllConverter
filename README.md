@@ -11,7 +11,7 @@
 - **Documents.** PDF to text, Markdown, HTML, images or editable Word. Word, ODT, RTF, PowerPoint, Markdown and HTML to PDF. OCR, password protection and unlocking.
 - **Spreadsheets and data.** XLSX, XLS, ODS, Numbers, CSV with any delimiter, TSV, JSON with nested fields flattened, XML.
 - **Compression.** Makes images, GIFs, PDFs, video, audio, Word and PowerPoint files smaller, by quality level or to an exact size such as 100 KB or 10 MB, with a before and after slider for images. Nothing is uploaded, and a file that can't get smaller comes back untouched.
-- **PDF tools.** Merge files, reorder pages by dragging, rotate, split, add page numbers or a watermark, turn images into pages.
+- **PDF tools.** Over twenty tools that chain on one document: merge with bookmarks, split, organize, rotate, delete and extract pages, edit (text, images, shapes, white-out), sign (draw, type or upload), redact for real, fill and flatten forms, watermark, page numbers, crop with automatic margin trimming, page size, pages per sheet, metadata, repair, extract images, compress, protect with permissions and unlock. Every step can be undone.
 - **Batches.** Drop hundreds of files or whole folders, pick one format for all, download everything as one ZIP. Previews are made only for the rows on screen, and the ZIP is streamed to disk so a batch of large videos never has to fit in memory.
 - **Privacy switch.** Turn the server off in settings and no file ever leaves the device.
 - **Installs as an app.** Once installed it opens files from the operating system ("Open with AllConverter"), and works offline for every engine it has already loaded.
@@ -47,6 +47,17 @@ Each kind of file gets the technique the best dedicated tools use, running on th
 
 For exact sizes, images bisect the quality to the highest level that fits and scale down only when even low quality would not; PDFs, GIFs and Office files step through stronger levels until one fits.
 
+### PDF tools
+
+The studio keeps the document as a list of page references into the files you dropped, so reordering, rotating, duplicating and deleting are instant and undoable; pages are only copied into a new file when a tool runs or you save. A tool that returns a PDF replaces the document, one undo step away, so tools chain.
+
+- **Placement** works in the page as the reader sees it: every stamp, signature and crop is mapped through the page's crop box and rotation, so it lands upright on rotated and landscape pages. Watermarks and page numbers share their layout code with the live preview beside them.
+- **Text** uses the standard PDF fonts, so it stays vector and searchable; characters those fonts can't encode are drawn by the browser and embedded as an image instead of failing.
+- **Redaction** flattens each marked page into an image with the boxes burned in, then rebuilds the file from reachable objects only, because pdf-lib otherwise writes the old page content back out. Find and redact locates matches through pdf.js text positions.
+- **Auto crop and blank page detection** render each page small and measure where the ink is.
+- **Pages per sheet and page size** embed pages as form XObjects, choosing the grid and sheet direction that print the pages largest.
+- **Protect** encrypts with AES-256 on the server; when printing, copying or editing is restricted, the owner password is a random secret, since the owner password lifts every restriction.
+
 | Layer | Technology |
 |---|---|
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, Motion, Zustand, Comlink |
@@ -56,7 +67,7 @@ For exact sizes, images bisect the quality to the highest level that fits and sc
 
 The build writes Brotli and gzip copies of every asset next to the original, and the server picks one by `Accept-Encoding`, so nothing is compressed at request time. Hashed assets are cached for a year.
 
-Every public page (the converter, the compressor, the PDF tools, one page per popular conversion such as `/convert/heic-to-jpg` and one per compression task such as `/compress/image-to-100kb`) is prerendered at build time with its own title, description, structured data and FAQ, then hydrated. The build also writes `sitemap.xml`, `robots.txt` and `llms.txt`.
+Every public page (the converter, the compressor, the PDF tools, one page per popular conversion such as `/convert/heic-to-jpg`, one per compression task such as `/compress/image-to-100kb` and one per PDF tool such as `/pdf/sign`) is prerendered at build time with its own title, description, structured data and FAQ, then hydrated. The build also writes `sitemap.xml`, `robots.txt` and `llms.txt`.
 
 ## Development
 

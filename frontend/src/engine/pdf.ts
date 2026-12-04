@@ -64,13 +64,14 @@ export function parsePages(spec: string | undefined, count: number): number[] {
 
 const PIXEL_BUDGET = 40_000_000;
 
-export async function renderPage(doc: PDFDocumentProxy, pageNo: number, dpi: number, maxSide?: number): Promise<OffscreenCanvas | HTMLCanvasElement> {
+export async function renderPage(doc: PDFDocumentProxy, pageNo: number, dpi: number, maxSide?: number, extraRotate = 0): Promise<OffscreenCanvas | HTMLCanvasElement> {
   const page = await doc.getPage(pageNo);
-  const base = page.getViewport({ scale: 1 });
+  const rotation = (page.rotate + extraRotate) % 360;
+  const base = page.getViewport({ scale: 1, rotation });
   let scale = dpi / 72;
   if (maxSide) scale = Math.min(scale, maxSide / Math.max(base.width, base.height));
   scale = Math.min(scale, Math.sqrt(PIXEL_BUDGET / (base.width * base.height)));
-  const viewport = page.getViewport({ scale });
+  const viewport = page.getViewport({ scale, rotation });
   const canvas: OffscreenCanvas | HTMLCanvasElement =
     typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height)) : document.createElement("canvas");
   canvas.width = Math.ceil(viewport.width);
@@ -83,7 +84,7 @@ export async function renderPage(doc: PDFDocumentProxy, pageNo: number, dpi: num
   return canvas;
 }
 
-async function canvasBlob(canvas: OffscreenCanvas | HTMLCanvasElement, type: string, quality: number): Promise<Blob> {
+export async function canvasBlob(canvas: OffscreenCanvas | HTMLCanvasElement, type: string, quality: number): Promise<Blob> {
   if ("convertToBlob" in canvas) return canvas.convertToBlob({ type, quality });
   return new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("encode failed"))), type, quality));
 }

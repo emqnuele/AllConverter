@@ -2,6 +2,7 @@
 import { LABEL, categoryOf } from "../engine/formats";
 import { runsLocally } from "../engine/routes";
 import { COMPRESS_PAGES, compressHeading, compressPath, compressTitle, findCompressPage, type CompressPage } from "./compress";
+import { PDF_PAGES, findPdfTool, pdfToolPath, type PdfTool } from "./pdf";
 
 export const SITE_URL = "https://allconverter.emqnuele.dev";
 export const SITE_NAME = "AllConverter";
@@ -69,12 +70,17 @@ export const pairSlug = (p: Pair) => `${p.from}-to-${p.to}`;
 export const pairPath = (p: Pair) => `/convert/${pairSlug(p)}`;
 export const findPair = (slug: string) => PAIRS.find((p) => pairSlug(p) === slug) ?? null;
 
-export type Route = { kind: "home" } | { kind: "pdf" } | { kind: "pair"; pair: Pair } | { kind: "compress"; page: CompressPage | null } | { kind: "notfound" };
+export type Route = { kind: "home" } | { kind: "pdf"; tool: PdfTool | null } | { kind: "pair"; pair: Pair } | { kind: "compress"; page: CompressPage | null } | { kind: "notfound" };
 
 export function parseRoute(path: string): Route {
   const clean = path.replace(/\/+$/, "") || "/";
   if (clean === "/") return { kind: "home" };
-  if (clean === "/pdf") return { kind: "pdf" };
+  if (clean === "/pdf") return { kind: "pdf", tool: null };
+  const t = /^\/pdf\/([a-z0-9-]+)$/.exec(clean);
+  if (t) {
+    const tool = findPdfTool(t[1]!);
+    return tool ? { kind: "pdf", tool } : { kind: "notfound" };
+  }
   if (clean === "/compress") return { kind: "compress", page: null };
   const c = /^\/compress\/([a-z0-9-]+)$/.exec(clean);
   if (c) {
@@ -88,7 +94,8 @@ export function parseRoute(path: string): Route {
 
 export function routePath(r: Route): string {
   if (r.kind === "compress") return compressPath(r.page);
-  return r.kind === "home" ? "/" : r.kind === "pdf" ? "/pdf" : r.kind === "pair" ? pairPath(r.pair) : "/404";
+  if (r.kind === "pdf") return pdfToolPath(r.tool);
+  return r.kind === "home" ? "/" : r.kind === "pair" ? pairPath(r.pair) : "/404";
 }
 
 export interface Faq {
@@ -121,18 +128,43 @@ export const HOME_FAQ: Faq[] = [
 
 export const PDF_FAQ: Faq[] = [
   {
-    q: "How do I merge PDFs?",
-    a: "Drop two or more PDFs, drag pages into the order you want, and choose Save. Images dropped alongside become pages of their own.",
+    q: "Are my PDFs uploaded?",
+    a: "No. Merging, splitting, editing, signing, redacting, filling forms, watermarks, page numbers, cropping and compressing all run in your browser, so the file never leaves your device. Only adding or removing a password uses the server, and those files are deleted right after.",
   },
   {
-    q: "Are my PDFs uploaded?",
-    a: "Merging, reordering, rotating, splitting, compressing, watermarks and page numbers run in your browser. Only password protection uses the server, and those files are deleted right after.",
+    q: "Can I use several tools on the same PDF?",
+    a: "Yes. Each tool works on the document in front of you, so you can sign it, add page numbers and then compress it, and save once at the end. Every step can be undone.",
+  },
+  {
+    q: "How do I merge PDFs?",
+    a: "Drop two or more PDFs, drag pages into the order you want, and choose Merge. Images dropped alongside become pages of their own.",
   },
   {
     q: "Can I open a password-protected PDF?",
     a: "Yes. Enter the password when asked, and you can save a copy without it.",
   },
+  {
+    q: "Is it free?",
+    a: "Yes. There's no sign-up, no watermark on your files and no limit on the number of files or pages.",
+  },
 ];
+
+export function pdfFaq(t: PdfTool): Faq[] {
+  return [
+    {
+      q: `How do I ${t.title.charAt(0).toLowerCase() + t.title.slice(1)}?`,
+      a: `Drop your PDF on this page. ${t.verb} is already open on the right, so set the options and apply it, then save the PDF. You can keep going with other tools before you save.`,
+    },
+    { q: "How does it work?", a: t.how },
+    {
+      q: "Is my PDF uploaded?",
+      a: t.server
+        ? `${t.title} runs on the server, because browsers can't encrypt PDFs. The file is deleted as soon as you download the result, and the tool is disabled if the server is turned off in settings.`
+        : `No. It runs entirely in your browser, so the file never leaves your device.`,
+    },
+    PDF_FAQ[4]!,
+  ];
+}
 
 export function pairFaq(p: Pair): Faq[] {
   const local = runsLocally(p.from, p.to);
@@ -223,16 +255,28 @@ export function metaFor(r: Route): PageMeta {
         lede: "Images, audio, video and documents, converted right in your browser.",
         faq: HOME_FAQ,
       };
-    case "pdf":
+    case "pdf": {
+      const t = r.tool;
+      if (!t)
+        return {
+          title: "PDF tools: merge, split, edit, sign and compress PDFs | AllConverter",
+          description:
+            "Merge, split, edit, sign, redact, watermark, crop and compress PDFs, fill forms and add page numbers. Over twenty tools that run in your browser, free and without sign-up.",
+          path: "/pdf",
+          h1: "PDF tools",
+          lede: "Merge, edit, sign and organize PDFs on your device. Chain as many tools as you like, then save once.",
+          faq: PDF_FAQ,
+        };
       return {
-        title: "PDF tools: merge, split, reorder and compress PDFs | AllConverter",
-        description:
-          "Merge PDFs, reorder and rotate pages, split, add page numbers or a watermark, and turn images into a PDF. Runs in your browser, free and without sign-up.",
-        path: "/pdf",
-        h1: "PDF tools",
-        lede: "Merge, reorder, split and stamp PDFs on your device. Drop images too; each becomes a page.",
-        faq: PDF_FAQ,
+        title: `${t.title} online, free and private | AllConverter`,
+        description: `${t.title}, free. ${t.why} ${t.server ? "Files deleted right after." : "Runs in your browser, nothing uploaded."} No sign-up, no watermark.`,
+        path: pdfToolPath(t),
+        h1: t.title,
+        lede: `${t.why} ${t.server ? "Files are deleted right after." : "Done on your device, never uploaded."}`,
+        faq: pdfFaq(t),
+        how: t.how,
       };
+    }
     case "compress": {
       const p = r.page;
       if (!p)
@@ -322,7 +366,7 @@ export function jsonLd(r: Route): object[] {
         "Converts documents: PDF, Word, ODT, RTF, Markdown, HTML, EPUB",
         "Converts spreadsheets and data: XLSX, XLS, ODS, CSV, TSV, JSON, XML",
         "Most conversions run on the device; files are never uploaded",
-        "Merge, split, reorder, rotate, compress and password-protect PDFs",
+        "Merge, split, edit, sign, redact, watermark, crop, number and password-protect PDFs, and fill PDF forms",
         "Batch conversion with ZIP download",
         "Compresses images, PDFs, video, audio and Office files on the device, to a quality level or an exact size",
       ],
@@ -339,6 +383,7 @@ export function jsonLd(r: Route): object[] {
   if (r.kind !== "home" && r.kind !== "notfound") {
     const trail = [{ name: SITE_NAME, item: SITE_URL + "/" }];
     if (r.kind === "compress" && r.page) trail.push({ name: "Compress files", item: SITE_URL + "/compress" });
+    if (r.kind === "pdf" && r.tool) trail.push({ name: "PDF tools", item: SITE_URL + "/pdf" });
     trail.push({ name: m.h1, item: url });
     graph.push({
       "@context": "https://schema.org",
@@ -357,6 +402,19 @@ export function jsonLd(r: Route): object[] {
         { "@type": "HowToStep", position: 1, name: "Add files", text: `Drop your files on the page or click to choose them.` },
         { "@type": "HowToStep", position: 2, name: "Compress", text: p.sizeLabel ? `The ${p.sizeLabel} limit is preset. Choose Compress.` : "Keep Balanced, or pick Smallest file or Best quality, then choose Compress." },
         { "@type": "HowToStep", position: 3, name: "Save", text: "Save each file, or all of them as a ZIP." },
+      ],
+    });
+  }
+  if (r.kind === "pdf" && r.tool) {
+    graph.push({
+      "@context": "https://schema.org",
+      "@type": "HowTo",
+      name: `How to ${r.tool.title.charAt(0).toLowerCase() + r.tool.title.slice(1)}`,
+      totalTime: "PT1M",
+      step: [
+        { "@type": "HowToStep", position: 1, name: "Add a PDF", text: "Drop your PDF on the page or click to choose it." },
+        { "@type": "HowToStep", position: 2, name: r.tool.verb, text: `${r.tool.verb} is already open. Set the options and apply.` },
+        { "@type": "HowToStep", position: 3, name: "Save", text: "Save the PDF, or keep going with another tool first." },
       ],
     });
   }
@@ -380,7 +438,8 @@ export function jsonLd(r: Route): object[] {
 
 export const ALL_ROUTES: Route[] = [
   { kind: "home" },
-  { kind: "pdf" },
+  { kind: "pdf", tool: null },
+  ...PDF_PAGES.map((tool) => ({ kind: "pdf" as const, tool })),
   { kind: "compress", page: null },
   ...COMPRESS_PAGES.map((page) => ({ kind: "compress" as const, page })),
   ...PAIRS.map((pair) => ({ kind: "pair" as const, pair }))];
