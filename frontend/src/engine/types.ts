@@ -1,0 +1,59 @@
+export type ProgressFn = (pct: number, stage: string) => void;
+
+export interface WorkerResult {
+  blob: Blob;
+  /** overrides the output extension, e.g. when several pages become a zip */
+  ext?: string;
+  width?: number;
+  height?: number;
+}
+
+/** Thrown when the browser lacks a codec or feature; callers retry on the server. */
+export class LocalUnsupported extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LocalUnsupported";
+  }
+}
+
+export class Cancelled extends Error {
+  constructor() {
+    super("cancelled");
+    this.name = "Cancelled";
+  }
+}
+
+export interface ImageOptions {
+  quality?: number;
+  max_side?: number;
+  rotate?: 0 | 90 | 180 | 270;
+  flip?: "horizontal" | "vertical";
+  grayscale?: boolean;
+}
+
+export interface MediaOptions {
+  tier?: "high" | "balanced" | "small";
+  height?: number;
+  fps?: number;
+  mute?: boolean;
+  trim_start?: number;
+  trim_end?: number;
+  channels?: 1 | 2;
+  sample_rate?: number;
+}
+
+export interface DocumentOptions {
+  pages?: string;
+  dpi?: number;
+  paper_size?: "a4" | "letter" | "a3" | "a5" | "legal";
+  landscape?: boolean;
+  margin_mm?: number;
+  font_size?: number;
+  password?: string;
+  new_password?: string;
+  level?: "light" | "balanced" | "strong";
+  sheet?: number;
+  delimiter?: "," | ";" | "\t" | "|";
+}
+
+export type JobOptions = ImageOptions & MediaOptions & DocumentOptions;
