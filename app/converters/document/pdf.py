@@ -23,6 +23,17 @@ def open_pdf(path: Path, password: str | None = None) -> pymupdf.Document:
     return doc
 
 
+_RENDER_PIXEL_BUDGET = 40_000_000
+_MAX_RENDER_PAGES = 2000
+
+
+def safe_dpi(page: pymupdf.Page, dpi: int) -> int:
+    """Lower the dpi so one rendered page stays within a fixed pixel budget."""
+    area_pt = max(1.0, page.rect.width * page.rect.height)
+    max_dpi = int(72 * (_RENDER_PIXEL_BUDGET / area_pt) ** 0.5)
+    return max(18, min(dpi, max_dpi))
+
+
 def page_range(doc: pymupdf.Document, spec: str | None) -> list[int]:
     """Parse '1-3,5,8-' into zero-based page indexes."""
     n = doc.page_count
@@ -83,9 +94,12 @@ def to_images(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) 
     quality = int(opts.get("quality") or 90)
     with open_pdf(src, opts.get("password")) as doc:
         pages = page_range(doc, opts.get("pages"))
+        if len(pages) > _MAX_RENDER_PAGES:
+            raise ConversionError(f"At most {_MAX_RENDER_PAGES} pages can be rendered at once.")
 
         def render(idx: int) -> bytes:
-            pix = doc[idx].get_pixmap(dpi=dpi, alpha=fmt == "png" and opts.get("transparent", False))
+            page = doc[idx]
+            pix = page.get_pixmap(dpi=safe_dpi(page, dpi), alpha=fmt == "png" and opts.get("transparent", False))
             if fmt == "png":
                 return pix.tobytes("png")
             if fmt in ("jpg", "jpeg"):
@@ -179,9 +193,11 @@ def ocr(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> Non
         raise ConversionError("OCR is not available on this server.")
     lang = opts.get("lang") or "eng"
     with open_pdf(src, opts.get("password")) as doc:
+        if doc.page_count > 500:
+            raise ConversionError("OCR is limited to 500 pages per document.")
         result = pymupdf.open()
         for i, page in enumerate(doc):
-            pix = page.get_pixmap(dpi=300)
+            pix = page.get_pixmap(dpi=safe_dpi(page, 300))
             ocr_pdf = pymupdf.open("pdf", pix.pdfocr_tobytes(language=lang))
             result.insert_pdf(ocr_pdf)
             progress((i + 1) / doc.page_count, "recognising text")

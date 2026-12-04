@@ -70,7 +70,7 @@ def _any_to_pdf(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn
     progress(0.15, "reading document")
     html = _wrapped(_html_of(src, ext), src.stem)
     progress(0.5, "laying out pages")
-    markup.html_to_pdf(html, out, opts, src.parent)
+    markup.html_to_pdf(html, out, opts)
 
 
 def _any_to_html(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> None:
@@ -113,7 +113,8 @@ def _any_to_txt(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn
 
 def _any_to_docx(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> None:
     ext = BaseConverter.ext(src)
-    if _HAS_LO and ext in (WORD | {"html", "htm"}) - {"docx"}:
+    # html never goes through libreoffice: it would follow links and fetch remote content
+    if _HAS_LO and ext in WORD - {"docx"}:
         office.libreoffice(src, out)
         return
     if _HAS_PANDOC and ext in (PANDOC_IN | {"md", "markdown", "html", "htm", "odt", "rtf"}):

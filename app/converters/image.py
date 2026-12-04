@@ -24,7 +24,8 @@ try:
 except ImportError:  # pragma: no cover
     _PYMUPDF = False
 
-Image.MAX_IMAGE_PIXELS = 400_000_000
+Image.MAX_IMAGE_PIXELS = 180_000_000
+_FRAME_PIXEL_BUDGET = 600_000_000
 
 IMAGE_IN = frozenset({
     "jpg", "jpeg", "jfif", "png", "apng", "gif", "bmp", "tiff", "tif", "webp", "ico",
@@ -96,8 +97,13 @@ class ImageConverter(BaseConverter):
         n = getattr(img, "n_frames", 1)
         # multi-page tiffs map naturally to multi-page pdfs; everything else keeps the first frame
         if n > 1 and ext in ("pdf", "tiff", "gif", "webp"):
+            per_frame = max(1, img.width * img.height)
+            # bound the decoded total so a small animated file cannot expand into gigabytes
+            limit = min(n, 300, _FRAME_PIXEL_BUDGET // per_frame)
+            if limit < 1:
+                raise ConversionError("This image is too large to process.")
             out: list[Image.Image] = []
-            for i in range(min(n, 500)):
+            for i in range(limit):
                 img.seek(i)
                 out.append(img.copy())
             return out
