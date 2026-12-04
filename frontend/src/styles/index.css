@@ -139,6 +139,20 @@
   .scrollbar-none::-webkit-scrollbar {
     display: none;
   }
+
+  /* strips that scroll sideways fade at the edge that has more to show */
+  .scroll-fade {
+    --fade: 1.5rem;
+    mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent);
+  }
+  @supports (animation-timeline: scroll()) {
+    .scroll-fade {
+      /* with nothing to scroll the timeline is inactive, the variables stay unset and no mask applies */
+      mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+      animation: scroll-fade linear both;
+      animation-timeline: scroll(self inline);
+    }
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -154,5 +168,35 @@
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+  /* scroll-driven, not time-driven, so the reduced-motion clamp must not stop it */
+  .scroll-fade {
+    animation-duration: auto !important;
+  }
+}
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes scroll-fade {
+  from {
+    --fade-start: 0px;
+    --fade-end: 1.5rem;
+  }
+  8%,
+  92% {
+    --fade-start: 1.5rem;
+    --fade-end: 1.5rem;
+  }
+  to {
+    --fade-start: 1.5rem;
+    --fade-end: 0px;
   }
 }
