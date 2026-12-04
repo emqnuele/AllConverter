@@ -1,10 +1,11 @@
 import { useStore } from "@/state/store";
 import Toggle from "./ui/Toggle";
+import Select from "./ui/Select";
 import Segmented from "./ui/Segmented";
 
-export function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+export function Field({ label, hint, children, stack }: { label: string; hint?: string; children: React.ReactNode; stack?: boolean }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-2.5">
+    <div className={`flex justify-between gap-4 py-2.5 ${stack ? "flex-col gap-2 sm:flex-row sm:items-center sm:gap-4" : "items-center"}`}>
       <div className="min-w-0">
         <p className="text-[0.84rem] font-medium text-ink-2">{label}</p>
         {hint && <p className="text-[0.74rem] text-faint">{hint}</p>}
@@ -48,10 +49,9 @@ export default function OptionsPanel({ kinds, targets }: { kinds: Set<string>; t
             </Field>
           )}
           <Field label="Longest side">
-            <select
+            <Select
               value={img.max_side ?? ""}
               onChange={(e) => setOptions("image", { max_side: e.target.value ? Number(e.target.value) : undefined })}
-              className="h-8 rounded-lg border border-line bg-surface px-2 text-[0.8rem]"
             >
               <option value="">Original</option>
               {[3840, 2560, 1920, 1280, 800, 512].map((s) => (
@@ -59,7 +59,7 @@ export default function OptionsPanel({ kinds, targets }: { kinds: Set<string>; t
                   {s}px
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
           <Field label="Rotate">
             <Segmented
@@ -80,8 +80,9 @@ export default function OptionsPanel({ kinds, targets }: { kinds: Set<string>; t
       )}
 
       {av && (
-        <Field label="Quality" hint={media.tier === "small" ? "Smaller files" : media.tier === "high" ? "Larger files" : "Keeps streams untouched when it can"}>
+        <Field label="Quality" hint={media.tier === "small" ? "Smaller files" : media.tier === "high" ? "Larger files" : "Keeps streams untouched when it can"} stack>
           <Segmented
+            full
             value={media.tier ?? "balanced"}
             onChange={(v) => setOptions("media", { tier: v as "high" | "balanced" | "small" })}
             options={[
@@ -95,10 +96,9 @@ export default function OptionsPanel({ kinds, targets }: { kinds: Set<string>; t
       {video && (
         <>
           <Field label="Resolution">
-            <select
+            <Select
               value={media.height ?? ""}
               onChange={(e) => setOptions("media", { height: e.target.value ? Number(e.target.value) : undefined })}
-              className="h-8 rounded-lg border border-line bg-surface px-2 text-[0.8rem]"
             >
               <option value="">Original</option>
               {[2160, 1440, 1080, 720, 480, 360].map((h) => (
@@ -106,7 +106,7 @@ export default function OptionsPanel({ kinds, targets }: { kinds: Set<string>; t
                   {h}p
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
           <Field label="Remove audio">
             <Toggle checked={Boolean(media.mute)} onChange={(v) => setOptions("media", { mute: v })} label="Remove audio" />

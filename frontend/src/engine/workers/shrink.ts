@@ -28,14 +28,10 @@ async function encodeLossy(img: ImageData, fmt: "jpg" | "webp" | "avif", q: numb
   return encodeAvif(img, q, 6);
 }
 
-async function encodePng(canvas: OffscreenCanvas, img: ImageData, colors: number): Promise<ArrayBuffer> {
+async function encodePng(canvas: OffscreenCanvas, img: ImageData, colors: number, optimise = true): Promise<ArrayBuffer> {
   const mp = (img.width * img.height) / 1e6;
-  if (colors) {
-    const pal = await encodePalettePng(img, colors);
-    return mp <= MAX_PNG_MP ? optimisePng(pal, 2) : pal;
-  }
-  const png = await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer();
-  return mp <= MAX_PNG_MP ? optimisePng(png, 3) : png;
+  const raw = colors ? await encodePalettePng(img, colors) : await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer();
+  return optimise && mp <= MAX_PNG_MP ? optimisePng(raw, colors ? 2 : 3) : raw;
 }
 
 async function encodeStaticGif(img: ImageData, colors: number): Promise<ArrayBuffer> {
@@ -76,10 +72,12 @@ async function fitLossy(img: ImageData, fmt: "jpg" | "webp" | "avif", target: nu
   return { buf: best, ok: true };
 }
 
-async function fitLadder(encode: (colors: number) => Promise<ArrayBuffer>, target: number, ladder: number[]): Promise<Attempt> {
+async function fitLadder(encode: (colors: number) => Promise<ArrayBuffer>, target: number, ladder: number[], finish?: (b: ArrayBuffer) => Promise<ArrayBuffer>): Promise<Attempt> {
   let smallest: ArrayBuffer | null = null;
   for (const colors of ladder) {
-    const b = await encode(colors);
+    let b = await encode(colors);
+    // the slow optimiser only runs on candidates close enough for it to matter
+    if (finish && b.byteLength <= target * 1.3) b = await finish(b);
     if (b.byteLength <= target) return { buf: b, ok: true };
     if (!smallest || b.byteLength < smallest.byteLength) smallest = b;
   }
@@ -114,7 +112,7 @@ export async function compressImage(input: Blob | ImageBitmap, src: string, orig
     for (let round = 0; round < 4; round++) {
       const at = (p: number) => progress(0.2 + 0.75 * ((round + p) / 4), "finding the size");
       result =
-        fmt === "png" ? await fitLadder((c) => encodePng(canvas, img, c), s.target, ladder)
+        fmt === "png" ? await fitLadder((c) => encodePng(canvas, img, c, false), s.target, round ? ladder.slice(1) : ladder, (b) => (img.width * img.height <= MAX_PNG_MP * 1e6 ? optimisePng(b, 2) : Promise.resolve(b)))
         : fmt === "gif" ? await fitLadder((c) => encodeStaticGif(img, c || 256), s.target, ladder.slice(1))
         : await fitLossy(img, fmt, s.target, gray, at);
       if (result.ok || side <= 64) break;
@@ -142,10 +140,10 @@ declare const ImageDecoder: {
   };
 };
 
-const GIF_LEVEL: Record<CompressLevel, { colors: number; scale: number; fuzz: number; skip: boolean }> = {
-  high: { colors: 256, scale: 1, fuzz: 0, skip: false },
-  balanced: { colors: 128, scale: 1, fuzz: 120, skip: false },
-  small: { colors: 64, scale: 0.75, fuzz: 400, skip: true },
+const GIF_LEVEL: Record<CompressLevel, { colors: number; fuzz: number; skip: boolean }> = {
+  high: { colors: 256, fuzz: 48, skip: false },
+  balanced: { colors: 128, fuzz: 360, skip: false },
+  small: { colors: 64, fuzz: 900, skip: true },
 };
 
 /**
@@ -160,8 +158,9 @@ async function encodeAnimated(file: Blob, cfg: (typeof GIF_LEVEL)[CompressLevel]
     if (count < 2) return null;
     const repeat = decoder.tracks.selectedTrack!.repetitionCount;
     const probe = (await decoder.decode({ frameIndex: 0 })).image;
-    let w = probe.displayWidth * cfg.scale;
-    let h = probe.displayHeight * cfg.scale;
+    // resampling sharp gif edges invents colours that cost more than the pixels saved, so size only changes on request
+    let w = probe.displayWidth;
+    let h = probe.displayHeight;
     if (maxSide && Math.max(w, h) > maxSide) {
       const k = maxSide / Math.max(w, h);
       w *= k;
@@ -227,7 +226,29 @@ async function encodeAnimated(file: Blob, cfg: (typeof GIF_LEVEL)[CompressLevel]
         shown[o + 1] = c[1]!;
         shown[o + 2] = c[2]!;
       }
-      gif.writeFrame(index, w, h, {
+      // only the rectangle that changed is stored, the way gifsicle and ffmpeg write frames
+      let [x0, y0, x1, y1] = [0, 0, w - 1, h - 1];
+      if (i > 0 && !transparentSource) {
+        [x0, y0, x1, y1] = [w, h, -1, -1];
+        for (let y = 0; y < h; y++)
+          for (let x = 0, p = y * w; x < w; x++, p++)
+            if (index[p] !== clear) {
+              if (x < x0) x0 = x;
+              if (x > x1) x1 = x;
+              if (y < y0) y0 = y;
+              y1 = y;
+            }
+        if (x1 < 0) [x0, y0, x1, y1] = [0, 0, 0, 0];
+      }
+      const cw = x1 - x0 + 1;
+      const ch = y1 - y0 + 1;
+      let pixelsOut = index;
+      if (cw !== w || ch !== h) {
+        pixelsOut = new Uint8Array(cw * ch);
+        for (let y = 0; y < ch; y++) pixelsOut.set(index.subarray((y0 + y) * w + x0, (y0 + y) * w + x0 + cw), y * cw);
+      }
+      const at = gif.bytesView().length;
+      gif.writeFrame(pixelsOut, cw, ch, {
         palette: i === 0 ? palette : undefined,
         delay: Math.round(duration + carry),
         transparent: true,
@@ -236,6 +257,14 @@ async function encodeAnimated(file: Blob, cfg: (typeof GIF_LEVEL)[CompressLevel]
         dispose: transparentSource ? 2 : 1,
         repeat: i === 0 ? (Number.isFinite(repeat) ? Math.max(0, repeat) : 0) : undefined,
       });
+      if (i > 0) {
+        // gifenc always writes a frame at the origin; its descriptor follows the 8 byte control block
+        const view = gif.bytesView();
+        view[at + 9] = x0 & 0xff;
+        view[at + 10] = x0 >> 8;
+        view[at + 11] = y0 & 0xff;
+        view[at + 12] = y0 >> 8;
+      }
       carry = 0;
       progress((i + 1) / count);
     }

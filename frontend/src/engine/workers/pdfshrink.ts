@@ -69,7 +69,7 @@ async function bitmapOf(stream: PDFRawStream, kind: string, w: number, h: number
   const bytes = stream.contents;
   if (kind === "/DCTDecode") return createImageBitmap(new Blob([bytes as BlobPart], { type: "image/jpeg" }));
   const { unzlibSync } = await import("fflate");
-  let data: Uint8Array = unzlibSync(bytes);
+  let data: Uint8Array = kind === "raw" ? bytes : unzlibSync(bytes);
   const parms = doc.context.lookup(stream.dict.get(PDFName.of("DecodeParms")));
   const predictor = parms instanceof PDFDict ? num(parms.get(PDFName.of("Predictor"))) ?? 1 : 1;
   if (predictor >= 10) data = unpredict(data, w, h, comps);
@@ -107,10 +107,12 @@ async function shrinkImages(doc: PDFDocument, step: Step, progress: (p: number) 
     // masks, colour keys and decode arrays depend on exact sample values that jpeg cannot keep
     if (masks.has(ref) || !w || !h || w * h < 50_000 || !comps || num(d.get(PDFName.of("BitsPerComponent"))) !== 8) continue;
     if (d.get(PDFName.of("ImageMask")) === PDFBool.True || d.has(PDFName.of("Decode")) || d.get(PDFName.of("Mask")) instanceof PDFArray) continue;
-    if (f.length !== 1 || (f[0] !== "/DCTDecode" && f[0] !== "/FlateDecode")) continue;
+    // unfiltered samples are the biggest win of all: some writers store whole scans raw
+    const kind = f.length === 0 ? "raw" : f.length === 1 ? f[0]! : "?";
+    if (kind !== "raw" && kind !== "/DCTDecode" && kind !== "/FlateDecode") continue;
     let bitmap: ImageBitmap | null;
     try {
-      bitmap = await bitmapOf(stream, f[0], w, h, comps, doc);
+      bitmap = await bitmapOf(stream, kind, w, h, comps, doc);
     } catch {
       continue;
     }
