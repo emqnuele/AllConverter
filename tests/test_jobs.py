@@ -155,5 +155,11 @@ def test_md_to_docx_structure(client, samples, tmp_path):
     path.write_bytes(body)
     doc = Document(str(path))
     styles = [p.style.name for p in doc.paragraphs]
-    assert "Heading 1" in styles and "List Bullet" in styles
+    # pandoc numbers tight lists per paragraph, the fallback uses a list style
+    bullets = [
+        p for p in doc.paragraphs
+        if (p._p.pPr is not None and p._p.pPr.numPr is not None) or p.style.name.startswith("List Bullet")
+    ]
+    assert "Heading 1" in styles
+    assert len(bullets) == 2
     assert len(doc.tables) == 1
