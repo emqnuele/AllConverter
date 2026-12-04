@@ -1,6 +1,6 @@
 import * as Comlink from "comlink";
 import { Download, FileStack, Hash, ImageDown, Lock, LockOpen, Minimize2, Plus, Scissors, Stamp, Upload, X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pools } from "@/engine";
 import { convertOnServer } from "@/engine/server";
@@ -166,10 +166,10 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken }: { dragging:
   return (
     <div className="mx-auto max-w-[56rem]">
       <input ref={fileInput} type="file" multiple accept="application/pdf,image/*" hidden onChange={(e) => (e.target.files && void add([...e.target.files]), (e.target.value = ""))} />
-      <motion.section layout transition={spring} className={`surface overflow-hidden rounded-[1.6rem] ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}>
+      <m.section layout transition={spring} className={`surface overflow-hidden rounded-[1.6rem] ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}>
         <AnimatePresence mode="popLayout" initial={false}>
           {empty ? (
-            <motion.button
+            <m.button
               key="empty"
               type="button"
               onClick={() => fileInput.current?.click()}
@@ -183,9 +183,9 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken }: { dragging:
               </span>
               <span className="mt-7 text-[1.05rem] font-semibold tracking-[-0.01em]">Drop PDFs or images here</span>
               <span className="mt-1.5 text-[0.88rem] text-mute">or click to browse</span>
-            </motion.button>
+            </m.button>
           ) : (
-            <motion.div key="studio" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <m.div key="studio" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 sm:px-5">
                 <ul className="flex min-w-0 flex-1 flex-wrap gap-1.5">
                   {sources.map((s, i) => (
@@ -213,7 +213,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken }: { dragging:
                   <span className="min-w-0 flex-1 truncate">
                     <span className="font-medium">{s.name}</span> is password protected.
                   </span>
-                  <input type="password" autoComplete="off" placeholder="Password" value={unlockPw[s.id] ?? ""} onChange={(e) => setUnlockPw((m) => ({ ...m, [s.id]: e.target.value }))} className="h-8 w-40 rounded-lg border border-line bg-surface px-2.5" aria-label={`Password for ${s.name}`} />
+                  <input type="password" autoComplete="off" placeholder="Password" value={unlockPw[s.id] ?? ""} onChange={(e) => setUnlockPw((prev) => ({ ...prev, [s.id]: e.target.value }))} className="h-8 w-40 rounded-lg border border-line bg-surface px-2.5" aria-label={`Password for ${s.name}`} />
                   <button type="submit" className="press flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 font-medium text-canvas">
                     <LockOpen className="h-3.5 w-3.5" /> Unlock
                   </button>
@@ -241,7 +241,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken }: { dragging:
 
                   <AnimatePresence initial={false} mode="wait">
                     {tool && (
-                      <motion.div key={tool} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={spring} className="overflow-hidden">
+                      <m.div key={tool} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={spring} className="overflow-hidden">
                         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-sunken px-3.5 py-3 text-[0.84rem]">
                           {tool === "split" && (
                             <label className="flex items-center gap-2">
@@ -282,7 +282,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken }: { dragging:
                             Apply
                           </button>
                         </div>
-                      </motion.div>
+                      </m.div>
                     )}
                   </AnimatePresence>
 
@@ -290,7 +290,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken }: { dragging:
 
                   <AnimatePresence initial={false}>
                     {output && !busy && (
-                      <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5">
+                      <m.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring} className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3.5 py-2.5">
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[0.86rem] font-medium">{output.name}</p>
                           <p className="tabular text-[0.76rem] text-mute">
@@ -302,14 +302,14 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken }: { dragging:
                         <button type="button" onClick={() => download(output.blob, output.name)} className="press flex h-9 items-center gap-1.5 rounded-lg bg-ink px-3.5 text-[0.82rem] font-medium text-canvas">
                           <Download className="h-3.5 w-3.5" /> Save
                         </button>
-                      </motion.div>
+                      </m.div>
                     )}
                   </AnimatePresence>
 
                   <div className="flex gap-2">
                     {busy ? (
                       <div className="relative h-12 flex-1 overflow-hidden rounded-xl bg-sunken" role="status">
-                        <motion.div className="absolute inset-y-0 left-0 bg-accent/15" animate={{ width: `${busy.pct * 100}%` }} transition={spring} />
+                        <m.div className="absolute inset-y-0 left-0 bg-accent/15" animate={{ width: `${busy.pct * 100}%` }} transition={spring} />
                         <p className="tabular relative flex h-full items-center justify-center text-[0.9rem] font-medium text-ink-2">
                           {busy.label} {Math.round(busy.pct * 100)}%
                         </p>
@@ -330,10 +330,10 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken }: { dragging:
                   <p className="px-1 text-[0.74rem] text-faint">Drag pages to reorder. Click to select. Alt and arrow keys move the focused page.</p>
                 </div>
               )}
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
-      </motion.section>
+      </m.section>
       {empty && (
         <p className="mt-6 flex items-center justify-center gap-1.5 text-[0.78rem] text-faint">
           <Upload className="h-3.5 w-3.5" /> Compress and password tools use the server; everything else stays on your device.

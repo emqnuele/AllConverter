@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef } from "react";
 import { useStore } from "@/state/store";
 import Toggle from "./ui/Toggle";
@@ -24,7 +24,7 @@ export default function Settings({ open, onClose }: { open: boolean; onClose(): 
   return (
     <AnimatePresence>
       {open && (
-        <motion.div
+        <m.div
           ref={ref}
           role="dialog"
           aria-label="Processing settings"
@@ -47,7 +47,7 @@ export default function Settings({ open, onClose }: { open: boolean; onClose(): 
           {capsState === "offline" && (
             <p className="mt-3 rounded-lg bg-bad-soft px-3 py-2 text-[0.8rem] text-bad">The server is unreachable right now, so only on-device conversions are available.</p>
           )}
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

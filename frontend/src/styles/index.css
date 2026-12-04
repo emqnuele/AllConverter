@@ -127,6 +127,12 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* long batches only lay out and paint the rows on screen */
+  .row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 60px;
+  }
+
   .scrollbar-none {
     scrollbar-width: none;
   }

@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useId } from "react";
 
 interface Props {
@@ -21,7 +21,7 @@ export default function Segmented({ value, onChange, options }: Props) {
           className={`press relative rounded-md px-2.5 py-1 text-[0.76rem] font-medium ${o.value === value ? "text-ink" : "text-mute hover:text-ink-2"}`}
         >
           {o.value === value && (
-            <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-md bg-surface shadow-[0_1px_2px_rgb(16_24_40/0.1)]" transition={{ type: "spring", bounce: 0, duration: 0.3 }} />
+            <m.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-md bg-surface shadow-[0_1px_2px_rgb(16_24_40/0.1)]" transition={{ type: "spring", bounce: 0, duration: 0.3 }} />
           )}
           <span className="relative">{o.label}</span>
         </button>

@@ -67,9 +67,12 @@ interface State {
   convertOne(id: string): void;
   cancel(id: string): void;
   clearHistory(): void;
+  /** previews are made only for rows that scroll into view */
+  requestThumb(id: string): void;
 }
 
 const controllers = new Map<string, AbortController>();
+const thumbRequested = new Set<string>();
 const HISTORY_KEY = "ac-history-v2";
 const SERVER_KEY = "ac-allow-server";
 
@@ -99,12 +102,15 @@ export const useStore = create<State>((set, get) => {
     // progress events arrive far faster than frames; coalesce them per animation frame
     let pending: { p: number; s: string } | null = null;
     let raf = 0;
+    // progress travels on its own message channel, so a last update can arrive after the result
+    let settled = false;
     const progress = (p: number, s: string) => {
+      if (settled) return;
       pending = { p, s };
       if (!raf)
         raf = requestAnimationFrame(() => {
           raf = 0;
-          if (pending) patch(id, { status: "running", progress: pending.p, stage: pending.s });
+          if (pending && !settled) patch(id, { status: "running", progress: pending.p, stage: pending.s });
         });
     };
     patch(id, { status: "queued", progress: 0, stage: "waiting", startedAt: performance.now(), error: undefined });
@@ -122,6 +128,7 @@ export const useStore = create<State>((set, get) => {
           patch(id, { engine });
         },
       });
+      settled = true;
       cancelAnimationFrame(raf);
       const ext = out.ext ?? target;
       const name = `${stemOf(item.file.name)}.${ext}`;
@@ -139,6 +146,7 @@ export const useStore = create<State>((set, get) => {
       set({ history });
       localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
     } catch (e) {
+      settled = true;
       cancelAnimationFrame(raf);
       // an aborted fetch rejects with its own AbortError rather than Cancelled
       if (ctrl.signal.aborted || e instanceof Cancelled || (e as Error).name === "Cancelled") {
@@ -205,13 +213,18 @@ export const useStore = create<State>((set, get) => {
         return prev && prev !== it.ext && get().preferred?.from !== it.ext ? { ...it, target: prev } : it;
       });
       set((s) => ({ items: [...s.items, ...withTargets] }));
-      for (const it of fresh) {
-        void makeThumbnail(it.file, it.ext).then((thumb) => {
-          if (!thumb) return;
-          if (get().items.some((i) => i.id === it.id)) patch(it.id, { thumb });
-          else URL.revokeObjectURL(thumb);
-        });
-      }
+    },
+
+    requestThumb: (id) => {
+      if (thumbRequested.has(id)) return;
+      thumbRequested.add(id);
+      const it = get().items.find((i) => i.id === id);
+      if (!it) return;
+      void makeThumbnail(it.file, it.ext).then((thumb) => {
+        if (!thumb) return;
+        if (get().items.some((i) => i.id === id)) patch(id, { thumb });
+        else URL.revokeObjectURL(thumb);
+      });
     },
 
     remove: (id) => {

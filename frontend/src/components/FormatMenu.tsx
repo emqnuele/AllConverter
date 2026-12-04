@@ -1,5 +1,5 @@
 import { ChevronDown, Cloud } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { HINT, LABEL } from "@/engine/formats";
@@ -119,7 +119,7 @@ export default function FormatMenu({ value, local, server, serverAvailable, onCh
       {createPortal(
         <AnimatePresence>
           {open && pos && (
-            <motion.div
+            <m.div
               ref={menu}
               id={id}
               role="listbox"
@@ -145,7 +145,7 @@ export default function FormatMenu({ value, local, server, serverAvailable, onCh
                 <p className="px-2.5 pt-2.5 pb-1.5 text-[0.72rem] font-medium text-faint">{serverAvailable ? "On the server" : "Needs the server (turned off)"}</p>
               )}
               {server.map((t) => option(t, true))}
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>,
         document.body,

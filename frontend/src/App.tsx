@@ -1,9 +1,10 @@
-import { MotionConfig } from "motion/react";
+import { LazyMotion, MotionConfig } from "motion/react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { clearOpfs } from "@/engine/opfs";
 import { fetchCapabilities } from "@/engine/server";
 import { useLegacyHashRedirect, useHydrated, usePath } from "@/lib/router";
 import { useDropTarget } from "@/lib/useDropTarget";
+import { useLaunchedFiles } from "@/lib/useLaunchedFiles";
 import { metaFor, parseRoute, relatedPairs } from "@/seo/catalog";
 import { applyHead } from "@/seo/head";
 import { useStore } from "@/state/store";
@@ -16,13 +17,21 @@ import Header from "./components/Header";
 import History from "./components/History";
 
 const PdfStudio = lazy(() => import("./components/pdf/PdfStudio"));
+const motionFeatures = () => import("@/lib/motionFeatures").then((mod) => mod.default);
 
 const studioPlaceholder = <div className="surface mx-auto h-[19rem] max-w-[56rem] rounded-[1.6rem]" aria-hidden />;
+
+/** The browser chrome follows the page's theme, not only the system's, once the visitor picks one. */
+function syncThemeColor() {
+  const color = document.documentElement.classList.contains("dark") ? "#07080c" : "#f7f8fa";
+  document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => (meta.content = color));
+}
 
 function toggleTheme() {
   const dark = !document.documentElement.classList.contains("dark");
   document.documentElement.classList.toggle("dark", dark);
   localStorage.setItem("ac-theme", dark ? "dark" : "light");
+  syncThemeColor();
 }
 
 export default function App({ path: serverPath = "/" }: { path?: string }) {
@@ -40,10 +49,12 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const clear = useStore((s) => s.clear);
 
   useLegacyHashRedirect();
+  useLaunchedFiles(addFiles);
 
   useEffect(() => {
     void fetchCapabilities().then(setCaps);
     void clearOpfs();
+    if (localStorage.getItem("ac-theme")) syncThemeColor();
   }, [setCaps]);
 
   useEffect(() => {
@@ -64,6 +75,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
 
   return (
     <MotionConfig reducedMotion="user">
+      <LazyMotion features={motionFeatures} strict>
       <div className="flex min-h-dvh flex-col">
         <a
           href="#main"
@@ -109,6 +121,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
         </main>
         <Footer />
       </div>
+      </LazyMotion>
     </MotionConfig>
   );
 }

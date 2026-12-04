@@ -16,5 +16,20 @@
   ],
   "shortcuts": [
     { "name": "PDF tools", "url": "/pdf", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ],
+  "launch_handler": { "client_mode": "focus-existing" },
+  "file_handlers": [
+    {
+      "action": "/",
+      "accept": {
+        "image/*": [".jpg", ".jpeg", ".png", ".webp", ".avif", ".heic", ".heif", ".gif", ".tiff", ".tif", ".bmp", ".ico", ".svg"],
+        "video/*": [".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi"],
+        "audio/*": [".mp3", ".wav", ".ogg", ".opus", ".flac", ".aac", ".m4a"],
+        "application/pdf": [".pdf"],
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
+        "text/csv": [".csv"]
+      }
+    }
   ]
 }

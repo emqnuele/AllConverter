@@ -1,6 +1,6 @@
 import { AlertCircle, Check, Cloud, Cpu, Download, FileAudio, FileText, FileVideo, Image as ImageIcon, RotateCw, Sheet, X } from "lucide-react";
-import { motion } from "motion/react";
-import { memo } from "react";
+import { m } from "motion/react";
+import { memo, useEffect, useRef } from "react";
 import { targetsFor } from "@/engine/routes";
 import { bytes, download, seconds, sizeDelta } from "@/lib/format";
 import { useStore, type Item } from "@/state/store";
@@ -72,34 +72,55 @@ function EngineTag({ item }: { item: Item }) {
   );
 }
 
-function FileRow({ item }: { item: Item }) {
+function FileRow({ item, animateLayout }: { item: Item; animateLayout: boolean }) {
   const caps = useStore((s) => s.caps);
   const allowServer = useStore((s) => s.allowServer);
   const setTarget = useStore((s) => s.setTarget);
   const remove = useStore((s) => s.remove);
   const cancel = useStore((s) => s.cancel);
   const convertOne = useStore((s) => s.convertOne);
+  const requestThumb = useStore((s) => s.requestThumb);
+  const row = useRef<HTMLLIElement>(null);
+
+  useEffect(() => {
+    const el = row.current;
+    if (!el || item.thumb) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        requestThumb(item.id);
+      },
+      { rootMargin: "200px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [item.id, item.thumb, requestThumb]);
+
   const { local, server } = targetsFor(item.ext, caps);
   const busy = item.status === "running" || item.status === "queued";
   const unsupported = !local.length && !server.length;
 
   return (
-    <motion.li
-      layout="position"
+    <m.li
+      ref={row}
+      layout={animateLayout ? "position" : false}
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, x: -12, transition: { duration: 0.18 } }}
       transition={{ type: "spring", bounce: 0, duration: 0.4 }}
-      className="relative"
+      className="row relative"
     >
-      {busy && (
-        <motion.div
-          aria-hidden
-          className="absolute inset-y-0 left-0 rounded-xl bg-accent-soft"
-          initial={false}
-          animate={{ width: `${Math.max(2, item.progress * 100)}%` }}
-          transition={{ type: "spring", bounce: 0, duration: 0.5 }}
-        />
+      {busy && item.status === "running" && (
+        // the clip keeps a small fill flush with the row's corners instead of a floating pill
+        <div aria-hidden className="absolute inset-0 overflow-hidden rounded-xl">
+          <m.div
+            className="h-full bg-accent-soft"
+            initial={{ width: 0 }}
+            animate={{ width: `${item.progress * 100}%` }}
+            transition={{ type: "spring", bounce: 0, duration: 0.5 }}
+          />
+        </div>
       )}
       <div className="relative flex items-center gap-3 rounded-xl px-2 py-2 sm:px-3">
         <Thumb item={item} />
@@ -152,7 +173,7 @@ function FileRow({ item }: { item: Item }) {
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
-    </motion.li>
+    </m.li>
   );
 }
 
