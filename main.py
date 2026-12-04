@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
@@ -10,8 +11,6 @@ from typing import AsyncIterator
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
-from starlette.middleware.gzip import GZipMiddleware
-from starlette.types import ASGIApp, Receive, Scope, Send
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
@@ -23,6 +22,10 @@ from app.utils.cleanup import cleanup_loop
 
 logging.basicConfig(level=settings.LOG_LEVEL, format=settings.LOG_FORMAT)
 logger = logging.getLogger("allconverter")
+
+# the slim image has no /etc/mime.types, and wasm streaming compilation requires the exact type
+for _type, _ext in (("application/wasm", ".wasm"), ("text/javascript", ".mjs"), ("application/manifest+json", ".webmanifest")):
+    mimetypes.add_type(_type, _ext)
 
 CSP = "; ".join(
     [
@@ -42,20 +45,6 @@ CSP = "; ".join(
         "frame-ancestors 'none'",
     ]
 )
-
-
-class PathScopedGZip:
-    """GZip for everything except the job api, whose bodies are large binaries or event streams."""
-
-    def __init__(self, app: ASGIApp) -> None:
-        self.inner = app
-        self.gzip = GZipMiddleware(app, minimum_size=1024, compresslevel=6)
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and not scope["path"].startswith("/api/"):
-            await self.gzip(scope, receive, send)
-        else:
-            await self.inner(scope, receive, send)
 
 
 @asynccontextmanager
@@ -95,10 +84,8 @@ def create_app() -> FastAPI:
         if settings.REQUIRE_INTERNAL_HEADER and request.url.path.startswith("/api/"):
             # results and event streams are opened by the browser directly and carry a job token instead
             is_download = request.url.path.startswith("/api/jobs/") and request.method == "GET"
-            client_host = (request.client.host if request.client else "") or ""
-            is_localhost = client_host in ("127.0.0.1", "::1", "localhost")
             sent_header = request.headers.get("X-Requested-With", "")
-            if not is_download and not is_localhost and sent_header != settings.INTERNAL_HEADER_VALUE:
+            if not is_download and sent_header != settings.INTERNAL_HEADER_VALUE:
                 return JSONResponse(
                     status_code=403,
                     content={"detail": "Forbidden: API is for internal use only"},
@@ -135,8 +122,6 @@ def create_app() -> FastAPI:
     async def health():
         return JSONResponse({"status": "ok"})
 
-    # compression helps the app shell and wasm; job uploads and results are binaries or event streams
-    app.add_middleware(PathScopedGZip)
     _mount_frontend(app)
     return app
 
@@ -156,12 +141,23 @@ def _mount_frontend(app: FastAPI) -> None:
         logger.info("frontend build not found, serving the api only")
         return
 
-    def send(path: Path, status: int = 200) -> FileResponse:
+    def send(request: Request, path: Path, status: int = 200) -> FileResponse:
         rel = path.relative_to(dist).as_posix()
-        return FileResponse(path, status_code=status, headers={"Cache-Control": _cache_control(rel)})
+        headers = {"Cache-Control": _cache_control(rel)}
+        media_type = mimetypes.guess_type(path.name)[0]
+        accepted = request.headers.get("accept-encoding", "")
+        # the build writes .br and .gz siblings; compressing per request would cost cpu on every hit
+        for encoding, suffix in (("br", ".br"), ("gzip", ".gz")):
+            compressed = path.with_name(path.name + suffix)
+            if encoding in accepted and compressed.is_file():
+                headers |= {"Content-Encoding": encoding, "Vary": "Accept-Encoding"}
+                return FileResponse(compressed, status_code=status, headers=headers, media_type=media_type)
+        if any(path.with_name(path.name + s).is_file() for s in (".br", ".gz")):
+            headers["Vary"] = "Accept-Encoding"
+        return FileResponse(path, status_code=status, headers=headers, media_type=media_type)
 
     @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
-    async def serve_frontend(full_path: str):
+    async def serve_frontend(request: Request, full_path: str):
         if full_path.startswith("api/"):
             raise HTTPException(status_code=404)
         if full_path.endswith("/") and full_path.strip("/"):
@@ -171,11 +167,11 @@ def _mount_frontend(app: FastAPI) -> None:
         if not candidate.is_relative_to(dist):
             raise HTTPException(status_code=404)
         if candidate.is_file():
-            return send(candidate)
+            return send(request, candidate)
         page = candidate / "index.html"
         if page.is_file():
-            return send(page)
-        return send(dist / "404.html", 404) if (dist / "404.html").exists() else send(dist / "index.html", 404)
+            return send(request, page)
+        return send(request, dist / "404.html", 404) if (dist / "404.html").exists() else send(request, dist / "index.html", 404)
 
 
 app = create_app()
