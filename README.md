@@ -15,9 +15,9 @@ This is a small project I made a long time ago, and later rebuilt from scratch w
 - **Documents.** PDF to text, Markdown, HTML, images or editable Word. Word, ODT, RTF, PowerPoint, Markdown and HTML to PDF. PDF compression, OCR, password protection and unlocking.
 - **Spreadsheets and data.** XLSX, XLS, ODS, Numbers, CSV with any delimiter, TSV, JSON with nested fields flattened, XML.
 - **PDF tools.** Merge files, reorder pages by dragging, rotate, split, add page numbers or a watermark, turn images into pages.
-- **Batches.** Drop many files or whole folders, pick one format for all, download everything as one ZIP.
+- **Batches.** Drop hundreds of files or whole folders, pick one format for all, download everything as one ZIP. Previews are made only for the rows on screen, and the ZIP is streamed to disk so a batch of large videos never has to fit in memory.
 - **Privacy switch.** Turn the server off in settings and no file ever leaves the device.
-- **Works offline** once loaded, and installs as an app.
+- **Installs as an app.** Once installed it opens files from the operating system ("Open with AllConverter"), and works offline for every engine it has already loaded.
 
 ## How it works
 
@@ -33,6 +33,8 @@ browser ─┬─ image worker pool    jSquash (wasm), heic-to, utif2
 
 Every conversion picks the local engine first. If the browser lacks a codec for a particular file, the same job is retried on the server automatically, unless the server is switched off.
 
+Outputs too large for memory are written to the origin private file system. Each tab writes into its own folder and holds a Web Lock on it, so opening a second tab never deletes the first one's results; folders of closed tabs are removed on the next visit.
+
 The server keeps no database: each job is a folder with an atomically written `state.json`, removed two hours after its last change at the latest. Conversions run in a process pool so a crashing converter never takes the API down. LibreOffice gets a fresh profile per call and only sees files whose content matches their extension.
 
 | Layer | Technology |
@@ -41,6 +43,8 @@ The server keeps no database: each job is a folder with an atomically written `s
 | On-device engines | mediabunny, jSquash, pdf.js, pdf-lib, SheetJS, mammoth, fflate |
 | API | FastAPI, Uvicorn, Pydantic |
 | Server engines | FFmpeg, LibreOffice, Pandoc, PyMuPDF, pymupdf4llm, pdf2docx, WeasyPrint, Pillow, Tesseract |
+
+The build writes Brotli and gzip copies of every asset next to the original, and the server picks one by `Accept-Encoding`, so nothing is compressed at request time. Hashed assets are cached for a year.
 
 Every public page (the converter, the PDF tools and one page per popular conversion such as `/convert/heic-to-jpg`) is prerendered at build time with its own title, description, structured data and FAQ, then hydrated. The build also writes `sitemap.xml`, `robots.txt` and `llms.txt`.
 
@@ -125,8 +129,10 @@ frontend/
   src/components/          converter, PDF tools, shared UI
   src/seo/                 page catalog shared by the app and the prerenderer
   scripts/prerender.mjs    writes one static page per route after the build
+  scripts/compress.mjs     writes brotli and gzip copies of every asset
 scripts/brand_assets.py    renders the icons and the social preview image
-tests/                     API and converter tests
+tests/                     API, converter and static serving tests
+.github/workflows/ci.yml   tests, type checks, build and docker image on every push
 ```
 
 ## License
