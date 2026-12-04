@@ -7,12 +7,14 @@ import { useDropTarget } from "@/lib/useDropTarget";
 import { useLaunchedFiles } from "@/lib/useLaunchedFiles";
 import { metaFor, parseRoute, relatedPairs } from "@/seo/catalog";
 import { relatedCompress } from "@/seo/compress";
+import { relatedPdfTools } from "@/seo/pdf";
 import { applyHead } from "@/seo/head";
 import { useCompress } from "@/state/compress";
 import { useStore } from "@/state/store";
 import { PopularConversions, RelatedConversions } from "./components/Conversions";
 import { CompressDirectory, HowItWorks, RelatedCompress } from "./components/compress/CompressLinks";
 import Compressor from "./components/compress/Compressor";
+import { PdfDirectory, RelatedPdfTools } from "./components/pdf/PdfLinks";
 import Converter from "./components/Converter";
 import Faq from "./components/Faq";
 import Footer from "./components/Footer";
@@ -113,7 +115,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
             // the studio is code-split, so prerender and hydration both show its placeholder
             hydrated ? (
               <Suspense fallback={studioPlaceholder}>
-                <PdfStudio dragging={dragging} inbox={pdfInbox} onInboxTaken={() => setPdfInbox([])} />
+                <PdfStudio dragging={dragging} inbox={pdfInbox} onInboxTaken={() => setPdfInbox([])} initialTool={route.kind === "pdf" ? (route.tool?.id ?? null) : null} />
               </Suspense>
             ) : (
               studioPlaceholder
@@ -128,10 +130,13 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
                   <Formats />
                   <PopularConversions />
                   <CompressDirectory title="Make files smaller" />
+                  <PdfDirectory title="Work with PDFs" />
                 </>
               )}
               {route.kind === "compress" && (route.page ? <HowItWorks text={route.page.how} /> : <CompressDirectory />)}
               {route.kind === "compress" && route.page && <RelatedCompress pages={relatedCompress(route.page)} />}
+              {route.kind === "pdf" && (route.tool ? <HowItWorks text={route.tool.how} /> : <PdfDirectory />)}
+              {route.kind === "pdf" && route.tool && <RelatedPdfTools tools={relatedPdfTools(route.tool)} />}
               <Faq items={meta.faq} />
             </>
           )}

@@ -7,7 +7,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const ssr = join(root, "dist-ssr");
 const mod = await import(pathToFileURL(join(ssr, "entry-server.js")).href);
-const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, PAIRS, metaFor, name, pairPath, COMPRESS_PAGES, compressPath, compressTitle } = mod;
+const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, PAIRS, metaFor, name, pairPath, COMPRESS_PAGES, compressPath, compressTitle, PDF_PAGES, pdfToolPath } = mod;
 
 const template = await readFile(join(dist, "index.html"), "utf8");
 if (!template.includes("<!--app-head-->") || !template.includes("<!--app-html-->")) throw new Error("index.html lost its placeholders");
@@ -56,7 +56,7 @@ AllConverter is a free web app that converts and compresses files. Most conversi
 - Documents: PDF, Word (DOCX), ODT, RTF, Markdown, HTML, EPUB, PowerPoint to PDF
 - Spreadsheets and data: XLSX, XLS, ODS, Numbers, CSV, TSV, JSON, XML
 - Compression: images (JPG, PNG, WebP, GIF, HEIC), PDF, video, audio, Word and PowerPoint, by quality level or to an exact size such as 100 KB, all on the device
-- PDF tools: merge, reorder, rotate, split, page numbers, watermark, images to PDF, compress, password protect and unlock
+- PDF tools: merge, split, organize, rotate, delete and extract pages, edit, sign, redact, fill forms, watermark, page numbers, crop, page size, pages per sheet, metadata, repair, flatten, extract images, compress, password protect and unlock
 
 ## Pages
 
@@ -71,6 +71,10 @@ ${PAIRS.map((p) => `- [${name(p.from)} to ${name(p.to)}](${SITE_URL}${pairPath(p
 ## Compression
 
 ${COMPRESS_PAGES.map((p) => `- [${compressTitle(p)}](${SITE_URL}${compressPath(p)}): ${p.why} ${p.how}`).join("\n")}
+
+## PDF tools
+
+${PDF_PAGES.map((t) => `- [${t.title}](${SITE_URL}${pdfToolPath(t)}): ${t.why} ${t.how}`).join("\n")}
 `,
 );
 

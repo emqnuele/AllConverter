@@ -81,11 +81,24 @@ def test_remux_is_fast(client, samples):
     assert time.time() - start < 5
 
 
-@pytest.mark.parametrize("op", ["compress", "protect", "unlock"])
+@pytest.mark.parametrize("op", ["compress", "protect", "unlock", "repair"])
 def test_pdf_operations(client, samples, op):
     state, body = run_job(client, samples["pdf"], operation=op, options={"new_password": "s3cret"})
     assert state["status"] == "done", state
     assert body.startswith(b"%PDF")
+
+
+def test_protect_restrictions(client, samples):
+    import pymupdf
+
+    opts = {"new_password": "s3cret", "allow_print": True, "allow_copy": False, "allow_modify": False}
+    state, body = run_job(client, samples["pdf"], operation="protect", options=opts)
+    assert state["status"] == "done", state
+    doc = pymupdf.open(stream=body, filetype="pdf")
+    assert doc.needs_pass and doc.authenticate("s3cret")
+    assert doc.permissions & pymupdf.PDF_PERM_PRINT
+    assert not doc.permissions & pymupdf.PDF_PERM_COPY
+    assert not doc.permissions & pymupdf.PDF_PERM_MODIFY
 
 
 def test_rejects_unsupported(client, samples):

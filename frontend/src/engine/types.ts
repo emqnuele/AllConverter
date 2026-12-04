@@ -51,6 +51,9 @@ export interface DocumentOptions {
   font_size?: number;
   password?: string;
   new_password?: string;
+  allow_print?: boolean;
+  allow_copy?: boolean;
+  allow_modify?: boolean;
   level?: "light" | "balanced" | "strong";
   sheet?: number;
   delimiter?: "," | ";" | "\t" | "|";

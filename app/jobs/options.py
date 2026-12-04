@@ -47,6 +47,9 @@ class JobOptions(BaseModel):
     pages: Annotated[str, StringConstraints(pattern=r"^[\d\-, ]{1,200}$")] | None = None
     password: Annotated[str, StringConstraints(max_length=128)] | None = None
     new_password: Annotated[str, StringConstraints(min_length=1, max_length=128)] | None = None
+    allow_print: bool = True
+    allow_copy: bool = True
+    allow_modify: bool = True
     sheet: Annotated[int, Field(ge=0, le=1000)] | None = None
     delimiter: Literal[",", ";", "\t", "|"] | None = None
     level: Literal["light", "balanced", "strong"] = "balanced"

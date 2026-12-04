@@ -1,7 +1,8 @@
 /// <reference lib="webworker" />
 import * as Comlink from "comlink";
-import { PDFDocument, StandardFonts, degrees, rgb, type PDFPage } from "pdf-lib";
+import { PDFDocument, degrees, type PDFPage } from "pdf-lib";
 import type { ProgressFn } from "../types";
+import { addBookmarks, crop, edit, extractImages, fillForm, flatten, formFields, load, number, nup, rasterize, readMetadata, repair, resize, save, watermark, writeMetadata } from "./pdfedit";
 import { compressPdf } from "./pdfshrink";
 
 export interface PageRef {
@@ -13,47 +14,45 @@ export interface PageRef {
   rotate: number;
 }
 
-export interface WatermarkOptions {
-  text: string;
-  opacity: number;
-  size: number;
-  diagonal: boolean;
-}
-
-export interface NumberingOptions {
-  position: "bottom-center" | "bottom-right" | "top-right";
-  format: "n" | "n / total" | "Page n of total";
-  start: number;
-}
-
-async function load(data: Blob): Promise<PDFDocument> {
-  try {
-    return await PDFDocument.load(await data.arrayBuffer(), { updateMetadata: false });
-  } catch (e) {
-    if (String(e).includes("encrypted")) throw new Error("This PDF is encrypted. Unlock it first.");
-    throw new Error("This file is not a readable PDF.");
-  }
-}
-
-async function save(doc: PDFDocument): Promise<Blob> {
-  doc.setProducer("AllConverter");
-  return new Blob([(await doc.save({ useObjectStreams: true })) as BlobPart], { type: "application/pdf" });
-}
-
-function forEachPage(doc: PDFDocument, fn: (page: PDFPage, i: number, total: number) => void) {
-  const pages = doc.getPages();
-  pages.forEach((p, i) => fn(p, i, pages.length));
+export interface AssembleOptions {
+  /** one outline entry per source, pointing at its first page in the result */
+  bookmarks?: string[];
 }
 
 const api = {
   compress: compressPdf,
+  watermark,
+  number,
+  edit,
+  rasterize,
+  crop,
+  resize,
+  nup,
+  readMetadata,
+  writeMetadata,
+  formFields,
+  fillForm,
+  flatten,
+  repair,
+  extractImages,
 
   async count(data: Blob): Promise<number> {
     return (await load(data)).getPageCount();
   },
 
   /** Builds one document from any sequence of pages across any number of sources. */
-  async assemble(sources: Blob[], pages: PageRef[], progress: ProgressFn): Promise<Blob> {
+  async assemble(sources: Blob[], pages: PageRef[], progress: ProgressFn, opts: AssembleOptions = {}): Promise<Blob> {
+    const only = sources.length === 1 && !opts.bookmarks?.length ? sources[0]! : null;
+    if (only) {
+      const doc = await load(only);
+      const untouched = pages.length === doc.getPageCount() && pages.every((p, i) => p.page === i);
+      // the same pages in the same order keep forms, outlines and links, which copying pages would drop
+      if (untouched) {
+        if (pages.every((p) => !p.rotate)) return only;
+        pages.forEach((p, i) => p.rotate && doc.getPage(i).setRotation(degrees((doc.getPage(i).getRotation().angle + p.rotate) % 360)));
+        return save(doc);
+      }
+    }
     const out = await PDFDocument.create();
     const loaded: PDFDocument[] = [];
     for (const [i, s] of sources.entries()) {
@@ -75,6 +74,11 @@ const api = {
       out.addPage(page);
       progress(0.4 + ((i + 1) / pages.length) * 0.5, "assembling");
     });
+    if (opts.bookmarks?.length) {
+      const firsts = new Map<number, number>();
+      pages.forEach((p, i) => !firsts.has(p.src) && firsts.set(p.src, i));
+      await addBookmarks(out, [...firsts].sort((a, b) => a[1] - b[1]).map(([src, page]) => ({ title: opts.bookmarks![src] ?? `File ${src + 1}`, page })));
+    }
     return save(out);
   },
 
@@ -90,43 +94,10 @@ const api = {
     return outs;
   },
 
-  async watermark(data: Blob, opts: WatermarkOptions, progress: ProgressFn): Promise<Blob> {
-    const doc = await load(data);
-    const font = await doc.embedFont(StandardFonts.HelveticaBold);
-    forEachPage(doc, (page, i, total) => {
-      const { width, height } = page.getSize();
-      const textWidth = font.widthOfTextAtSize(opts.text, opts.size);
-      const angle = opts.diagonal ? Math.atan2(height, width) : 0;
-      page.drawText(opts.text, {
-        x: width / 2 - (Math.cos(angle) * textWidth) / 2,
-        y: height / 2 - (Math.sin(angle) * textWidth) / 2,
-        size: opts.size,
-        font,
-        color: rgb(0.5, 0.5, 0.5),
-        opacity: opts.opacity,
-        rotate: degrees((angle * 180) / Math.PI),
-      });
-      progress((i + 1) / total, "stamping");
-    });
-    return save(doc);
-  },
-
-  async number(data: Blob, opts: NumberingOptions, progress: ProgressFn): Promise<Blob> {
-    const doc = await load(data);
-    const font = await doc.embedFont(StandardFonts.Helvetica);
-    const size = 10;
-    forEachPage(doc, (page, i, total) => {
-      const n = i + opts.start;
-      const last = total + opts.start - 1;
-      const label = opts.format === "n" ? `${n}` : opts.format === "n / total" ? `${n} / ${last}` : `Page ${n} of ${last}`;
-      const { width, height } = page.getSize();
-      const w = font.widthOfTextAtSize(label, size);
-      const margin = 28;
-      const x = opts.position === "bottom-center" ? (width - w) / 2 : width - margin - w;
-      const y = opts.position === "top-right" ? height - margin : margin - size / 2;
-      page.drawText(label, { x, y, size, font, color: rgb(0.25, 0.25, 0.25) });
-      progress((i + 1) / total, "numbering");
-    });
+  /** A blank page the size of the visible page it follows. */
+  async blank(width: number, height: number): Promise<Blob> {
+    const doc = await PDFDocument.create();
+    doc.addPage([width, height]);
     return save(doc);
   },
 
@@ -148,11 +119,6 @@ const api = {
       progress((i + 1) / images.length, "placing images");
     }
     return save(doc);
-  },
-
-  async metadata(data: Blob): Promise<{ title?: string; author?: string; pages: number }> {
-    const doc = await load(data);
-    return { title: doc.getTitle(), author: doc.getAuthor(), pages: doc.getPageCount() };
   },
 };
 

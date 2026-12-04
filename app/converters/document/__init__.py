@@ -223,6 +223,7 @@ PDF_OPERATIONS: dict[str, Handler] = {
     "compress": pdf.compress,
     "protect": pdf.protect,
     "unlock": pdf.unlock,
+    "repair": pdf.repair,
 }
 if shutil.which("tesseract"):
     PDF_OPERATIONS["ocr"] = pdf.ocr

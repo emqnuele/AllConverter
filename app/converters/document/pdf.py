@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html as html_lib
 import io
+import secrets
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -176,9 +177,18 @@ def protect(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) ->
     pw = opts.get("new_password")
     if not pw:
         raise ConversionError("A password is required to protect the PDF.")
+    perms = pymupdf.PDF_PERM_ACCESSIBILITY
+    if opts.get("allow_print", True):
+        perms |= pymupdf.PDF_PERM_PRINT | pymupdf.PDF_PERM_PRINT_HQ
+    if opts.get("allow_copy", True):
+        perms |= pymupdf.PDF_PERM_COPY
+    if opts.get("allow_modify", True):
+        perms |= pymupdf.PDF_PERM_MODIFY | pymupdf.PDF_PERM_ANNOTATE | pymupdf.PDF_PERM_FORM | pymupdf.PDF_PERM_ASSEMBLE
+    restricted = not (opts.get("allow_print", True) and opts.get("allow_copy", True) and opts.get("allow_modify", True))
+    # opening with the owner password lifts every restriction, so it must differ from the one people are given
+    owner = secrets.token_urlsafe(24) if restricted else pw
     with open_pdf(src, opts.get("password")) as doc:
-        perms = pymupdf.PDF_PERM_ACCESSIBILITY | pymupdf.PDF_PERM_PRINT | pymupdf.PDF_PERM_COPY
-        doc.save(str(out), encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw=pw, user_pw=pw,
+        doc.save(str(out), encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw=owner, user_pw=pw,
                  permissions=perms, garbage=3, deflate=True)
     progress(1, "encrypted")
 
@@ -187,6 +197,16 @@ def unlock(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> 
     with open_pdf(src, opts.get("password")) as doc:
         doc.save(str(out), encryption=pymupdf.PDF_ENCRYPT_NONE, garbage=3, deflate=True)
     progress(1, "decrypted")
+
+
+def repair(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> None:
+    """Mupdf rebuilds a broken cross-reference table on open; saving with garbage collection writes a clean file."""
+    with open_pdf(src, opts.get("password")) as doc:
+        if doc.page_count == 0:
+            raise ConversionError("No pages could be recovered from this PDF.")
+        progress(0.5, "rebuilding")
+        doc.save(str(out), garbage=4, deflate=True, clean=True, use_objstms=True)
+    progress(1, "rebuilt")
 
 
 def ocr(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> None:
