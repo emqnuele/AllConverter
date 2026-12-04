@@ -1,6 +1,6 @@
-import { Plus } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CompressKind } from "@/engine/compress";
 import type { CompressLevel, CompressSettings } from "@/engine/types";
 import { bytes, download } from "@/lib/format";
@@ -8,6 +8,7 @@ import { useAutoHeight } from "@/lib/useAutoHeight";
 import { useCompress } from "@/state/compress";
 import { EmptyState, useFilePickers } from "../Converter";
 import { Field } from "../OptionsPanel";
+import Select from "../ui/Select";
 import Segmented from "../ui/Segmented";
 import Toggle from "../ui/Toggle";
 import CompareDialog from "./CompareDialog";
@@ -110,7 +111,7 @@ function SettingsPanel() {
   return (
     <div className="divide-y divide-line">
       <Field label="Exact size" hint={settings.mode === "size" ? undefined : "Fit every file under a limit"}>
-        <Toggle checked={settings.mode === "size"} onChange={(v) => set({ mode: v ? "size" : "level" })} label="Compress to an exact size" />
+        <Toggle checked={settings.mode === "size"} onChange={(v) => set(v ? { mode: "size", target: PRESETS[ORDER.find((k) => kinds.has(k)) ?? "image"][1]! } : { mode: "level" })} label="Compress to an exact size" />
       </Field>
       <AnimatePresence initial={false} mode="popLayout">
         {settings.mode === "size" ? (
@@ -119,8 +120,9 @@ function SettingsPanel() {
           </m.div>
         ) : (
           <m.div key="level" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
-            <Field label="Compression" hint={LEVEL_HINT[settings.level]}>
+            <Field label="Compression" hint={LEVEL_HINT[settings.level]} stack>
               <Segmented
+                full
                 value={settings.level}
                 onChange={(v) => set({ level: v as CompressLevel })}
                 options={[
@@ -136,23 +138,21 @@ function SettingsPanel() {
       {kinds.has("image") && (
         <>
           <Field label="Image format" hint={settings.imageFormat === "same" ? "WebP and AVIF are often half the size" : undefined}>
-            <select
+            <Select
               value={settings.imageFormat}
               onChange={(e) => set({ imageFormat: e.target.value as CompressSettings["imageFormat"] })}
-              className="h-8 rounded-lg border border-line bg-surface px-2 text-[0.8rem]"
               aria-label="Image format"
             >
               <option value="same">Keep each format</option>
               <option value="webp">WebP</option>
               <option value="avif">AVIF</option>
               <option value="jpg">JPG</option>
-            </select>
+            </Select>
           </Field>
           <Field label="Longest side">
-            <select
+            <Select
               value={settings.max_side ?? ""}
               onChange={(e) => set({ max_side: e.target.value ? Number(e.target.value) : undefined })}
-              className="h-8 rounded-lg border border-line bg-surface px-2 text-[0.8rem]"
               aria-label="Longest side of images"
             >
               <option value="">Original</option>
@@ -161,16 +161,15 @@ function SettingsPanel() {
                   {s}px
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
         </>
       )}
       {kinds.has("video") && settings.mode === "level" && (
         <Field label="Video resolution">
-          <select
+          <Select
             value={settings.height ?? ""}
             onChange={(e) => set({ height: e.target.value ? Number(e.target.value) : undefined })}
-            className="h-8 rounded-lg border border-line bg-surface px-2 text-[0.8rem]"
             aria-label="Video resolution"
           >
             <option value="">Automatic</option>
@@ -179,7 +178,7 @@ function SettingsPanel() {
                 {h}p
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
       )}
     </div>
@@ -254,14 +253,14 @@ function ActionBar() {
         </p>
         {saved > 0 && <p className="tabular text-[0.84rem] font-semibold text-ok">{Math.round((saved / before) * 100)}% smaller</p>}
       </div>
-      <div className="flex gap-2">
+      <div className={`grid gap-2 ${done.length > 1 ? "grid-cols-2" : ""}`}>
         {done.length > 1 && (
-          <button type="button" onClick={downloadAll} disabled={zipProgress !== null} className="press h-12 flex-1 rounded-xl bg-accent text-[0.95rem] font-semibold text-accent-ink hover:opacity-90 disabled:opacity-60">
+          <button type="button" onClick={downloadAll} disabled={zipProgress !== null} className="press h-12 rounded-xl bg-accent text-[0.95rem] font-semibold text-accent-ink hover:opacity-90 disabled:opacity-60">
             {zipProgress !== null ? `Packing ${Math.round(zipProgress * 100)}%` : "Save all as ZIP"}
           </button>
         )}
-        <button type="button" onClick={clear} className={`press h-12 rounded-xl border border-line bg-surface px-5 text-[0.9rem] font-medium text-ink-2 hover:border-faint ${done.length > 1 ? "" : "flex-1"}`}>
-          Compress more files
+        <button type="button" onClick={clear} className="press h-12 rounded-xl border border-line bg-surface px-4 text-[0.9rem] font-medium text-ink-2 hover:border-faint">
+          Start over
         </button>
       </div>
     </div>
@@ -277,6 +276,11 @@ export default function Compressor({ dragging }: { dragging: boolean }) {
   const totalSize = jobs.reduce((n, j) => n + j.file.size, 0);
   // settings stay reachable after a run: changing them sends finished files back to the queue for another try
   const editable = jobs.some((j) => j.kind) && !jobs.some((j) => j.status === "running" || j.status === "queued");
+  const waiting = jobs.some((j) => (j.status === "idle" || j.status === "error") && j.kind);
+  const [retune, setRetune] = useState(false);
+  useEffect(() => {
+    if (waiting) setRetune(false);
+  }, [waiting]);
   const animateRows = jobs.length <= 40;
   const [body, bodyHeight] = useAutoHeight<HTMLDivElement>();
   const comparing = jobs.find((j) => j.id === compareId && j.result) ?? null;
@@ -322,8 +326,29 @@ export default function Compressor({ dragging }: { dragging: boolean }) {
                   </ul>
 
                   <div className="space-y-3 border-t border-line bg-canvas/40 px-4 pt-2 pb-4 sm:px-5">
-                    {editable && <SettingsPanel />}
+                    {editable && waiting && <SettingsPanel />}
                     <ActionBar />
+                    {editable && !waiting && (
+                      // once everything is done the result leads; the knobs stay one tap away for another try
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setRetune((v) => !v)}
+                          aria-expanded={retune}
+                          className="press flex items-center gap-1.5 rounded-md px-1 text-[0.8rem] font-medium text-mute hover:text-ink"
+                        >
+                          <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${retune ? "" : "-rotate-90"}`} />
+                          Change settings and compress again
+                        </button>
+                        <AnimatePresence initial={false}>
+                          {retune && (
+                            <m.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
+                              <SettingsPanel />
+                            </m.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    )}
                   </div>
                 </m.div>
               )}

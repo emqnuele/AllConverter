@@ -23,7 +23,9 @@ function Meta({ job }: { job: Job }) {
     return (
       <span className="flex min-w-0 items-center gap-2">
         <span className="tabular truncate">
-          {bytes(job.file.size)} to {bytes(r.blob.size)}
+          {/* narrow rows keep the number that matters, the size it ends up at */}
+          <span className="hidden sm:inline">{bytes(job.file.size)} to </span>
+          {bytes(r.blob.size)}
           {r.ext !== job.ext && ` ${r.ext.toUpperCase()}`}
         </span>
         {delta && <span className={`tabular font-semibold ${delta.startsWith("-") ? "text-ok" : "text-mute"}`}>{delta}</span>}
@@ -44,18 +46,6 @@ function Meta({ job }: { job: Job }) {
     );
   }
   return <span className="tabular">{bytes(job.file.size)}</span>;
-}
-
-/** How much of the original is left, drawn under the name once a file is done. */
-function Remaining({ job }: { job: Job }) {
-  const r = job.result;
-  if (!r || r.kept || job.status !== "done") return null;
-  const left = Math.min(1, r.blob.size / job.file.size);
-  return (
-    <div className="mt-1.5 h-1 w-full max-w-[12rem] overflow-hidden rounded-full bg-sunken" aria-hidden>
-      <m.div className="h-full rounded-full bg-ok/70" initial={{ width: "100%" }} animate={{ width: `${left * 100}%` }} transition={{ type: "spring", bounce: 0, duration: 0.8 }} />
-    </div>
-  );
 }
 
 function CompressRow({ job, animateLayout, onCompare }: { job: Job; animateLayout: boolean; onCompare(id: string): void }) {
@@ -118,7 +108,6 @@ function CompressRow({ job, animateLayout, onCompare }: { job: Job; animateLayou
               </span>
             )}
           </div>
-          <Remaining job={job} />
           {busy && <div className="sr-only" role="progressbar" aria-valuenow={Math.round(job.progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label={`Compressing ${job.file.name}`} />}
         </div>
 

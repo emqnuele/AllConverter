@@ -1,5 +1,5 @@
 import { ChevronsLeftRight, Download, X } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { pools } from "@/engine";
 import { DISPLAYABLE } from "@/engine/compress";
 import { bytes, download, sizeDelta } from "@/lib/format";
@@ -43,6 +43,8 @@ export default function CompareDialog({ job, onClose }: { job: Job | null; onClo
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [handleTop, setHandleTop] = useState<number | null>(null);
   const before = useOriginalUrl(shown);
+  const posRef = useRef(pos);
+  posRef.current = pos;
 
   useEffect(() => {
     const d = dialog.current;
@@ -64,7 +66,15 @@ export default function CompareDialog({ job, onClose }: { job: Job | null; onClo
     if (s && zoom === "actual") setHandleTop(s.scrollTop + s.clientHeight / 2);
     else setHandleTop(null);
   };
-  useEffect(placeHandle, [zoom, natural]);
+  useLayoutEffect(() => {
+    const s = scroller.current;
+    // zooming in lands on the divider, where the eye already is, not on the top left corner
+    if (s && zoom === "actual" && natural) {
+      s.scrollLeft = (natural.w * posRef.current) / 100 - s.clientWidth / 2;
+      s.scrollTop = (natural.h - s.clientHeight) / 2;
+    }
+    placeHandle();
+  }, [zoom, natural]);
 
   const splitAt = (clientX: number) => {
     const r = box.current!.getBoundingClientRect();
@@ -113,33 +123,36 @@ export default function CompareDialog({ job, onClose }: { job: Job | null; onClo
     >
       {shown && result && (
         <div className="surface flex max-h-[calc(100dvh-1.5rem)] flex-col overflow-hidden rounded-[1.4rem]">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-3 sm:px-5">
+          <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2.5 border-b border-line px-4 py-3 sm:flex sm:gap-x-4 sm:px-5">
             <div className="min-w-0 flex-1">
               <p className="truncate text-[0.9rem] font-semibold text-ink" title={shown.file.name}>
                 {shown.file.name}
               </p>
               <p className="tabular text-[0.78rem] text-mute">
                 {bytes(shown.file.size)} to {bytes(result.blob.size)}
-                {delta && <span className={`ml-2 font-semibold ${delta.startsWith("-") ? "text-ok" : "text-mute"}`}>{delta}</span>}
+                {delta && <span className={`ml-2 whitespace-nowrap font-semibold ${delta.startsWith("-") ? "text-ok" : "text-mute"}`}>{delta}</span>}
                 {result.width && result.height && <span className="ml-2 hidden text-faint sm:inline">{result.width} × {result.height}</span>}
               </p>
             </div>
-            <Segmented
-              value={zoom}
-              onChange={(v) => setZoom(v as "fit" | "actual")}
-              options={[
-                { value: "fit", label: "Fit" },
-                { value: "actual", label: "Actual size" },
-              ]}
-            />
-            <button
-              type="button"
-              onClick={() => download(result.url, result.name)}
-              className="press flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[0.8rem] font-medium text-canvas hover:opacity-90"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Save
-            </button>
+            {/* on phones the controls take their own row so the name and sizes keep the full width */}
+            <div className="order-last col-span-2 flex items-center justify-between gap-2 sm:order-none">
+              <Segmented
+                value={zoom}
+                onChange={(v) => setZoom(v as "fit" | "actual")}
+                options={[
+                  { value: "fit", label: "Fit" },
+                  { value: "actual", label: "Actual size" },
+                ]}
+              />
+              <button
+                type="button"
+                onClick={() => download(result.url, result.name)}
+                className="press flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[0.8rem] font-medium text-canvas hover:opacity-90"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Save
+              </button>
+            </div>
             <button type="button" onClick={() => dialog.current?.close()} aria-label="Close" className="press flex h-8 w-8 items-center justify-center rounded-lg text-mute hover:bg-sunken hover:text-ink">
               <X className="h-4 w-4" />
             </button>
