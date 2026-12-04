@@ -18,6 +18,7 @@ import {
   QUALITY_HIGH,
   QUALITY_LOW,
   QUALITY_MEDIUM,
+  Quality,
   StreamTarget,
   WavOutputFormat,
   WebMOutputFormat,
@@ -27,7 +28,7 @@ import {
   type Target,
   type VideoCodec,
 } from "mediabunny";
-import type { MediaOptions, ProgressFn, WorkerResult } from "../types";
+import type { CompressLevel, CompressResult, CompressSettings, MediaOptions, ProgressFn, WorkerResult } from "../types";
 import { LocalUnsupported } from "../types";
 import { opfsSink } from "../opfs";
 
@@ -126,6 +127,120 @@ async function toGif(input: Input, opts: MediaOptions, progress: ProgressFn): Pr
   return new Blob([gif.bytes()]);
 }
 
+
+
+const VIDEO_OUT: Record<string, string> = { mp4: "mp4", m4v: "mp4", mov: "mov", mkv: "mkv", webm: "webm" };
+const AUDIO_OUT: Record<string, string> = { mp3: "mp3", m4a: "m4a", aac: "m4a", ogg: "ogg", oga: "ogg", opus: "ogg", weba: "ogg" };
+// qualitative levels map to a crf-like quantizer when the encoder offers one, so detail is spent where it shows
+const VIDEO_LEVEL: Record<CompressLevel, { quality: number; height: number }> = {
+  high: { quality: 0.55, height: Infinity },
+  balanced: { quality: 0.38, height: 1080 },
+  small: { quality: 0.22, height: 720 },
+};
+const AUDIO_KBPS: Record<CompressLevel, number> = { high: 192, balanced: 128, small: 80 };
+const HEIGHTS = [2160, 1440, 1080, 720, 540, 480, 360, 240];
+
+interface Plan {
+  height?: number;
+  video?: Quality;
+  audio: Quality;
+}
+
+/** Splits a byte budget between the tracks and picks the tallest picture that still gets enough bits per pixel. */
+function budget(target: number, duration: number, width: number, height: number, fps: number, hasAudio: boolean, audioOnly: boolean): Plan {
+  // containers and keyframes take a few percent of the file
+  const bits = target * 8 * 0.94;
+  const total = bits / Math.max(0.1, duration);
+  if (audioOnly) return { audio: new Quality({ bitrate: Math.round(Math.min(320_000, Math.max(24_000, total))), bitrateMode: "constant" }) };
+  const audioBps = hasAudio ? Math.min(128_000, Math.max(32_000, total * 0.1)) : 0;
+  const videoBps = total - audioBps;
+  if (videoBps < 60_000) throw new Error("This video is too long to fit in that size. Pick a larger size.");
+  let pick = height;
+  // around 0.06 bits per pixel is where h.264 still looks clean at web viewing sizes
+  for (const h of HEIGHTS) {
+    if (h > height) continue;
+    pick = h;
+    const w = (width / height) * h;
+    if (videoBps / (w * h * Math.min(fps, 30)) >= 0.06) break;
+  }
+  return {
+    height: pick < height ? pick : undefined,
+    video: new Quality({ bitrate: Math.round(videoBps), bitrateMode: "constant" }),
+    audio: new Quality({ bitrate: Math.round(audioBps || 64_000), bitrateMode: "constant" }),
+  };
+}
+
+async function encodeOnce(file: Blob, srcExt: string, ext: string, plan: Plan, opts: { mute: boolean; force: boolean }, progress: ProgressFn, tab: string, span: [number, number]): Promise<Blob> {
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  try {
+    try {
+      await input.getFormat();
+    } catch {
+      throw new LocalUnsupported(`the browser cannot demux .${srcExt}`);
+    }
+    await ensureEncoder(ext);
+    const { target: out, streaming, finish } = await makeTarget(file.size, ext, tab);
+    const output = new Output({ format: outputFormat(ext, streaming), target: out });
+    const audioOnly = AUDIO_ONLY.has(ext);
+    const conversion = await Conversion.init({
+      input,
+      output,
+      tracks: "primary",
+      showWarnings: false,
+      video: audioOnly
+        ? { discard: true }
+        : (track) => ({
+            codec: VIDEO_CODEC[ext],
+            height: plan.height && plan.height < track.displayHeight ? plan.height : undefined,
+            quality: plan.video,
+            forceTranscode: true,
+          }),
+      audio: opts.mute ? { discard: true } : { codec: AUDIO_CODEC[ext], quality: plan.audio, sampleRate: ext === "webm" || ext === "ogg" ? 48000 : undefined, forceTranscode: opts.force },
+    });
+    if (!conversion.isValid) throw new LocalUnsupported(`browser codecs cannot handle this file (${conversion.discardedTracks.map((t) => t.reason).join(", ")})`);
+    conversion.onProgress = (p) => progress(span[0] + (span[1] - span[0]) * Math.min(0.99, p), "compressing");
+    await conversion.execute();
+    return await finish();
+  } finally {
+    input.dispose();
+  }
+}
+
+async function compressMedia(file: Blob, srcExt: string, s: CompressSettings, progress: ProgressFn, tab: string): Promise<CompressResult> {
+  const video = VIDEO_OUT[srcExt];
+  const ext = video ?? AUDIO_OUT[srcExt] ?? "mp3";
+  const audioOnly = !video;
+  progress(0.01, "reading");
+  const info = await api.probe(file);
+  if (!audioOnly && !info.hasVideo) throw new Error("This file has no video track.");
+  const fps = 30;
+  let plan: Plan;
+  if (s.mode === "size") {
+    if (file.size <= s.target) return { blob: file, ext: srcExt, kept: true };
+    plan = budget(s.target, info.duration, info.width ?? 1280, info.height ?? 720, fps, info.hasAudio, audioOnly);
+  } else {
+    const lvl = VIDEO_LEVEL[s.level];
+    const cap = Math.min(lvl.height, s.height ?? Infinity);
+    plan = {
+      height: info.height && cap < info.height ? cap : undefined,
+      video: new Quality({ quality: lvl.quality }),
+      audio: new Quality({ bitrate: AUDIO_KBPS[s.level] * 1000 }),
+    };
+  }
+  if (!audioOnly && s.height && (!plan.height || s.height < plan.height) && info.height && s.height < info.height) plan.height = s.height;
+
+  let blob = await encodeOnce(file, srcExt, ext, plan, { mute: false, force: true }, progress, tab, [0.02, s.mode === "size" ? 0.6 : 1]);
+  // hardware encoders treat the bitrate as a hint; one corrective pass lands under the limit
+  if (s.mode === "size" && blob.size > s.target) {
+    const k = (s.target / blob.size) * 0.93;
+    const again = budget(s.target * k, info.duration, info.width ?? 1280, info.height ?? 720, fps, info.hasAudio, audioOnly);
+    blob = await encodeOnce(file, srcExt, ext, again, { mute: false, force: true }, progress, tab, [0.6, 1]);
+  }
+  progress(1, "done");
+  if (blob.size >= file.size && ext === srcExt) return { blob: file, ext, kept: true, missed: s.mode === "size" };
+  return { blob, ext, missed: s.mode === "size" && blob.size > s.target };
+}
+
 const api = {
   async convert(file: Blob, srcExt: string, target: string, opts: MediaOptions, progress: ProgressFn, tab: string): Promise<WorkerResult> {
     progress(0.01, "reading");
@@ -186,6 +301,10 @@ const api = {
     } finally {
       input.dispose();
     }
+  },
+
+  compress(file: Blob, srcExt: string, settings: CompressSettings, progress: ProgressFn, tab: string): Promise<CompressResult> {
+    return compressMedia(file, srcExt, settings, progress, tab);
   },
 
   async probe(file: Blob): Promise<{ duration: number; width?: number; height?: number; hasAudio: boolean; hasVideo: boolean }> {

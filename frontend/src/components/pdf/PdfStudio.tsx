@@ -106,7 +106,19 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken }: { dragging:
       });
     switch (tool) {
       case "compress":
-        return serverOp("compress", "Compressing", { level: form.level });
+        return run("Compressing", async () => {
+          const doc = await assemble();
+          const { compress } = await import("@/engine/compress");
+          const level = ({ light: "high", balanced: "balanced", strong: "small" } as const)[form.level];
+          const r = await compress({
+            file: new File([doc], `${baseName}.pdf`, { type: "application/pdf" }),
+            settings: { mode: "level", level, target: 0, imageFormat: "same" },
+            allowServer,
+            progress: (p) => setBusy((b) => (b ? { ...b, pct: p } : b)),
+            signal: new AbortController().signal,
+          });
+          return { blob: r.blob, name: `${baseName}-compressed.pdf`, before: doc.size };
+        });
       case "protect":
         if (!form.password) return setError("Enter a password to protect the PDF.");
         return serverOp("protect", "Encrypting", { new_password: form.password });
@@ -236,7 +248,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken }: { dragging:
                     <div className="space-y-3 border-t border-line bg-canvas/40 px-4 py-4 sm:px-5">
                       <div className="scrollbar-none scroll-fade -mx-1 flex gap-1 overflow-x-auto px-1">
                         <ToolButton icon={Scissors} label="Split" active={tool === "split"} onClick={() => setTool(tool === "split" ? null : "split")} />
-                        <ToolButton icon={Minimize2} label="Compress" server active={tool === "compress"} onClick={() => setTool(tool === "compress" ? null : "compress")} />
+                        <ToolButton icon={Minimize2} label="Compress" active={tool === "compress"} onClick={() => setTool(tool === "compress" ? null : "compress")} />
                         <ToolButton icon={Lock} label="Protect" server active={tool === "protect"} onClick={() => setTool(tool === "protect" ? null : "protect")} />
                         <ToolButton icon={Stamp} label="Watermark" active={tool === "watermark"} onClick={() => setTool(tool === "watermark" ? null : "watermark")} />
                         <ToolButton icon={Hash} label="Page numbers" active={tool === "number"} onClick={() => setTool(tool === "number" ? null : "number")} />
@@ -281,8 +293,8 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken }: { dragging:
                                 </span>
                               )}
                               {tool === "images" && <span className="text-mute">Every page as a PNG at 150 dpi, in one ZIP.</span>}
-                              {(tool === "compress" || tool === "protect") && !allowServer && <span className="text-bad">Needs the server, which is turned off.</span>}
-                              <button type="button" onClick={() => void applyTool()} disabled={Boolean(busy) || ((tool === "compress" || tool === "protect") && !allowServer)} className="press ml-auto h-8 rounded-lg bg-ink px-3.5 font-medium text-canvas disabled:opacity-40">
+                              {tool === "protect" && !allowServer && <span className="text-bad">Needs the server, which is turned off.</span>}
+                              <button type="button" onClick={() => void applyTool()} disabled={Boolean(busy) || (tool === "protect" && !allowServer)} className="press ml-auto h-8 rounded-lg bg-ink px-3.5 font-medium text-canvas disabled:opacity-40">
                                 Apply
                               </button>
                             </div>

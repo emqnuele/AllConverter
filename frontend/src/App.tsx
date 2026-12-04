@@ -6,9 +6,13 @@ import { useLegacyHashRedirect, useHydrated, usePath } from "@/lib/router";
 import { useDropTarget } from "@/lib/useDropTarget";
 import { useLaunchedFiles } from "@/lib/useLaunchedFiles";
 import { metaFor, parseRoute, relatedPairs } from "@/seo/catalog";
+import { relatedCompress } from "@/seo/compress";
 import { applyHead } from "@/seo/head";
+import { useCompress } from "@/state/compress";
 import { useStore } from "@/state/store";
 import { PopularConversions, RelatedConversions } from "./components/Conversions";
+import { CompressDirectory, HowItWorks, RelatedCompress } from "./components/compress/CompressLinks";
+import Compressor from "./components/compress/Compressor";
 import Converter from "./components/Converter";
 import Faq from "./components/Faq";
 import Footer from "./components/Footer";
@@ -38,15 +42,19 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const path = usePath(serverPath);
   const route = useMemo(() => parseRoute(path), [path]);
   const meta = metaFor(route);
-  const mode = route.kind === "pdf" ? "pdf" : "convert";
+  const mode = route.kind === "pdf" ? "pdf" : route.kind === "compress" ? "compress" : "convert";
   const hydrated = useHydrated();
 
   const [pdfInbox, setPdfInbox] = useState<File[]>([]);
   const addFiles = useStore((s) => s.addFiles);
   const setCaps = useStore((s) => s.setCaps);
   const setPreferred = useStore((s) => s.setPreferred);
-  const hasItems = useStore((s) => s.items.length > 0);
+  const hasConvertItems = useStore((s) => s.items.length > 0);
   const clear = useStore((s) => s.clear);
+  const addToCompress = useCompress((s) => s.addFiles);
+  const hasJobs = useCompress((s) => s.jobs.length > 0);
+  const applyPreset = useCompress((s) => s.applyPreset);
+  const hasItems = mode === "compress" ? hasJobs : hasConvertItems;
 
   useLegacyHashRedirect();
   useLaunchedFiles(addFiles);
@@ -60,14 +68,16 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   useEffect(() => {
     applyHead(route);
     setPreferred(route.kind === "pair" ? { from: route.pair.from, to: route.pair.to } : null);
-  }, [route, setPreferred]);
+    if (route.kind === "compress") applyPreset(route.page?.preset ?? {});
+  }, [route, setPreferred, applyPreset]);
 
   const onFiles = useCallback(
     (files: File[]) => {
       if (mode === "pdf") setPdfInbox(files);
+      else if (mode === "compress") addToCompress(files);
       else addFiles(files);
     },
-    [mode, addFiles],
+    [mode, addFiles, addToCompress],
   );
   const dragging = useDropTarget(onFiles);
   // the reading content steps aside once files arrive, so the list stays the focus
@@ -85,7 +95,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
         </a>
         <Header mode={mode} onToggleTheme={toggleTheme} onHome={() => mode === "convert" && clear()} />
         <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-4 pt-12 sm:px-6 sm:pt-16">
-          <div className={`text-center transition-[margin] duration-300 ${hasItems && mode === "convert" ? "mb-8" : "mb-12"}`}>
+          <div className={`text-center transition-[margin] duration-300 ${hasItems && mode !== "pdf" ? "mb-8" : "mb-12"}`}>
             <h1 className="display text-balance text-ink">{meta.h1}</h1>
             <p className="mx-auto mt-4 max-w-xl text-[1rem] text-balance text-mute">{meta.lede}</p>
           </div>
@@ -94,6 +104,10 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
             <div className="mx-auto max-w-[46rem]">
               <Converter dragging={dragging} />
               {hydrated && !hasItems && <History />}
+            </div>
+          ) : mode === "compress" ? (
+            <div className="mx-auto max-w-[46rem]">
+              <Compressor dragging={dragging} />
             </div>
           ) : (
             // the studio is code-split, so prerender and hydration both show its placeholder
@@ -113,8 +127,11 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
                 <>
                   <Formats />
                   <PopularConversions />
+                  <CompressDirectory title="Make files smaller" />
                 </>
               )}
+              {route.kind === "compress" && (route.page ? <HowItWorks text={route.page.how} /> : <CompressDirectory />)}
+              {route.kind === "compress" && route.page && <RelatedCompress pages={relatedCompress(route.page)} />}
               <Faq items={meta.faq} />
             </>
           )}

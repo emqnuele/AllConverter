@@ -57,3 +57,26 @@ export interface DocumentOptions {
 }
 
 export type JobOptions = ImageOptions & MediaOptions & DocumentOptions;
+
+export type CompressLevel = "small" | "balanced" | "high";
+
+export interface CompressSettings {
+  /** quality presets, or an exact size each file must fit under */
+  mode: "level" | "size";
+  level: CompressLevel;
+  /** bytes, used when mode is "size" */
+  target: number;
+  /** "same" keeps each image in its own format where the browser can write it */
+  imageFormat: "same" | "webp" | "avif" | "jpg";
+  max_side?: number;
+  /** video height cap in pixels */
+  height?: number;
+}
+
+export interface CompressResult extends WorkerResult {
+  ext: string;
+  /** no smaller version was found, so the original bytes came back */
+  kept?: boolean;
+  /** the size goal could not be met without wrecking the file */
+  missed?: boolean;
+}

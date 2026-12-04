@@ -2,7 +2,7 @@ import { useStore } from "@/state/store";
 import Toggle from "./ui/Toggle";
 import Segmented from "./ui/Segmented";
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+export function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4 py-2.5">
       <div className="min-w-0">

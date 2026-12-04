@@ -1,7 +1,7 @@
 {
   "name": "AllConverter",
   "short_name": "AllConverter",
-  "description": "Convert images, video, audio, PDF, Word and spreadsheet files in your browser.",
+  "description": "Convert and compress images, video, audio, PDF, Word and spreadsheet files in your browser.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -15,6 +15,7 @@
     { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
+    { "name": "Compress files", "url": "/compress", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
     { "name": "PDF tools", "url": "/pdf", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
   ],
   "launch_handler": { "client_mode": "focus-existing" },

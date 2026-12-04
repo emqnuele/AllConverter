@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "@/lib/router";
 import Settings from "./Settings";
 
-export type Mode = "convert" | "pdf";
+export type Mode = "convert" | "compress" | "pdf";
 
 function LogoMark() {
   return (
@@ -15,16 +15,17 @@ function LogoMark() {
   );
 }
 
-const MODES: { id: Mode; label: string; href: string }[] = [
-  { id: "convert", label: "Convert", href: "/" },
-  { id: "pdf", label: "PDF tools", href: "/pdf" },
+const MODES: { id: Mode; label: string; short: string; href: string }[] = [
+  { id: "convert", label: "Convert", short: "Convert", href: "/" },
+  { id: "compress", label: "Compress", short: "Compress", href: "/compress" },
+  { id: "pdf", label: "PDF tools", short: "PDF", href: "/pdf" },
 ];
 
 export default function Header({ mode, onToggleTheme, onHome }: { mode: Mode; onToggleTheme(): void; onHome(): void }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   return (
     <header className="material sticky top-0 z-40">
-      <div className="mx-auto flex h-14 max-w-3xl items-center gap-3 px-4 sm:px-6">
+      <div className="mx-auto flex h-14 max-w-3xl items-center gap-2 px-4 sm:gap-3 sm:px-6">
         <Link href="/" onClick={onHome} className="press flex items-center gap-2.5 rounded-lg py-1 pr-1" aria-label="AllConverter home">
           <LogoMark />
           <span className="hidden text-[0.9rem] font-semibold tracking-[-0.01em] text-ink/90 sm:inline">allconverter</span>
@@ -36,7 +37,7 @@ export default function Header({ mode, onToggleTheme, onHome }: { mode: Mode; on
               key={tab.id}
               href={tab.href}
               aria-current={mode === tab.id ? "page" : undefined}
-              className={`press relative rounded-[9px] px-3.5 py-1.5 text-[0.82rem] font-medium ${mode === tab.id ? "text-ink" : "text-mute hover:text-ink-2"}`}
+              className={`press relative rounded-[9px] px-2.5 py-1.5 text-[0.82rem] sm:px-3.5 font-medium ${mode === tab.id ? "text-ink" : "text-mute hover:text-ink-2"}`}
             >
               {mode === tab.id && (
                 <m.span
@@ -45,7 +46,8 @@ export default function Header({ mode, onToggleTheme, onHome }: { mode: Mode; on
                   transition={{ type: "spring", bounce: 0, duration: 0.35 }}
                 />
               )}
-              <span className="relative">{tab.label}</span>
+              <span className="relative sm:hidden">{tab.short}</span>
+              <span className="relative hidden sm:inline">{tab.label}</span>
             </Link>
           ))}
         </nav>

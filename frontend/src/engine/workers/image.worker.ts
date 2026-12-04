@@ -1,78 +1,9 @@
 /// <reference lib="webworker" />
 import * as Comlink from "comlink";
-import type { ImageOptions, ProgressFn, WorkerResult } from "../types";
+import type { CompressResult, CompressSettings, ImageOptions, ProgressFn, WorkerResult } from "../types";
 import { LocalUnsupported } from "../types";
-
-async function decode(input: Blob | ImageBitmap, ext: string): Promise<ImageBitmap> {
-  if (input instanceof ImageBitmap) return input;
-  if (ext === "heic" || ext === "heif") {
-    try {
-      return await createImageBitmap(input);
-    } catch {
-      // only safari decodes heic natively; elsewhere libheif runs as wasm
-      const { heicTo } = await import("heic-to/csp");
-      return heicTo({ blob: input, type: "bitmap" });
-    }
-  }
-  if (ext === "tiff" || ext === "tif") {
-    const UTIF = (await import("utif2")).default;
-    const buf = await input.arrayBuffer();
-    const ifds = UTIF.decode(buf);
-    const first = ifds[0];
-    if (!first) throw new LocalUnsupported("empty tiff");
-    UTIF.decodeImage(buf, first);
-    const rgba = UTIF.toRGBA8(first);
-    return createImageBitmap(new ImageData(new Uint8ClampedArray(rgba), first.width, first.height));
-  }
-  try {
-    return await createImageBitmap(input, { imageOrientation: "from-image", premultiplyAlpha: "none" });
-  } catch {
-    throw new LocalUnsupported(`this browser cannot decode .${ext}`);
-  }
-}
-
-function fitSize(w: number, h: number, maxSide?: number): [number, number] {
-  if (!maxSide || Math.max(w, h) <= maxSide) return [w, h];
-  const k = maxSide / Math.max(w, h);
-  return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
-}
-
-async function render(bitmap: ImageBitmap, opts: ImageOptions, opaque: boolean): Promise<OffscreenCanvas> {
-  let source: ImageBitmap = bitmap;
-  const [tw, th] = fitSize(bitmap.width, bitmap.height, opts.max_side);
-  if (tw !== bitmap.width) {
-    // the browser's native high-quality resampler beats a single drawImage downscale
-    source = await createImageBitmap(bitmap, { resizeWidth: tw, resizeHeight: th, resizeQuality: "high" });
-  }
-  const rotate = opts.rotate ?? 0;
-  const swap = rotate === 90 || rotate === 270;
-  const canvas = new OffscreenCanvas(swap ? th : tw, swap ? tw : th);
-  const ctx = canvas.getContext("2d", { alpha: !opaque })!;
-  if (opaque) {
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }
-  ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.rotate((rotate * Math.PI) / 180);
-  ctx.scale(opts.flip === "horizontal" ? -1 : 1, opts.flip === "vertical" ? -1 : 1);
-  ctx.drawImage(source, -tw / 2, -th / 2, tw, th);
-  if (source !== bitmap) source.close();
-  if (opts.grayscale) {
-    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const d = img.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const y = 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
-      d[i] = d[i + 1] = d[i + 2] = y;
-    }
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.putImageData(img, 0, 0);
-  }
-  return canvas;
-}
-
-function pixels(canvas: OffscreenCanvas): ImageData {
-  return canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
-}
+import { decode, pixels, render } from "./raster";
+import { compressGif, compressImage, compressPackage } from "./shrink";
 
 function encodeBmp(img: ImageData): ArrayBuffer {
   const { width: w, height: h, data } = img;
@@ -230,6 +161,25 @@ const api = {
     progress(1, "done");
     const blob = data instanceof Blob ? data : new Blob([data]);
     return { blob, width: canvas.width, height: canvas.height };
+  },
+
+  async compress(input: Blob | ImageBitmap, src: string, original: number, settings: CompressSettings, progress: ProgressFn): Promise<CompressResult> {
+    if (src === "gif" && input instanceof Blob) {
+      const animated = await compressGif(input, settings, progress);
+      if (animated) return animated;
+    }
+    return compressImage(input, src, original, settings, progress);
+  },
+
+  compressPackage,
+
+  /** A full-size, losslessly encoded copy of a format the page cannot display, for the before and after view. */
+  async preview(input: Blob, src: string): Promise<Blob> {
+    const bitmap = await decode(input, src);
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return canvas.convertToBlob({ type: "image/png" });
   },
 };
 

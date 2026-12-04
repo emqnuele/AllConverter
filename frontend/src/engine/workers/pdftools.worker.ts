@@ -2,6 +2,7 @@
 import * as Comlink from "comlink";
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFPage } from "pdf-lib";
 import type { ProgressFn } from "../types";
+import { compressPdf } from "./pdfshrink";
 
 export interface PageRef {
   /** index into the sources array */
@@ -45,6 +46,8 @@ function forEachPage(doc: PDFDocument, fn: (page: PDFPage, i: number, total: num
 }
 
 const api = {
+  compress: compressPdf,
+
   async count(data: Blob): Promise<number> {
     return (await load(data)).getPageCount();
   },

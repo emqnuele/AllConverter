@@ -1,3 +1,5 @@
+import { Link } from "@/lib/router";
+
 const link = "text-mute underline-offset-2 hover:text-ink hover:underline";
 
 export default function Footer() {
@@ -6,6 +8,12 @@ export default function Footer() {
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-6">
         <p>Files converted on your device never leave it. Server conversions are deleted as soon as you download them.</p>
         <p className="flex gap-4">
+          <Link href="/compress" className={link}>
+            Compress
+          </Link>
+          <Link href="/pdf" className={link}>
+            PDF tools
+          </Link>
           <span>
             Made by{" "}
             <a href="https://emanuelefaraci.com" target="_blank" rel="noopener" className={link}>

@@ -12,7 +12,7 @@ import OptionsPanel from "./OptionsPanel";
 
 const spring = { type: "spring", bounce: 0, duration: 0.45 } as const;
 
-function useFilePickers({ onFiles }: { onFiles(files: File[]): void }) {
+export function useFilePickers({ onFiles }: { onFiles(files: File[]): void }) {
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const take = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -40,7 +40,19 @@ function usePasteHint(): string | null {
   return /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘V" : "Ctrl+V";
 }
 
-function EmptyState({ dragging, onPick, onFolder }: { dragging: boolean; onPick(): void; onFolder(): void }) {
+export function EmptyState({
+  dragging,
+  onPick,
+  onFolder,
+  verb = "convert",
+  note = "Converted on your device whenever possible",
+}: {
+  dragging: boolean;
+  onPick(): void;
+  onFolder(): void;
+  verb?: string;
+  note?: string;
+}) {
   const paste = usePasteHint();
   return (
     <m.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
@@ -48,7 +60,7 @@ function EmptyState({ dragging, onPick, onFolder }: { dragging: boolean; onPick(
         type="button"
         onClick={onPick}
         className="group flex w-full flex-col items-center px-6 pt-14 pb-10 text-center outline-none sm:pt-16"
-        aria-label="Choose files to convert"
+        aria-label={`Choose files to ${verb}`}
       >
         <m.span
           animate={{ y: dragging ? -6 : 0, scale: dragging ? 1.06 : 1 }}
@@ -67,7 +79,7 @@ function EmptyState({ dragging, onPick, onFolder }: { dragging: boolean; onPick(
         </button>
         <span className="flex items-center gap-1.5">
           <ShieldCheck className="h-3.5 w-3.5" />
-          Converted on your device whenever possible
+          {note}
         </span>
       </div>
     </m.div>
