@@ -1,32 +1,54 @@
-import { defineConfig } from "vite";
+import { fileURLToPath, URL } from "node:url";
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+import { VitePWA } from "vite-plugin-pwa";
 
-export default defineConfig({
-  plugins: [react()],
+export default defineConfig(({ isSsrBuild }) => ({
+  plugins: [
+    react(),
+    tailwindcss(),
+    !isSsrBuild &&
+      VitePWA({
+        registerType: "autoUpdate",
+        // an external script keeps the page free of inline code under the strict csp
+        injectRegister: "script-defer",
+        manifest: false,
+        workbox: {
+          // the app shell is precached; codecs and pdf data are cached the first time they are used
+          globPatterns: ["assets/index-*.{js,css}", "assets/*.woff2", "*.{svg,png,webmanifest}"],
+          globIgnores: ["__test__/**", "og-image.png"],
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+          navigateFallback: null,
+          cleanupOutdatedCaches: true,
+          runtimeCaching: [
+            {
+              urlPattern: ({ request }) => request.mode === "navigate",
+              handler: "NetworkFirst",
+              options: { cacheName: "pages", networkTimeoutSeconds: 3, expiration: { maxEntries: 60 } },
+            },
+            {
+              urlPattern: ({ url }) => url.pathname.startsWith("/assets/") || url.pathname.startsWith("/pdfjs/"),
+              handler: "CacheFirst",
+              options: { cacheName: "engines", expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 90 } },
+            },
+          ],
+        },
+      }),
+  ],
+  resolve: {
+    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+  },
+  worker: { format: "es" },
+  // the jsquash codecs locate their wasm via import.meta.url, which pre-bundling breaks
+  optimizeDeps: { exclude: ["@jsquash/avif", "@jsquash/jpeg", "@jsquash/webp", "@jsquash/png", "@jsquash/oxipng"] },
   server: {
     port: 5173,
-    proxy: {
-      "/api": {
-        target: "http://localhost:8000",
-        changeOrigin: true,
-      },
-    },
+    proxy: { "/api": { target: "http://localhost:8000", changeOrigin: true } },
   },
   build: {
-    outDir: "dist",
+    target: "es2023",
     sourcemap: false,
-    // Split large vendor bundles to improve Largest Contentful Paint / TTI
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          "vendor-react": ["react", "react-dom"],
-          "vendor-motion": ["framer-motion"],
-          "vendor-icons": ["lucide-react"],
-          "vendor-http": ["axios"],
-        },
-      },
-    },
-    // Warn when a chunk exceeds 500 kB (default is 500 kB; set explicitly for clarity)
-    chunkSizeWarningLimit: 500,
+    chunkSizeWarningLimit: 1500,
   },
-});
+}));

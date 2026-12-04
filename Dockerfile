@@ -1,0 +1,60 @@
+# syntax=docker/dockerfile:1.7
+
+FROM node:24-slim AS web
+WORKDIR /web
+COPY frontend/package.json frontend/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+
+FROM python:3.13-slim AS app
+
+# space separated tesseract language codes for pdf ocr
+ARG OCR_LANGS="eng ita"
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH="/opt/venv/bin:$PATH" \
+    USE_STATIC_FFMPEG=false \
+    JOBS_DIR=/app/jobs \
+    HOME=/home/app
+
+# ffmpeg for media, libreoffice and pandoc for office formats, pango for weasyprint,
+# and metric-compatible fonts so word documents keep their layout when rendered to pdf
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ffmpeg \
+      libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
+      pandoc \
+      tesseract-ocr $(for l in $OCR_LANGS; do printf 'tesseract-ocr-%s ' "$l"; done) \
+      libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
+      fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea fonts-dejavu-core fonts-noto-core \
+      tini \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /bin/uv
+
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
+
+COPY main.py ./
+COPY app ./app
+COPY --from=web /web/dist ./frontend/dist
+
+RUN useradd --create-home --uid 10001 app && mkdir -p /app/jobs && chown app:app /app/jobs
+USER app
+
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"
+
+# tini reaps the libreoffice and ffmpeg children that conversions leave behind
+ENTRYPOINT ["tini", "--"]
+# the app reads x-forwarded-for itself with a fixed hop count; trusting it in uvicorn would let clients spoof their ip
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers", "--timeout-graceful-shutdown", "20"]

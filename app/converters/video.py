@@ -1,176 +1,142 @@
 from __future__ import annotations
-import logging
-import os
-import subprocess
+
 from pathlib import Path
-from typing import Any, List, Optional
-from .base import BaseConverter
-from ._ffmpeg import AUDIO_CODEC as _AUDIO_CODEC, VIDEO_CODEC, PRESET_CODECS, ensure_ffmpeg as _ensure_ffmpeg
+from typing import Any, Mapping
 
-logger = logging.getLogger(__name__)
+from app.config import settings
 
-_CONTAINER_AUDIO: dict[str, str] = {
-    "mp4":  "aac",
-    "mov":  "aac",
-    "mkv":  "aac",
-    "flv":  "aac",
-    "avi":  "libmp3lame",
-    "webm": "libvorbis",
-    "ogv":  "libvorbis",
-    "3gp":  "libopencore_amrnb",
-    **_AUDIO_CODEC,
-}
+from . import _ffmpeg as ff
+from .audio import AUDIO_OUT, audio_args, effective_duration, trim_args
+from .base import BaseConverter, ConversionError, ProgressFn, _noop
 
-_VIDEO_CODEC = VIDEO_CODEC
-_PRESET_CODECS = PRESET_CODECS
+VIDEO_IN = frozenset({
+    "mp4", "avi", "mov", "wmv", "flv", "mkv", "webm", "m4v", "mpeg", "mpg",
+    "3gp", "vob", "ogv", "mts", "m2ts", "ts", "asf", "f4v", "divx",
+})
+VIDEO_CONTAINERS = frozenset({"mp4", "mov", "mkv", "webm", "avi", "gif"})
+VIDEO_OUT = VIDEO_CONTAINERS | AUDIO_OUT
+
+_CRF_BY_QUALITY = {"high": 19, "balanced": 23, "small": 28}
+_VP9_CRF_BY_QUALITY = {"high": 28, "balanced": 33, "small": 40}
+
+
+def _scale_filter(opts: dict[str, Any]) -> str | None:
+    height = opts.get("height")
+    if height:
+        # -2 keeps aspect ratio while forcing the even dimensions encoders need
+        return f"scale=-2:{int(height)}:flags=lanczos"
+    return None
+
+
+def _video_encoder_args(ext: str, opts: dict[str, Any]) -> list[str]:
+    quality = opts.get("quality") if opts.get("quality") in _CRF_BY_QUALITY else "balanced"
+    codec = opts.get("codec")
+    if ext == "webm" or codec in ("vp9", "av1"):
+        if codec == "av1":
+            # svt-av1 preset 8 is the realtime-ish sweet spot for server encodes
+            return ["-c:v", "libsvtav1", "-preset", "8", "-crf", str(_VP9_CRF_BY_QUALITY[quality] - 2)]
+        # libvpx defaults are single-threaded and extremely slow; row-mt + cpu-used fixes that
+        return [
+            "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", str(_VP9_CRF_BY_QUALITY[quality]),
+            "-deadline", "good", "-cpu-used", "5", "-row-mt", "1", "-tile-columns", "2",
+        ]
+    if ext == "avi":
+        return ["-c:v", "mpeg4", "-vtag", "xvid", "-q:v", "4"]
+    if codec == "hevc":
+        return ["-c:v", "libx265", "-preset", "fast", "-crf", str(_CRF_BY_QUALITY[quality] + 4), "-tag:v", "hvc1"]
+    return [
+        "-c:v", "libx264", "-preset", opts.get("preset") or "veryfast",
+        "-crf", str(_CRF_BY_QUALITY[quality]), "-pix_fmt", "yuv420p",
+    ]
 
 
 class VideoConverter(BaseConverter):
+    category = "video"
 
-    def get_supported_input_formats(self) -> List[str]:
-        return [
-            "mp4", "avi", "mov", "wmv", "flv", "mkv", "webm", "m4v",
-            "mpeg", "mpg", "3gp", "vob", "ogv", "mts", "m2ts",
-        ]
+    def routes(self) -> Mapping[str, frozenset[str]]:
+        return {src: VIDEO_OUT for src in VIDEO_IN}
 
-    def get_supported_output_formats(self) -> List[str]:
-        return [
-            "mp4", "avi", "mov", "mkv", "webm", "flv",
-            "gif",
-            "mp3", "ogg", "aac", "flac", "wav",
-        ]
+    def convert(
+        self,
+        input_path: Path,
+        output_path: Path,
+        options: dict[str, Any],
+        progress: ProgressFn = _noop,
+    ) -> Path:
+        ext = self.ext(output_path)
+        info = ff.probe(input_path)
+        duration = effective_duration(info.duration, options)
 
-    def convert(self, input_path: str, output_path: str, **options: Any) -> bool:
-        _ensure_ffmpeg()
-        try:
-            ext = self.dst_ext(output_path)
-            if ext == "gif":
-                return self._convert_to_gif(input_path, output_path, options)
-            return self._convert_standard(input_path, output_path, ext, options)
-        except Exception:
-            logger.exception("Video conversion failed: %s → %s", input_path, output_path)
-            return False
-
-    def _convert_standard(
-        self, input_path: str, output_path: str, ext: str, opts: dict
-    ) -> bool:
-        video_bitrate: Optional[str] = opts.get("video_bitrate")
-        audio_bitrate: Optional[str] = opts.get("audio_bitrate")
-        resolution:    Optional[str] = opts.get("resolution")
-        fps:           Optional[int] = opts.get("fps")
-        no_audio:      bool          = opts.get("no_audio", False)
-        rotate:        Optional[int] = opts.get("rotate")
-        codec:         Optional[str] = opts.get("codec")
-        preset:        Optional[str] = opts.get("preset")
-        trim_start:    Optional[float] = opts.get("trim_start")
-        trim_end:      Optional[float] = opts.get("trim_end")
-
-        is_audio_only = ext in _AUDIO_CODEC and ext not in _VIDEO_CODEC
-
-        cmd: list = ["ffmpeg", "-y"]
-
-        if trim_start is not None:
-            cmd += ["-ss", str(trim_start)]
-        if trim_end is not None:
-            cmd += ["-to", str(trim_end)]
-
-        cmd += ["-i", input_path]
-
-        if is_audio_only:
-            cmd += ["-vn"]
-            ac = _AUDIO_CODEC.get(ext)
-            if ac:
-                cmd += ["-c:a", ac]
-            if audio_bitrate:
-                cmd += ["-b:a", audio_bitrate]
-            cmd.append(output_path)
-        else:
-            effective_codec = codec or _VIDEO_CODEC.get(ext, "libx264")
-
-            vf_parts: list[str] = []
-            if resolution:
-                vf_parts.append(f"scale={resolution.replace('x', ':')}")
-            if rotate:
-                _rot = {
-                    90:  "transpose=1",
-                    180: "transpose=1,transpose=1",
-                    270: "transpose=2",
-                }
-                vf_rot = _rot.get(rotate)
-                if vf_rot:
-                    vf_parts.append(vf_rot)
-            if vf_parts:
-                cmd += ["-vf", ",".join(vf_parts)]
-
-            if fps:
-                cmd += ["-r", str(fps)]
-
-            cmd += ["-c:v", effective_codec]
-
-            if video_bitrate:
-                cmd += ["-b:v", video_bitrate]
-
-            if effective_codec in _PRESET_CODECS:
-                cmd += ["-preset", preset or "medium"]
-
-            if ext == "mp4":
-                cmd += ["-movflags", "+faststart"]
-
-            if no_audio:
-                cmd += ["-an"]
-            else:
-                ac = _CONTAINER_AUDIO.get(ext)
-                if ac:
-                    cmd += ["-c:a", ac]
-                if audio_bitrate:
-                    cmd += ["-b:a", audio_bitrate]
-
-            cmd.append(output_path)
-
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
-        if result.returncode != 0:
-            logger.error("FFmpeg video error:\n%s", result.stderr[-3000:])
-            return False
-        return Path(output_path).exists()
-
-    def _convert_to_gif(
-        self, input_path: str, output_path: str, opts: dict
-    ) -> bool:
-        resolution: Optional[str] = opts.get("resolution")
-        fps: int = opts.get("fps") or 12
-        trim_start: Optional[float] = opts.get("trim_start")
-        trim_end:   Optional[float] = opts.get("trim_end")
-
-        _scale = f"scale={resolution.replace('x',':')}:flags=lanczos" if resolution else "scale=480:-1:flags=lanczos"
-        vf_base = f"fps={fps},{_scale}"
-        palette_path = output_path + ".palette.png"
-
-        def _seek_args() -> list:
-            a: list = []
-            if trim_start is not None:
-                a += ["-ss", str(trim_start)]
-            if trim_end is not None:
-                a += ["-to", str(trim_end)]
-            return a
-
-        try:
-            p1 = ["ffmpeg", "-y"] + _seek_args() + ["-i", input_path,
-                  "-vf", f"{vf_base},palettegen=stats_mode=diff",
-                  palette_path]
-            subprocess.run(p1, capture_output=True, timeout=600)
-            if not Path(palette_path).exists():
-                return False
-
-            p2 = ["ffmpeg", "-y"] + _seek_args() + [
-                "-i", input_path, "-i", palette_path,
-                "-lavfi", f"{vf_base}[x];[x][1:v]paletteuse=dither=bayer",
-                output_path,
+        if ext in AUDIO_OUT:
+            if info.audio is None:
+                raise ConversionError("This video has no audio track to extract.")
+            cmd = [
+                "ffmpeg", "-y", *trim_args(options), "-i", str(input_path),
+                "-map", "0:a:0", "-vn", *audio_args(ext, options, info.audio.codec), str(output_path),
             ]
-            result = subprocess.run(p2, capture_output=True, text=True, timeout=600)
-            if result.returncode != 0:
-                logger.error("FFmpeg GIF error:\n%s", result.stderr[-2000:])
-                return False
-            return Path(output_path).exists()
-        finally:
-            if Path(palette_path).exists():
-                os.remove(palette_path)
+            ff.run(cmd, duration, progress, "extracting audio", settings.FFMPEG_TIMEOUT_SECONDS)
+            return output_path
+
+        if info.video is None:
+            raise ConversionError("This file has no video track.")
+
+        if ext == "gif":
+            return self._gif(input_path, output_path, options, duration, progress)
+
+        filters = [f for f in (_scale_filter(options), self._rotate_filter(options)) if f]
+        if options.get("fps"):
+            filters.append(f"fps={options['fps']}")
+
+        wants_reencode = bool(filters) or bool(options.get("codec")) or options.get("quality") in ("high", "small")
+        can_copy_video = info.video.codec in ff.VIDEO_COPY_OK.get(ext, frozenset())
+
+        cmd = ["ffmpeg", "-y", *trim_args(options), "-i", str(input_path), "-map", "0:v:0"]
+        if not options.get("mute") and info.audio is not None:
+            cmd += ["-map", "0:a:0?"]
+
+        if can_copy_video and not wants_reencode:
+            # remux: no decode/encode at all, typically 50-200x faster than transcoding
+            cmd += ["-c:v", "copy"]
+            stage = "remuxing"
+        else:
+            if filters:
+                cmd += ["-vf", ",".join(filters)]
+            cmd += _video_encoder_args(ext, options)
+            stage = "encoding video"
+
+        if options.get("mute") or info.audio is None:
+            cmd += ["-an"]
+        else:
+            container_audio = {"mp4": "aac", "mov": "aac", "mkv": "aac", "webm": "opus", "avi": "mp3"}[ext]
+            if info.audio.codec in ff.AUDIO_COPY_OK.get(ext, frozenset()) and not options.get("audio_bitrate"):
+                cmd += ["-c:a", "copy"]
+            else:
+                cmd += audio_args(container_audio, {"bitrate": options.get("audio_bitrate")}, None)
+
+        if ext in ("mp4", "mov"):
+            cmd += ["-movflags", "+faststart"]
+        cmd += ["-threads", "0", str(output_path)]
+        ff.run(cmd, duration, progress, stage, settings.FFMPEG_TIMEOUT_SECONDS)
+        return output_path
+
+    @staticmethod
+    def _rotate_filter(opts: dict[str, Any]) -> str | None:
+        return {90: "transpose=1", 180: "transpose=1,transpose=1", 270: "transpose=2"}.get(
+            opts.get("rotate") or 0
+        )
+
+    @staticmethod
+    def _gif(
+        src: Path, dst: Path, opts: dict[str, Any], duration: float, progress: ProgressFn
+    ) -> Path:
+        fps = opts.get("fps") or 12
+        height = opts.get("height") or 360
+        # a single decode feeding both palettegen and paletteuse halves the work of the two-pass recipe
+        graph = (
+            f"fps={fps},scale=-2:{height}:flags=lanczos,split[a][b];"
+            "[a]palettegen=stats_mode=diff:max_colors=256[p];"
+            "[b][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle"
+        )
+        cmd = ["ffmpeg", "-y", *trim_args(opts), "-i", str(src), "-filter_complex", graph, "-loop", "0", str(dst)]
+        ff.run(cmd, duration, progress, "rendering gif", settings.FFMPEG_TIMEOUT_SECONDS)
+        return dst
