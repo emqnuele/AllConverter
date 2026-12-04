@@ -8,6 +8,20 @@ COPY frontend/ ./
 RUN npm run build
 
 
+FROM debian:trixie-slim AS pandoc
+
+# the distro build keeps data files outside the sandbox, the official one embeds them
+ARG PANDOC_VERSION=3.14
+ARG TARGETARCH
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates \
+ && curl -fsSL -o /tmp/pandoc.tar.gz \
+      "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-${TARGETARCH}.tar.gz" \
+ && tar -xzf /tmp/pandoc.tar.gz -C /tmp \
+ && install -m 0755 "/tmp/pandoc-${PANDOC_VERSION}/bin/pandoc" /usr/local/bin/pandoc
+
+
 FROM python:3.13-slim AS app
 
 # space separated tesseract language codes for pdf ocr
@@ -30,12 +44,13 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ffmpeg \
       libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
-      pandoc \
       tesseract-ocr $(for l in $OCR_LANGS; do printf 'tesseract-ocr-%s ' "$l"; done) \
       libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
       fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea fonts-dejavu-core fonts-noto-core \
       tini \
  && rm -rf /var/lib/apt/lists/*
+
+COPY --from=pandoc /usr/local/bin/pandoc /usr/local/bin/pandoc
 
 COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /bin/uv
 
