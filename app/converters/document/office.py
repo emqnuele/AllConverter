@@ -35,9 +35,31 @@ _LO_FILTERS = {
 }
 
 
+_OLE2 = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_ZIP = b"PK\x03\x04"
+
+
+def _sniff_office(src: Path) -> None:
+    """Refuse anything that is not really a binary office container.
+
+    libreoffice sniffs content, so an html or xml body renamed to .doc would be
+    imported as a web page and could fetch remote resources.
+    """
+    with src.open("rb") as fh:
+        head = fh.read(8)
+    ext = src.suffix.lstrip(".").lower()
+    ok = {
+        "doc": head.startswith(_OLE2), "xls": head.startswith(_OLE2), "ppt": head.startswith(_OLE2),
+        "rtf": head.startswith(b"{\\rtf"),
+    }.get(ext, head.startswith(_ZIP))
+    if not ok:
+        raise ConversionError("The file content does not match its extension.")
+
+
 def libreoffice(src: Path, out: Path) -> None:
     if SOFFICE is None:
         raise ConversionError("Office conversion is not available on this server.")
+    _sniff_office(src)
     target = out.suffix.lstrip(".").lower()
     with tempfile.TemporaryDirectory(prefix="lo-") as tmp:
         tmp_path = Path(tmp)

@@ -97,15 +97,20 @@ class ImageConverter(BaseConverter):
         n = getattr(img, "n_frames", 1)
         # multi-page tiffs map naturally to multi-page pdfs; everything else keeps the first frame
         if n > 1 and ext in ("pdf", "tiff", "gif", "webp"):
-            per_frame = max(1, img.width * img.height)
-            # bound the decoded total so a small animated file cannot expand into gigabytes
-            limit = min(n, 300, _FRAME_PIXEL_BUDGET // per_frame)
-            if limit < 1:
-                raise ConversionError("This image is too large to process.")
             out: list[Image.Image] = []
-            for i in range(limit):
+            budget = _FRAME_PIXEL_BUDGET
+            # frames may differ in size, so the budget is charged per decoded frame
+            for i in range(min(n, 300)):
                 img.seek(i)
+                area = img.width * img.height
+                if area > Image.MAX_IMAGE_PIXELS:
+                    raise ConversionError("This image is too large to process.")
+                budget -= area
+                if budget < 0:
+                    break
                 out.append(img.copy())
+            if not out:
+                raise ConversionError("This image is too large to process.")
             return out
         return [img]
 
