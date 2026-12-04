@@ -24,7 +24,14 @@ jobs:
         with:
           enable-cache: true
       - name: Install system engines
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg pandoc libreoffice-writer-nogui
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libreoffice-writer-nogui
+      - name: Install pandoc
+        run: |
+          curl -fsSL -o /tmp/pandoc.tar.gz \
+            "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz"
+          tar -xzf /tmp/pandoc.tar.gz -C /tmp
+          sudo install "/tmp/pandoc-${PANDOC_VERSION}/bin/pandoc" /usr/local/bin/pandoc
+          pandoc --version | head -1
       - run: uv sync --frozen
       - run: uv run pytest -q
 
