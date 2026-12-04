@@ -4,10 +4,6 @@
 
 [allconverter.emqnuele.dev](https://allconverter.emqnuele.dev)
 
-This is a small project I made a long time ago, and later rebuilt from scratch with [Claude Code](https://claude.ai/code) to see how far it could take a realistic project.
-
-*— ema*
-
 ## What it does
 
 - **Images.** JPG, PNG, WebP, AVIF, HEIC, GIF, TIFF, BMP, ICO, SVG, with resizing and quality control. Encoded on the device with the same codecs image tools use (MozJPEG, libwebp, libavif, OxiPNG) compiled to WebAssembly.
