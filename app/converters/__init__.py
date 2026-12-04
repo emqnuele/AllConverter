@@ -1,15 +1,4 @@
-from .base import BaseConverter
-from .image import ImageConverter
-from .audio import AudioConverter
-from .video import VideoConverter
-from .document import DocumentConverter
-from .factory import ConverterFactory
+from .base import BaseConverter, ConversionError
+from .registry import capabilities, resolve
 
-__all__ = [
-    "BaseConverter",
-    "ImageConverter",
-    "AudioConverter",
-    "VideoConverter",
-    "DocumentConverter",
-    "ConverterFactory",
-]
+__all__ = ["BaseConverter", "ConversionError", "capabilities", "resolve"]

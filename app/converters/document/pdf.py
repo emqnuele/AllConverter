@@ -1,0 +1,188 @@
+from __future__ import annotations
+
+import html as html_lib
+import io
+import zipfile
+from pathlib import Path
+from typing import Any
+
+import pymupdf
+
+from ..base import ConversionError, ProgressFn
+
+
+def open_pdf(path: Path, password: str | None = None) -> pymupdf.Document:
+    try:
+        doc = pymupdf.open(str(path))
+    except Exception as exc:
+        raise ConversionError("This PDF is damaged or not a PDF.") from exc
+    if doc.needs_pass:
+        if not password or not doc.authenticate(password):
+            doc.close()
+            raise ConversionError("This PDF is password protected. Provide the password to open it.")
+    return doc
+
+
+def page_range(doc: pymupdf.Document, spec: str | None) -> list[int]:
+    """Parse '1-3,5,8-' into zero-based page indexes."""
+    n = doc.page_count
+    if not spec:
+        return list(range(n))
+    pages: list[int] = []
+    for part in spec.replace(" ", "").split(","):
+        if not part:
+            continue
+        a, sep, b = part.partition("-")
+        start = int(a) if a else 1
+        end = (int(b) if b else n) if sep else start
+        pages.extend(i - 1 for i in range(max(1, start), min(n, end) + 1))
+    if not pages:
+        raise ConversionError("The page selection is empty.")
+    return list(dict.fromkeys(pages))
+
+
+def to_text(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> None:
+    with open_pdf(src, opts.get("password")) as doc:
+        pages = page_range(doc, opts.get("pages"))
+        with out.open("w", encoding="utf-8") as fh:
+            for i, idx in enumerate(pages):
+                # sort=True gives natural reading order for multi-column layouts
+                fh.write(doc[idx].get_text("text", sort=True))
+                fh.write("\n\f\n" if i < len(pages) - 1 else "\n")
+                progress((i + 1) / len(pages), "extracting text")
+
+
+def to_markdown(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> None:
+    import pymupdf4llm
+
+    with open_pdf(src, opts.get("password")) as doc:
+        pages = page_range(doc, opts.get("pages"))
+        progress(0.1, "analysing layout")
+        md = pymupdf4llm.to_markdown(doc, pages=pages, show_progress=False)
+    out.write_text(md, encoding="utf-8")
+
+
+def to_html(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> None:
+    with open_pdf(src, opts.get("password")) as doc:
+        pages = page_range(doc, opts.get("pages"))
+        parts = ["<!doctype html><html><head><meta charset='utf-8'>",
+                 f"<title>{html_lib.escape(doc.metadata.get('title') or src.stem)}</title>",
+                 "<style>body{max-width:860px;margin:2rem auto;font-family:system-ui,sans-serif;line-height:1.6;padding:0 1rem}"
+                 "section{margin-bottom:3rem}img{max-width:100%}</style></head><body>"]
+        for i, idx in enumerate(pages):
+            parts.append(f"<section id='page-{idx + 1}'>{doc[idx].get_text('xhtml')}</section>")
+            progress((i + 1) / len(pages), "extracting pages")
+        parts.append("</body></html>")
+    out.write_text("".join(parts), encoding="utf-8")
+
+
+def to_images(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> Path:
+    """Render pages; a single page yields the image itself, several yield a zip."""
+    fmt = out.suffix.lstrip(".").lower()
+    dpi = int(opts.get("dpi") or 150)
+    quality = int(opts.get("quality") or 90)
+    with open_pdf(src, opts.get("password")) as doc:
+        pages = page_range(doc, opts.get("pages"))
+
+        def render(idx: int) -> bytes:
+            pix = doc[idx].get_pixmap(dpi=dpi, alpha=fmt == "png" and opts.get("transparent", False))
+            if fmt == "png":
+                return pix.tobytes("png")
+            if fmt in ("jpg", "jpeg"):
+                return pix.tobytes("jpg", jpg_quality=quality)
+            from PIL import Image
+
+            buf = io.BytesIO()
+            img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+            img.save(buf, format="WEBP" if fmt == "webp" else fmt.upper(), quality=quality)
+            return buf.getvalue()
+
+        if len(pages) == 1:
+            out.write_bytes(render(pages[0]))
+            return out
+        zip_path = out.with_suffix(f".{fmt}.zip")
+        width = len(str(doc.page_count))
+        # rendered images are already compressed; storing avoids burning cpu on deflate
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as zf:
+            for i, idx in enumerate(pages):
+                zf.writestr(f"{src.stem}-page-{idx + 1:0{width}d}.{fmt}", render(idx))
+                progress((i + 1) / len(pages), "rendering pages")
+        return zip_path
+
+
+def to_docx(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> None:
+    from pdf2docx import Converter
+
+    with open_pdf(src, opts.get("password")) as doc:
+        n = doc.page_count
+        pages = page_range(doc, opts.get("pages"))
+    progress(0.05, "analysing layout")
+    cv = Converter(str(src), password=opts.get("password"))
+    try:
+        cv.convert(
+            str(out),
+            pages=pages,
+            multi_processing=n >= 40,
+            cpu_count=0,
+        )
+    finally:
+        cv.close()
+
+
+def compress(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> None:
+    level = opts.get("level", "balanced")
+    target_dpi, quality = {"light": (220, 85), "balanced": (150, 75), "strong": (100, 55)}[level]
+    with open_pdf(src, opts.get("password")) as doc:
+        progress(0.1, "recompressing images")
+        doc.rewrite_images(
+            dpi_threshold=target_dpi + 20, dpi_target=target_dpi, quality=quality,
+            lossy=True, lossless=True, bitonal=True, color=True, gray=True,
+        )
+        progress(0.6, "subsetting fonts")
+        try:
+            doc.subset_fonts()
+        except Exception:
+            pass
+        progress(0.8, "rewriting structure")
+        doc.scrub(metadata=False, xml_metadata=True, thumbnails=True, reset_fields=False,
+                  reset_responses=False, javascript=True, embedded_files=False, attached_files=False,
+                  clean_pages=True, hidden_text=False, redactions=False, redact_images=0, remove_links=False)
+        doc.save(str(out), garbage=4, deflate=True, deflate_images=True, deflate_fonts=True,
+                 use_objstms=True, compression_effort=50)
+    if out.stat().st_size >= src.stat().st_size:
+        # never hand back a "compressed" file that grew
+        out.write_bytes(src.read_bytes())
+
+
+def protect(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> None:
+    pw = opts.get("new_password")
+    if not pw:
+        raise ConversionError("A password is required to protect the PDF.")
+    with open_pdf(src, opts.get("password")) as doc:
+        perms = pymupdf.PDF_PERM_ACCESSIBILITY | pymupdf.PDF_PERM_PRINT | pymupdf.PDF_PERM_COPY
+        doc.save(str(out), encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw=pw, user_pw=pw,
+                 permissions=perms, garbage=3, deflate=True)
+    progress(1, "encrypted")
+
+
+def unlock(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> None:
+    with open_pdf(src, opts.get("password")) as doc:
+        doc.save(str(out), encryption=pymupdf.PDF_ENCRYPT_NONE, garbage=3, deflate=True)
+    progress(1, "decrypted")
+
+
+def ocr(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> None:
+    """Add an invisible text layer via tesseract when it is installed."""
+    import shutil
+
+    if shutil.which("tesseract") is None:
+        raise ConversionError("OCR is not available on this server.")
+    lang = opts.get("lang") or "eng"
+    with open_pdf(src, opts.get("password")) as doc:
+        result = pymupdf.open()
+        for i, page in enumerate(doc):
+            pix = page.get_pixmap(dpi=300)
+            ocr_pdf = pymupdf.open("pdf", pix.pdfocr_tobytes(language=lang))
+            result.insert_pdf(ocr_pdf)
+            progress((i + 1) / doc.page_count, "recognising text")
+        result.save(str(out), garbage=4, deflate=True)

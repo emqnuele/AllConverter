@@ -1,84 +1,88 @@
 from __future__ import annotations
-import logging
-import subprocess
-from pathlib import Path
-from typing import Any, List, Optional
-from .base import BaseConverter
-from ._ffmpeg import AUDIO_CODEC as _AUDIO_CODEC, ensure_ffmpeg as _ensure_ffmpeg
 
-logger = logging.getLogger(__name__)
+from pathlib import Path
+from typing import Any, Mapping
+
+from app.config import settings
+
+from . import _ffmpeg as ff
+from .base import BaseConverter, ConversionError, ProgressFn, _noop
+
+AUDIO_IN = frozenset({
+    "mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "wma", "aiff", "aif",
+    "alac", "opus", "ac3", "amr", "caf", "mka", "weba",
+})
+AUDIO_OUT = frozenset({"mp3", "wav", "ogg", "flac", "aac", "m4a", "opus", "aiff"})
+
+
+def audio_args(ext: str, opts: dict[str, Any], src_codec: str | None) -> list[str]:
+    """Encoder arguments for the audio stream, preferring a bit-exact stream copy."""
+    filters: list[str] = []
+    if opts.get("volume_db"):
+        filters.append(f"volume={opts['volume_db']}dB")
+    if opts.get("normalize"):
+        filters.append("loudnorm=I=-16:TP=-1.5:LRA=11")
+    if opts.get("fade_in"):
+        filters.append(f"afade=t=in:d={opts['fade_in']}")
+
+    transforms = filters or opts.get("bitrate") or opts.get("sample_rate") or opts.get("channels")
+    if not transforms and src_codec and src_codec in ff.AUDIO_COPY_OK.get(ext, frozenset()):
+        return ["-c:a", "copy"]
+
+    args = ["-c:a", ff.AUDIO_ENCODER.get(ext, "aac")]
+    lossless = ext in ("flac", "wav", "aiff")
+    if not lossless:
+        args += ["-b:a", opts.get("bitrate") or ("128k" if ext == "opus" else "192k")]
+    if ext == "opus":
+        # libopus rejects 44.1khz, the most common source rate
+        args += ["-ar", str(opts.get("sample_rate") or 48000)]
+    elif opts.get("sample_rate"):
+        args += ["-ar", str(opts["sample_rate"])]
+    if opts.get("channels"):
+        args += ["-ac", str(opts["channels"])]
+    if filters:
+        args += ["-af", ",".join(filters)]
+    return args
+
+
+def trim_args(opts: dict[str, Any]) -> list[str]:
+    args: list[str] = []
+    if opts.get("trim_start") is not None:
+        args += ["-ss", f"{opts['trim_start']:.3f}"]
+    if opts.get("trim_end") is not None:
+        args += ["-to", f"{opts['trim_end']:.3f}"]
+    return args
+
+
+def effective_duration(total: float, opts: dict[str, Any]) -> float:
+    start = opts.get("trim_start") or 0.0
+    end = opts.get("trim_end") or total
+    return max(0.001, min(end, total) - start) if total else 0.0
 
 
 class AudioConverter(BaseConverter):
+    category = "audio"
 
-    def get_supported_input_formats(self) -> List[str]:
-        return [
-            "mp3", "wav", "ogg", "flac", "aac", "m4a", "wma",
-            "aiff", "alac", "opus", "ac3", "amr",
+    def routes(self) -> Mapping[str, frozenset[str]]:
+        return {src: AUDIO_OUT for src in AUDIO_IN}
+
+    def convert(
+        self,
+        input_path: Path,
+        output_path: Path,
+        options: dict[str, Any],
+        progress: ProgressFn = _noop,
+    ) -> Path:
+        info = ff.probe(input_path)
+        if info.audio is None:
+            raise ConversionError("This file has no audio track.")
+        ext = self.ext(output_path)
+        cmd = [
+            "ffmpeg", "-y", *trim_args(options), "-i", str(input_path),
+            "-map", "0:a:0", "-vn", "-map_metadata", "0",
+            *audio_args(ext, options, info.audio.codec),
+            str(output_path),
         ]
-
-    def get_supported_output_formats(self) -> List[str]:
-        return ["mp3", "wav", "ogg", "flac", "aac", "m4a", "opus"]
-
-    def convert(self, input_path: str, output_path: str, **options: Any) -> bool:
-        _ensure_ffmpeg()
-        try:
-            ext = self.dst_ext(output_path)
-            cmd = self._build_cmd(input_path, output_path, ext, options)
-            result = subprocess.run(
-                cmd,
-                capture_output=True, text=True,
-                timeout=600,
-            )
-            if result.returncode != 0:
-                logger.error("FFmpeg audio error:\n%s", result.stderr[-2000:])
-                return False
-            return Path(output_path).exists()
-        except Exception:
-            logger.exception("Audio conversion failed: %s → %s", input_path, output_path)
-            return False
-
-    def _build_cmd(
-        self, input_path: str, output_path: str, ext: str, opts: dict
-    ) -> list:
-        bitrate: Optional[str]  = opts.get("bitrate")
-        sample_rate: Optional[int] = opts.get("sample_rate")
-        channels: Optional[int] = opts.get("channels")
-        volume_change: Optional[float] = opts.get("volume_change")
-        normalize: bool = opts.get("normalize", False)
-        trim_start: Optional[float] = opts.get("trim_start")
-        trim_end:   Optional[float] = opts.get("trim_end")
-
-        cmd: list = ["ffmpeg", "-y"]
-
-        if trim_start is not None:
-            cmd += ["-ss", str(trim_start)]
-        if trim_end is not None:
-            cmd += ["-to", str(trim_end)]
-
-        cmd += ["-i", input_path]
-
-        cmd += ["-vn"]
-
-        codec = _AUDIO_CODEC.get(ext)
-        if codec:
-            cmd += ["-c:a", codec]
-
-        if bitrate and ext not in ("flac", "wav", "alac"):
-            cmd += ["-b:a", bitrate]
-
-        if sample_rate:
-            cmd += ["-ar", str(sample_rate)]
-        if channels:
-            cmd += ["-ac", str(channels)]
-
-        af: list[str] = []
-        if volume_change:
-            af.append(f"volume={volume_change}dB")
-        if normalize:
-            af.append("loudnorm")
-        if af:
-            cmd += ["-af", ",".join(af)]
-
-        cmd.append(output_path)
-        return cmd
+        ff.run(cmd, effective_duration(info.duration, options), progress,
+               "encoding audio", settings.FFMPEG_TIMEOUT_SECONDS)
+        return output_path
