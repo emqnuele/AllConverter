@@ -28,16 +28,29 @@ export class WorkerPool<T> {
   async run<R>(task: (api: Comlink.Remote<T>) => Promise<R>, signal?: AbortSignal): Promise<R> {
     if (signal?.aborted) throw new Cancelled();
     const slot = await this.acquire(signal);
-    const onAbort = () => this.kill(slot);
-    signal?.addEventListener("abort", onAbort, { once: true });
+    let onAbort = () => {};
+    let onCrash = (_: Event) => {};
     try {
-      const result = await Promise.race([
+      return await Promise.race([
         task(slot.api),
-        new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(new Cancelled()), { once: true })),
+        new Promise<never>((_, reject) => {
+          onAbort = () => {
+            this.kill(slot);
+            reject(new Cancelled());
+          };
+          // comlink never settles a call whose worker died or failed to load
+          onCrash = (e) => {
+            e.preventDefault();
+            this.kill(slot);
+            reject(new Error("The on-device converter stopped unexpectedly."));
+          };
+          signal?.addEventListener("abort", onAbort, { once: true });
+          slot.worker.addEventListener("error", onCrash);
+        }),
       ]);
-      return result;
     } finally {
       signal?.removeEventListener("abort", onAbort);
+      slot.worker.removeEventListener("error", onCrash);
       this.release(slot);
     }
   }
