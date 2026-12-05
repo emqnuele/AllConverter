@@ -1,7 +1,9 @@
 import { ChevronDown } from "lucide-react";
-import type { Faq as Item } from "@/seo/catalog";
+import { faqAnswer, type Faq as Item } from "@/seo/catalog";
+import { useStore } from "@/state/store";
 
 export default function Faq({ items }: { items: Item[] }) {
+  const serverLimit = useStore((s) => s.caps?.max_file_size ?? null);
   if (!items.length) return null;
   return (
     <section className="mt-16" aria-labelledby="faq-title">
@@ -15,7 +17,7 @@ export default function Faq({ items }: { items: Item[] }) {
               {f.q}
               <ChevronDown className="h-4 w-4 shrink-0 text-faint transition-transform duration-200 group-open:rotate-180" aria-hidden />
             </summary>
-            <p className="max-w-[62ch] pb-5 text-[0.9rem] leading-relaxed text-mute">{f.a}</p>
+            <p className="max-w-[62ch] pb-5 text-[0.9rem] leading-relaxed text-mute">{faqAnswer(f.a, serverLimit)}</p>
           </details>
         ))}
       </div>

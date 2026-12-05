@@ -1,6 +1,7 @@
 // single source for every public page: read by the app at runtime and by the prerenderer at build time
 import { LABEL, categoryOf } from "../engine/formats";
 import { runsLocally } from "../engine/routes";
+import { sizeLimit } from "../lib/format";
 import { COMPRESS_PAGES, compressHeading, compressPath, compressTitle, findCompressPage, type CompressPage } from "./compress";
 import { PDF_PAGES, findPdfTool, pdfToolPath, type PdfTool } from "./pdf";
 
@@ -100,7 +101,16 @@ export function routePath(r: Route): string {
 
 export interface Faq {
   q: string;
+  /** {serverLimit} is filled in from the running server's configuration */
   a: string;
+}
+
+export function faqAnswer(a: string, serverLimit: number | null): string {
+  // prerendered pages can't know the limit a deployment sets, so they don't claim a number
+  const sentence = serverLimit === null
+    ? "Files sent to the server have a size limit, and the converter tells you before uploading a file that's too large."
+    : `Files sent to the server can be up to ${sizeLimit(serverLimit)}.`;
+  return a.replace("{serverLimit}", sentence);
 }
 
 export const HOME_FAQ: Faq[] = [
@@ -114,7 +124,7 @@ export const HOME_FAQ: Faq[] = [
   },
   {
     q: "How large can files be?",
-    a: "On-device conversions are limited only by your device's memory; long videos are streamed to disk as they're encoded. Files sent to the server can be up to 1 GB.",
+    a: "On-device conversions are limited only by your device's memory; long videos are streamed to disk as they're encoded. {serverLimit}",
   },
   {
     q: "Can I convert many files at once?",
@@ -377,7 +387,7 @@ export function jsonLd(r: Route): object[] {
     graph.push({
       "@context": "https://schema.org",
       "@type": "FAQPage",
-      mainEntity: m.faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+      mainEntity: m.faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: faqAnswer(f.a, null) } })),
     });
   }
   if (r.kind !== "home" && r.kind !== "notfound") {

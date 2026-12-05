@@ -2,7 +2,8 @@ import { AlertCircle, Check, Cloud, Cpu, Download, FileAudio, FileText, FileVide
 import { m } from "motion/react";
 import { memo, useEffect, useRef } from "react";
 import { categoryOf } from "@/engine/formats";
-import { targetsFor } from "@/engine/routes";
+import { planFor, targetsFor } from "@/engine/routes";
+import { serverSizeError } from "@/engine/server";
 import { bytes, download, seconds, sizeDelta } from "@/lib/format";
 import { useStore, type Item } from "@/state/store";
 import FormatMenu from "./FormatMenu";
@@ -26,7 +27,7 @@ export function Thumb({ item }: { item: { thumb?: string; ext: string } }) {
   );
 }
 
-function Meta({ item }: { item: Item }) {
+function Meta({ item, tooLarge }: { item: Item; tooLarge: string | null }) {
   if (item.status === "error") {
     return (
       <span className="flex items-center gap-1.5 text-bad">
@@ -53,6 +54,14 @@ function Meta({ item }: { item: Item }) {
       <span className="flex items-center gap-2">
         <span className="tabular font-medium text-accent">{item.status === "queued" ? "Waiting" : `${Math.round(item.progress * 100)}%`}</span>
         <span className="truncate">{item.stage === "waiting" ? "" : item.stage}</span>
+      </span>
+    );
+  }
+  if (tooLarge) {
+    return (
+      <span className="flex items-center gap-1.5 text-bad">
+        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate" title={tooLarge}>{tooLarge}</span>
       </span>
     );
   }
@@ -101,6 +110,9 @@ function FileRow({ item, animateLayout }: { item: Item; animateLayout: boolean }
   const { local, server } = targetsFor(item.ext, caps);
   const busy = item.status === "running" || item.status === "queued";
   const unsupported = !local.length && !server.length;
+  // only conversions that can't run on this device are flagged up front; the rest may never reach the server
+  const onlyOnServer = item.target !== null && planFor(item.ext, item.target, caps)?.engine === "server";
+  const tooLarge = onlyOnServer ? serverSizeError(item.file.size, caps?.max_file_size ?? null) : null;
 
   return (
     <m.li
@@ -130,7 +142,7 @@ function FileRow({ item, animateLayout }: { item: Item; animateLayout: boolean }
             {item.file.name}
           </p>
           <div className="mt-0.5 flex items-center gap-2 text-[0.76rem] text-mute">
-            <Meta item={item} />
+            <Meta item={item} tooLarge={tooLarge} />
             <EngineTag item={item} />
           </div>
           {busy && (

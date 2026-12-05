@@ -10,6 +10,12 @@ export function bytes(n: number): string {
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
 }
 
+/** Matches how the server words its own limit, in whole megabytes or gigabytes. */
+export function sizeLimit(n: number): string {
+  const mb = Math.floor(n / 1024 ** 2);
+  return mb >= 1024 && mb % 1024 === 0 ? `${mb / 1024} GB` : `${mb} MB`;
+}
+
 export function seconds(ms: number): string {
   if (ms < 1000) return `${Math.max(1, Math.round(ms))} ms`;
   const s = ms / 1000;
