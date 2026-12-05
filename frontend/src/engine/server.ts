@@ -1,16 +1,27 @@
+import { sizeLimit } from "@/lib/format";
 import type { Capabilities } from "./routes";
 import type { JobOptions, ProgressFn, WorkerResult } from "./types";
 import { Cancelled } from "./types";
 
 const HEADERS = { "X-Requested-With": "AllConverter" };
 
+let maxFileSize: number | null = null;
+
 export async function fetchCapabilities(): Promise<Capabilities | null> {
   try {
     const res = await fetch("/api/capabilities", { headers: HEADERS });
-    return res.ok ? ((await res.json()) as Capabilities) : null;
+    if (!res.ok) return null;
+    const caps = (await res.json()) as Capabilities;
+    maxFileSize = caps.max_file_size;
+    return caps;
   } catch {
     return null;
   }
+}
+
+/** The reason a file can't go to the server, or null when it fits. */
+export function serverSizeError(size: number, limit: number | null = maxFileSize): string | null {
+  return limit !== null && size > limit ? `Too large for the server, which takes files up to ${sizeLimit(limit)}.` : null;
 }
 
 interface JobState {
@@ -231,6 +242,8 @@ async function convertOnServerNow(
   progress: ProgressFn,
   signal?: AbortSignal,
 ): Promise<WorkerResult & { outName: string | null }> {
+  const tooLarge = serverSizeError(file.size);
+  if (tooLarge) throw new Error(tooLarge);
   const job = await upload(file, name, target, operation, options, (p, s) => progress(p * 0.3, s), signal);
   try {
     const state = await follow(job.id, job.token, (p, s) => progress(0.3 + p * 0.6, s), signal);
