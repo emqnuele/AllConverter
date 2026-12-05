@@ -27,7 +27,7 @@ export interface AiPage {
 }
 
 const MODEL =
-  "An AI segmentation model, ISNet, runs inside your browser and works out which pixels belong to the subject, down to strands of hair and fur. The picture is never uploaded: the model, about 45 MB, is downloaded from this site once and kept on your device for next time.";
+  "An AI segmentation model, ISNet, runs inside your browser and works out which pixels belong to the subject, down to strands of hair and fur. The picture is never uploaded: the model, about 44 MB, is downloaded from this site once and kept on your device for next time.";
 const RNNOISE =
   "RNNoise, a small neural network trained on thousands of hours of speech and noise, listens in 10 millisecond slices and keeps the voice while it removes the rest.";
 

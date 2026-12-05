@@ -13,7 +13,7 @@ FROM python:3.13-slim AS models
 # the browser runs these; they are fetched, checked and quantized once at build time and served by the app
 COPY scripts/fetch_models.py /fetch_models.py
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --no-compile onnxruntime==1.32.0 onnx==1.23.2 sympy \
+    pip install --no-compile onnxruntime==1.32.0 onnx==1.23.2 sympy brotli==1.2.1 \
  && python /fetch_models.py /models
 
 
