@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import time
 from typing import AsyncIterator
 from urllib.parse import quote, unquote
 
@@ -163,6 +164,10 @@ async def upload_chunk(
         state = _load(job_id, token)
         if state.status != "uploading" or state.upload_size is None:
             raise not_waiting
+        # every piece refreshes the folder's mtime, so without a fixed deadline a trickle would keep it forever
+        if time.time() - state.created > settings.JOB_TTL_HOURS * 3600:
+            shutil.rmtree(store.job_dir(job_id), ignore_errors=True)
+            raise HTTPException(410, "The upload took too long, please try again.")
 
         offset = os.fstat(fh.fileno()).st_size
         if x_upload_offset != offset:
