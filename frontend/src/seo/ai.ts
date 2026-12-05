@@ -27,7 +27,7 @@ export interface AiPage {
 }
 
 const MODEL =
-  "An AI segmentation model, ISNet, runs inside your browser and works out which pixels belong to the subject, down to strands of hair and fur. The picture is never uploaded: the model, about 44 MB, is downloaded from this site once and kept on your device for next time.";
+  "An AI segmentation model runs inside your browser and works out which pixels belong to the subject, down to strands of hair and fur. The picture is never uploaded. Fast uses ISNet, about 44 MB; High quality uses BiRefNet, about 100 MB, which is sharper on hair, glass and busy scenes. Either is downloaded from this site once and kept on your device for next time.";
 const RNNOISE =
   "RNNoise, a small neural network trained on thousands of hours of speech and noise, listens in 10 millisecond slices and keeps the voice while it removes the rest.";
 
@@ -47,6 +47,10 @@ const CUTOUT_FAQ: Record<string, AiFaq> = {
   formats: {
     q: "Which formats can I use?",
     a: "JPG, PNG, WebP, AVIF, HEIC from iPhones, TIFF, BMP and GIF go in. The result is a PNG or WebP when the background is transparent, or a JPG when it is filled.",
+  },
+  models: {
+    q: "Should I pick Fast or High quality?",
+    a: "Fast suits most photos and works on any device. High quality uses a larger model that follows hair, fur, glass and cluttered backgrounds more closely; it downloads about 100 MB once and runs on your graphics card when the browser allows it. It needs a lot of memory, so on phones Fast is the better choice.",
   },
 };
 
@@ -85,6 +89,7 @@ export const AI_PAGES: AiPage[] = [
     faq: [
       CUTOUT_FAQ.subjects!,
       { q: "How do I make the background transparent?", a: "That is what this page does by default: the background is removed and the result is a PNG whose background is see-through. Turn on Crop to subject to trim the empty margin, or pick WebP for a smaller transparent file." },
+      CUTOUT_FAQ.models!,
       CUTOUT_FAQ.quality!,
       CUTOUT_FAQ.formats!,
     ],

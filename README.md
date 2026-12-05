@@ -52,7 +52,7 @@ For exact sizes, images bisect the quality to the highest level that fits and sc
 
 Both tools run on the device and fit the same queue, preview and ZIP flow as the rest of the app. Drop photos and recordings together: each file gets the tool that fits it.
 
-- **Background removal** runs [ISNet](https://github.com/xuebinqin/DIS) (general use weights, Apache-2.0) with onnxruntime-web in a worker. The model's convolutions are quantized to 8 bits by `scripts/fetch_models.py`, which takes it from 178 MB to 44 MB with mattes indistinguishable from the original. The result is written in a canonical form (sorted attributes, opsets and initializers, no export traces), so the same bytes come out on macOS and Linux and the script checks the hash of both the download and the result. The site serves the model itself under `/models`, brotli compressed to 29 MB, and the browser keeps it in Cache Storage, so it is downloaded once. The predicted matte is scaled to the photo's own size, and the subject is composited on transparency, a colour or a blurred copy of the photo, optionally cropped to the subject.
+- **Background removal** offers two models, both run with onnxruntime-web in a worker. **Fast** is [ISNet](https://github.com/xuebinqin/DIS) (general use weights, Apache-2.0). Its convolutions are quantized to 8 bits by `scripts/fetch_models.py`, which takes it from 178 MB to 44 MB with mattes indistinguishable from the original. The result is written in a canonical form (sorted attributes, opsets and initializers, no export traces), so the same bytes come out on macOS and Linux and the script checks the hash of both the download and the result. **High quality** is [BiRefNet lite](https://github.com/ZhengPeng7/BiRefNet) (MIT) in the [browser export by clevr.tools](https://huggingface.co/clevr-tools/birefnet-lite-web) (MIT), whose deformable convolutions are rewritten so onnxruntime-web can run them. It is sharper on hair, glass and cluttered scenes. It runs at 768 pixels on WebGPU, and on the CPU where WebGPU is missing or fails (slower, the same result); the file is about 100 MB, 78 MB brotli compressed, pinned to a commit and checked by hash. The page warns about the download before the first run and advises against it on phones; the choice is remembered. The site serves the models itself under `/models`, brotli compressed, and the browser keeps them in Cache Storage, so each is downloaded once. The predicted matte is scaled to the photo's own size, and the subject is composited on transparency, a colour or a blurred copy of the photo, optionally cropped to the subject.
 - **Noise removal** runs [RNNoise](https://github.com/xiph/rnnoise) (BSD-3) compiled to WebAssembly inside the media worker. Mediabunny decodes and resamples the sound to 48 kHz, RNNoise cleans each channel in 10 ms frames, and its 20 ms latency is trimmed off so the sound stays in sync. For videos the picture is copied as it is. Formats the browser can't read (WMA, AVI, AIFF) or encode go to the server, where FFmpeg's spectral denoiser is told the noise floor measured in the recording's quietest moments, and its own 25 ms delay is cut off too.
 - **Threads.** The server sends `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy`, which every resource allows since the site loads nothing from other origins. The page is then cross-origin isolated, and onnxruntime runs on several threads: about 2.5 times faster on four cores.
 
@@ -99,7 +99,7 @@ npm --prefix frontend run dev
 
 Open http://localhost:5173. The dev server proxies `/api` to the API on port 8000.
 
-The background removal model is not in the repository. Fetch and quantize it once into `frontend/public/models` (the Docker build does this on its own):
+The background removal models are not in the repository. Fetch them once into `frontend/public/models` (the Docker build does this on its own):
 
 ```bash
 npm --prefix frontend run models
@@ -115,7 +115,7 @@ uv run pytest
 npm --prefix frontend run typecheck
 ```
 
-End to end tests drive the production build, served by the real API, in Chromium. They need ffmpeg, the model and a build:
+End to end tests drive the production build, served by the real API, in Chromium. They need ffmpeg, the models and a build:
 
 ```bash
 npm --prefix frontend run build && npm --prefix frontend run e2e

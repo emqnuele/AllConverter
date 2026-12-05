@@ -267,7 +267,7 @@ export const AI_FAQ: Faq[] = [
   },
   {
     q: "Why is there a download the first time?",
-    a: "Background removal uses an AI model of about 44 MB. It is downloaded from this site once and stored on your device, so later images start straight away, even offline. Noise removal uses a much smaller model that loads in an instant.",
+    a: "Background removal uses an AI model of about 44 MB, or about 100 MB for High quality. It is downloaded from this site once and stored on your device, so later images start straight away, even offline. Noise removal uses a much smaller model that loads in an instant.",
   },
   {
     q: "Can I process many files at once?",

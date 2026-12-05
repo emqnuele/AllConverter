@@ -34,8 +34,19 @@ export interface AiJob {
   thumb?: string;
 }
 
-export const DEFAULT_CUTOUT: CutoutSettings = { background: "transparent", color: "#ffffff", format: "png", crop: false };
+export const DEFAULT_CUTOUT: CutoutSettings = { quality: "fast", background: "transparent", color: "#ffffff", format: "png", crop: false };
 export const DEFAULT_DENOISE: DenoiseSettings = { strength: "balanced" };
+
+const QUALITY_KEY = "ac-ai-quality";
+
+// the heavy model is a deliberate choice with a big download behind it, so it is remembered between visits
+function loadQuality(): CutoutSettings["quality"] {
+  try {
+    return typeof localStorage !== "undefined" && localStorage.getItem(QUALITY_KEY) === "best" ? "best" : "fast";
+  } catch {
+    return "fast";
+  }
+}
 
 const toolFor = (ext: string): AiTool | null => (accepts("cutout", ext) ? "cutout" : accepts("denoise", ext) ? "denoise" : null);
 
@@ -121,7 +132,7 @@ export const useAi = create<State>((set, get) => {
 
   return {
     jobs: [],
-    cutout: DEFAULT_CUTOUT,
+    cutout: { ...DEFAULT_CUTOUT, quality: loadQuality() },
     denoise: DEFAULT_DENOISE,
 
     addFiles: (files) => {
@@ -158,6 +169,13 @@ export const useAi = create<State>((set, get) => {
       if (p.format === "jpg" && next.background === "transparent") next.background = "color";
       if (p.background === "transparent" && next.format === "jpg") next.format = "png";
       if (JSON.stringify(next) === JSON.stringify(get().cutout)) return;
+      if (p.quality) {
+        try {
+          localStorage.setItem(QUALITY_KEY, p.quality);
+        } catch {
+          // storage can be full or blocked; the choice then lasts until the tab closes
+        }
+      }
       set((s) => ({ cutout: next, jobs: s.jobs.map(reset("cutout")) }));
     },
 
@@ -168,9 +186,10 @@ export const useAi = create<State>((set, get) => {
     },
 
     applyPreset: (preset) => {
-      const cutout = { ...DEFAULT_CUTOUT, ...preset.cutout };
-      const denoise = { ...DEFAULT_DENOISE, ...preset.denoise };
       const s = get();
+      // pages set what the result looks like; which model makes it stays the person's choice
+      const cutout = { ...DEFAULT_CUTOUT, quality: s.cutout.quality, ...preset.cutout };
+      const denoise = { ...DEFAULT_DENOISE, ...preset.denoise };
       if (JSON.stringify(cutout) !== JSON.stringify(s.cutout)) set((st) => ({ cutout, jobs: st.jobs.map(reset("cutout")) }));
       if (JSON.stringify(denoise) !== JSON.stringify(s.denoise)) set((st) => ({ denoise, jobs: st.jobs.map(reset("denoise")) }));
     },

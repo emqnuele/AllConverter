@@ -1,3 +1,5 @@
+import type { MattingQuality } from "./aiModels";
+
 export type ProgressFn = (pct: number, stage: string) => void;
 
 export interface WorkerResult {
@@ -87,6 +89,8 @@ export interface CompressResult extends WorkerResult {
 export type CutoutBackground = "transparent" | "color" | "blur";
 
 export interface CutoutSettings {
+  /** the small model, or the heavy one that is sharper on hair and glass */
+  quality: MattingQuality;
   background: CutoutBackground;
   /** hex colour, used when background is "color" */
   color: string;

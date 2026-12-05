@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { devices, expect, test, type Page } from "@playwright/test";
 import { FIXTURES, WORK, lag, levels, mean, pcm, rgba, streams, RATE } from "./media";
 
 const input = (name: string) => (name === "astronaut.jpg" ? join(FIXTURES, name) : join(WORK, name));
@@ -59,6 +59,45 @@ test("removes the background on the device, keeping the subject", async ({ page 
   await dialog.getByRole("radio", { name: "Before" }).click();
   await expect(dialog.getByTestId("preview-image")).toHaveAttribute("alt", "Original");
   await dialog.getByRole("button", { name: "Close" }).click();
+});
+
+test("the high quality model warns about its download, cuts out the subject and is remembered", async ({ page }) => {
+  await page.goto("/ai/remove-background");
+  await addFiles(page, ["astronaut.jpg"]);
+  await expect(page.getByRole("radio", { name: "Fast" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("radio", { name: "High quality" }).click();
+  await expect(page.getByText("downloads about 100 MB once")).toBeVisible();
+  // a desktop browser gets no phone warning
+  await expect(page.getByTestId("phone-warning")).toHaveCount(0);
+  const model = page.waitForResponse((r) => r.url().includes("/models/birefnet-lite-"));
+  const started = Date.now();
+  await page.getByRole("button", { name: "Start 1 file" }).click();
+  const out = await result(page, "astronaut.jpg");
+  console.log(`high quality cutout took ${Date.now() - started} ms with ${new URL((await model).url()).pathname}`);
+  const img = rgba(out);
+  expect([img.w, img.h]).toEqual([448, 448]);
+  expect(mean(img, 3, 0.82, 0.02, 0.98, 0.18)).toBeLessThan(12);
+  expect(mean(img, 3, 0.15, 0.6, 0.4, 0.85)).toBeGreaterThan(245);
+  expect((await model).headers()["content-encoding"]).toBe("br");
+
+  // once the model is on the device the warning gives way, and the choice survives a reload and other pages
+  await page.getByRole("button", { name: "Change settings and run again" }).click();
+  await expect(page.getByText("already downloaded")).toBeVisible();
+  await page.goto("/ai/white-background");
+  await addFiles(page, ["astronaut.jpg"]);
+  await expect(page.getByRole("radio", { name: "High quality" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("radio", { name: "Colour" })).toHaveAttribute("aria-checked", "true");
+});
+
+test("phones are told the high quality model is not a good fit", async ({ browser }) => {
+  const context = await browser.newContext({ ...devices["Pixel 7"], baseURL: test.info().project.use.baseURL });
+  const page = await context.newPage();
+  await page.goto("/ai/remove-background");
+  await addFiles(page, ["astronaut.jpg"]);
+  await expect(page.getByTestId("phone-warning")).toHaveCount(0);
+  await page.getByRole("radio", { name: "High quality" }).click();
+  await expect(page.getByTestId("phone-warning")).toContainText("Not recommended on phones");
+  await context.close();
 });
 
 test("the white background page fills the background with white and saves a jpg", async ({ page }) => {
