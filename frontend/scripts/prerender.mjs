@@ -7,7 +7,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const ssr = join(root, "dist-ssr");
 const mod = await import(pathToFileURL(join(ssr, "entry-server.js")).href);
-const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, PAIRS, metaFor, name, pairPath, COMPRESS_PAGES, compressPath, compressTitle, PDF_PAGES, pdfToolPath } = mod;
+const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, PAIRS, metaFor, name, pairPath, COMPRESS_PAGES, compressPath, compressTitle, PDF_PAGES, pdfToolPath, AI_PAGES, aiPath } = mod;
 
 const template = await readFile(join(dist, "index.html"), "utf8");
 if (!template.includes("<!--app-head-->") || !template.includes("<!--app-html-->")) throw new Error("index.html lost its placeholders");
@@ -42,6 +42,7 @@ await writeFile(join(dist, "robots.txt"), `User-agent: *\nAllow: /\nDisallow: /a
 const home = metaFor({ kind: "home" });
 const pdf = metaFor({ kind: "pdf" });
 const squeeze = metaFor({ kind: "compress", page: null });
+const ai = metaFor({ kind: "ai", page: null });
 await writeFile(
   join(dist, "llms.txt"),
   `# AllConverter
@@ -64,6 +65,7 @@ AllConverter is a free web app that converts and compresses files. Most conversi
 - [Converter](${SITE_URL}/): ${home.lede}
 - [Compress files](${SITE_URL}/compress): ${squeeze.lede}
 - [PDF tools](${SITE_URL}/pdf): ${pdf.lede}
+- [AI tools](${SITE_URL}/ai): ${ai.lede}
 
 ## Conversions
 
@@ -76,6 +78,10 @@ ${COMPRESS_PAGES.map((p) => `- [${compressTitle(p)}](${SITE_URL}${compressPath(p
 ## PDF tools
 
 ${PDF_PAGES.map((t) => `- [${t.title}](${SITE_URL}${pdfToolPath(t)}): ${t.why} ${t.how}`).join("\n")}
+
+## AI tools
+
+${AI_PAGES.map((p) => `- [${p.title}](${SITE_URL}${aiPath(p)}): ${p.why} ${p.how}`).join("\n")}
 `,
 );
 

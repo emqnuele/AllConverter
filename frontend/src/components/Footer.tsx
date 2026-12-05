@@ -14,6 +14,9 @@ export default function Footer() {
           <Link href="/pdf" className={link}>
             PDF tools
           </Link>
+          <Link href="/ai" className={link}>
+            AI tools
+          </Link>
           <span>
             Made by{" "}
             <a href="https://emanuelefaraci.com" target="_blank" rel="noopener" className={link}>

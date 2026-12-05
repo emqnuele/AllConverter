@@ -22,9 +22,10 @@ async function result(page: Page, name: string): Promise<string> {
 
 test("the page is cross-origin isolated, so the models get threads", async ({ page }) => {
   await page.goto("/ai");
-  await expect(page.getByRole("heading", { level: 1, name: "AI tools" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Remove backgrounds and noise with AI" })).toBeVisible();
   expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
-  await expect(page.getByRole("link", { name: "AI tools", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "AI tools" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: "AI tools" })).toBeVisible();
 });
 
 test("removes the background on the device, keeping the subject", async ({ page }) => {
@@ -148,17 +149,69 @@ test("files the tools don't take are flagged instead of failing", async ({ page 
   await expect(page.getByRole("button", { name: /^Start/ })).toHaveCount(0);
 });
 
-test("every AI page is prerendered with its own title", async ({ request }) => {
-  for (const [path, title] of [
+test("every AI page is prerendered with its own title, description, canonical and structured data", async ({ request }) => {
+  const pages: [string, string][] = [
     ["/ai", "AI tools: remove backgrounds and noise"],
     ["/ai/remove-background", "Remove image background with AI"],
+    ["/ai/transparent-background", "Make a background transparent with AI"],
+    ["/ai/white-background", "Make a photo background white with AI"],
+    ["/ai/change-background-color", "Change photo background color with AI"],
     ["/ai/blur-background", "Blur a photo background with AI"],
+    ["/ai/remove-audio-noise", "Remove background noise from audio with AI"],
     ["/ai/remove-video-noise", "Remove background noise from video with AI"],
-  ]) {
-    const html = await (await request.get(path!)).text();
-    expect(html).toContain(`<title>${title}`);
+    ["/ai/remove-wind-noise", "Remove wind noise from video and audio with AI"],
+    ["/ai/clean-up-voice-recording", "Clean up a voice recording with AI"],
+  ];
+  const descriptions = new Set<string>();
+  for (const [path, title] of pages) {
+    const html = await (await request.get(path)).text();
+    expect(html, path).toContain(`<title>${title}`);
+    expect(html, path).toContain(`<link rel="canonical" href="https://allconverter.emqnuele.dev${path}" />`);
+    descriptions.add(/<meta name="description" content="([^"]+)"/.exec(html)![1]!);
+    const ld = [...html.matchAll(/<script type="application\/ld\+json" data-ld>(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]!));
+    const types = ld.map((o) => o["@type"]);
+    expect(types, path).toContain("FAQPage");
+    expect(types, path).toContain("BreadcrumbList");
+    if (path !== "/ai") {
+      expect(types, path).toContain("HowTo");
+      // the page's own questions come before the shared ones
+      expect(ld.find((o) => o["@type"] === "FAQPage").mainEntity.length, path).toBeGreaterThanOrEqual(6);
+      // the how-it-works text is in the static html, before any script runs
+      expect(html, path).toContain("How it works");
+    }
   }
-  expect(await (await request.get("/sitemap.xml")).text()).toContain("/ai/remove-audio-noise");
+  expect(descriptions.size).toBe(pages.length);
+  const sitemap = await (await request.get("/sitemap.xml")).text();
+  for (const [path] of pages) expect(sitemap).toContain(`https://allconverter.emqnuele.dev${path}</loc>`);
+  const llms = await (await request.get("/llms.txt")).text();
+  expect(llms).toContain("## AI tools");
+  expect(llms).toContain("[Remove wind noise from video and audio](https://allconverter.emqnuele.dev/ai/remove-wind-noise)");
+});
+
+test("converter, compressor and home pages link to the AI tools for the same kind of file", async ({ request }) => {
+  const links = async (path: string) => [...(await (await request.get(path)).text()).matchAll(/href="(\/ai[^"]*)"/g)].map((m) => m[1]);
+  expect(await links("/convert/heic-to-jpg")).toEqual(expect.arrayContaining(["/ai/remove-background", "/ai/white-background"]));
+  expect(await links("/convert/mov-to-mp4")).toEqual(expect.arrayContaining(["/ai/remove-video-noise", "/ai/remove-wind-noise"]));
+  expect(await links("/compress/wav")).toEqual(expect.arrayContaining(["/ai/remove-audio-noise"]));
+  expect(await links("/convert/pdf-to-docx")).not.toContain("/ai/remove-background");
+  const home = await links("/");
+  expect(home).toEqual(expect.arrayContaining(["/ai", "/ai/remove-background", "/ai/clean-up-voice-recording"]));
+});
+
+test("each page starts from its own settings", async ({ page }) => {
+  await page.goto("/ai/remove-wind-noise");
+  await addFiles(page, ["voice.wav"]);
+  await expect(page.getByRole("radio", { name: "Strong" })).toHaveAttribute("aria-checked", "true");
+  // moving between pages inside the app applies the next page's settings to the files already there
+  await page.evaluate(() => {
+    history.pushState(null, "", "/ai/clean-up-voice-recording");
+    dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await expect(page).toHaveTitle(/^Clean up a voice recording/);
+  await expect(page.getByRole("radio", { name: "Light" })).toHaveAttribute("aria-checked", "true");
+  await page.goto("/ai/transparent-background");
+  await addFiles(page, ["astronaut.jpg"]);
+  await expect(page.getByRole("switch", { name: "Crop to the subject" })).toBeChecked();
 });
 
 test("isolation leaves the existing converter working", async ({ page }) => {

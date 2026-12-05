@@ -148,6 +148,10 @@ export const HOME_FAQ: Faq[] = [
     q: "Does it work offline?",
     a: "Once the page has loaded, on-device conversions keep working without a connection.",
   },
+  {
+    q: "Can it remove backgrounds or noise?",
+    a: "Yes. The AI tools remove the background from photos, making it transparent, a solid colour or blurred, and remove background noise from voice recordings and videos. Both run in your browser, so nothing is uploaded.",
+  },
 ];
 
 export const PDF_FAQ: Faq[] = [
@@ -285,9 +289,10 @@ export function aiFaq(p: AiPage): Faq[] {
     {
       q: `How do I ${p.title.charAt(0).toLowerCase() + p.title.slice(1)}?`,
       a: image
-        ? "Drop your photos on this page or click to choose them, then choose Start. Check the result in the preview, and save it."
+        ? "Drop your photos on this page or click to choose them, then choose Start. Open the result to compare it with the original, and save it."
         : `Drop your ${p.accepts === "video" ? "videos" : "recordings"} on this page or click to choose them, pick how strong the cleanup should be, then choose Start. Listen to the before and after in the preview, and save.`,
     },
+    ...p.faq,
     { q: "How does it work?", a: p.how },
     AI_FAQ[0]!,
     image ? AI_FAQ[1]! : AI_FAQ[4]!,
@@ -370,8 +375,8 @@ export function metaFor(r: Route): PageMeta {
           description:
             "Remove the background from photos and the noise from audio and video with AI that runs in your browser. Nothing is uploaded. Free, no sign-up, no watermark.",
           path: "/ai",
-          h1: "AI tools",
-          lede: "Remove backgrounds from photos and noise from recordings. The AI runs on your device, so nothing is uploaded.",
+          h1: "Remove backgrounds and noise with AI",
+          lede: "Cut out the subject of a photo, or clean the noise out of a recording. The AI runs on your device, so nothing is uploaded.",
           faq: AI_FAQ,
         };
       return {

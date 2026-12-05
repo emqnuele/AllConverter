@@ -7,7 +7,8 @@ import { useDropTarget } from "@/lib/useDropTarget";
 import { useLaunchedFiles } from "@/lib/useLaunchedFiles";
 import { metaFor, parseRoute, relatedPairs } from "@/seo/catalog";
 import { relatedCompress } from "@/seo/compress";
-import { relatedAi } from "@/seo/ai";
+import { categoryOf } from "@/engine/formats";
+import { aiFor, relatedAi } from "@/seo/ai";
 import { relatedPdfTools } from "@/seo/pdf";
 import { applyHead } from "@/seo/head";
 import { useAi } from "@/state/ai";
@@ -25,6 +26,13 @@ import Footer from "./components/Footer";
 import Formats from "./components/Formats";
 import Header from "./components/Header";
 import History from "./components/History";
+
+/** The kind of file a compression page is about, for suggesting the AI tool that fits it. */
+function compressCategory(p: { group: string; slug: string }): string {
+  if (p.group === "Images") return "image";
+  if (p.group !== "Video and audio") return "document";
+  return /video|mp4|mov/.test(p.slug) ? "video" : "audio";
+}
 
 const PdfStudio = lazy(() => import("./components/pdf/PdfStudio"));
 const motionFeatures = () => import("@/lib/motionFeatures").then((mod) => mod.default);
@@ -138,6 +146,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
           {showContent && (
             <>
               {route.kind === "pair" && <RelatedConversions pairs={relatedPairs(route.pair)} />}
+              {route.kind === "pair" && <RelatedAi title="Clean it up with AI" pages={aiFor(categoryOf(route.pair.from))} />}
               {(route.kind === "home" || route.kind === "notfound") && (
                 <>
                   <Formats />
@@ -149,6 +158,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
               )}
               {route.kind === "compress" && (route.page ? <HowItWorks text={route.page.how} /> : <CompressDirectory />)}
               {route.kind === "compress" && route.page && <RelatedCompress pages={relatedCompress(route.page)} />}
+              {route.kind === "compress" && route.page && <RelatedAi title="Clean it up with AI" pages={aiFor(compressCategory(route.page))} />}
               {route.kind === "pdf" && (route.tool ? <HowItWorks text={route.tool.how} /> : <PdfDirectory />)}
               {route.kind === "pdf" && route.tool && <RelatedPdfTools tools={relatedPdfTools(route.tool)} />}
               {route.kind === "ai" && (route.page ? <HowItWorks text={route.page.how} /> : <AiDirectory />)}
