@@ -236,3 +236,15 @@ def test_chunked_upload_requires_token(client):
     job = start_chunked(client, "a.png", 10, "jpg")
     resp = client.patch(f"/api/jobs/{job['id']}/content", params={"token": "nope"}, content=b"x", headers={"X-Upload-Offset": "0"})
     assert resp.status_code == 403
+
+
+def test_chunked_upload_has_a_deadline(client):
+    from app.config import settings
+    from app.jobs import store
+
+    job = start_chunked(client, "a.png", 10, "jpg")
+    state = store.read_state(job["id"])
+    state.created -= settings.JOB_TTL_HOURS * 3600 + 1
+    store.write_state(state)
+    assert put_piece(client, job, 0, b"").status_code == 410
+    assert client.get(f"/api/jobs/{job['id']}", params={"token": job["token"]}).status_code == 404
