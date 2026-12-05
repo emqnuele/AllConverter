@@ -4,11 +4,11 @@ import { useMemo, useRef, useState } from "react";
 import { HINT, LABEL } from "@/engine/formats";
 import { commonTargets, targetsFor } from "@/engine/routes";
 import { bytes, download } from "@/lib/format";
-import { useHydrated } from "@/lib/router";
-import { useAutoHeight } from "@/lib/useAutoHeight";
 import { useStore } from "@/state/store";
 import FileRow from "./FileRow";
 import OptionsPanel from "./OptionsPanel";
+import AutoHeight from "./ui/AutoHeight";
+import Reveal from "./ui/Reveal";
 
 const spring = { type: "spring", bounce: 0, duration: 0.45 } as const;
 
@@ -34,12 +34,6 @@ export function useFilePickers({ onFiles }: { onFiles(files: File[]): void }) {
 }
 
 /** Paste is only worth mentioning where there is a keyboard; the key depends on the platform. */
-function usePasteHint(): string | null {
-  const hydrated = useHydrated();
-  if (!hydrated || !matchMedia("(pointer: fine)").matches) return null;
-  return /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘V" : "Ctrl+V";
-}
-
 export function EmptyState({
   dragging,
   onPick,
@@ -53,9 +47,8 @@ export function EmptyState({
   verb?: string;
   note?: string;
 }) {
-  const paste = usePasteHint();
   return (
-    <m.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+    <m.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.12 } }} transition={{ duration: 0.2 }}>
       <button
         type="button"
         onClick={onPick}
@@ -70,15 +63,23 @@ export function EmptyState({
           <Upload className="h-7 w-7" strokeWidth={1.75} />
         </m.span>
         <span className="mt-7 text-[1.05rem] font-semibold tracking-[-0.01em] text-ink">{dragging ? "Drop to add" : "Drag & drop your files here"}</span>
-        <span className="mt-1.5 text-[0.88rem] text-mute">{paste ? `or click to browse, or paste with ${paste}` : "or browse your files"}</span>
+        {/* chosen by css, so the prerendered page shows each device its own words from the first paint */}
+        <span className="mt-1.5 text-[0.88rem] text-mute">
+          <span className="pointer-fine:hidden">or browse your files</span>
+          <span className="hidden pointer-fine:inline">
+            or click to browse, or paste with <span className="mac:hidden">Ctrl+V</span>
+            <span className="hidden mac:inline">⌘V</span>
+          </span>
+        </span>
       </button>
-      <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 px-6 pb-9 text-[0.78rem] text-faint">
+      <div className="flex flex-col items-center gap-y-2.5 px-6 pb-9 text-center text-[0.78rem] text-faint sm:flex-row sm:flex-wrap sm:justify-center sm:gap-x-5">
         <button type="button" onClick={onFolder} className="press flex items-center gap-1.5 rounded-md hover:text-ink-2">
           <FolderOpen className="h-3.5 w-3.5" />
           Add a whole folder
         </button>
-        <span className="flex items-center gap-1.5">
-          <ShieldCheck className="h-3.5 w-3.5" />
+        {/* the icon rides inline, so a note that wraps on a phone stays centred under the button instead of hanging off its icon */}
+        <span className="max-w-[17rem] text-balance sm:max-w-none">
+          <ShieldCheck className="mr-1.5 -mt-0.5 inline h-3.5 w-3.5 align-middle" />
           {note}
         </span>
       </div>
@@ -94,7 +95,6 @@ function TargetChips() {
   const common = useMemo(() => commonTargets(exts, caps), [exts, caps]);
   const localEverywhere = new Set(common.filter((t) => exts.every((e) => targetsFor(e, caps).local.includes(t))));
   const allSame = items.length > 0 && items.every((i) => i.target === items[0]!.target) ? items[0]!.target : null;
-  if (exts.length < 2 && items.length < 2) return null;
   if (!common.length) return <p className="px-1 text-[0.8rem] text-mute">These files have no format in common. Pick a format on each row.</p>;
   const sorted = [...common].sort((a, b) => Number(localEverywhere.has(b)) - Number(localEverywhere.has(a)));
   return (
@@ -201,7 +201,6 @@ export default function Converter({ dragging }: { dragging: boolean }) {
   const editable = items.some((i) => i.status === "idle" || i.status === "error");
   // every layout row is re-measured on each update, which turns long batches into dropped frames
   const animateRows = items.length <= 40;
-  const [body, bodyHeight] = useAutoHeight<HTMLDivElement>();
 
   return (
     <>
@@ -210,13 +209,12 @@ export default function Converter({ dragging }: { dragging: boolean }) {
         className={`surface relative overflow-hidden rounded-[1.6rem] transition-[border-color,box-shadow] duration-200 ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}
         aria-label="Files to convert"
       >
-        <m.div initial={false} animate={{ height: bodyHeight }} transition={spring}>
-          <div ref={body} className="relative">
+        <AutoHeight>
             <AnimatePresence mode="popLayout" initial={false}>
               {items.length === 0 ? (
                 <EmptyState dragging={dragging} onPick={pickers.pickFiles} onFolder={pickers.pickFolder} />
               ) : (
-                <m.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+                <m.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.2, delay: 0.08 } }} exit={{ opacity: 0, transition: { duration: 0.12 } }}>
                   <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-5">
                     <p className="tabular text-[0.84rem] text-mute">
                       <span className="font-semibold text-ink">
@@ -243,10 +241,15 @@ export default function Converter({ dragging }: { dragging: boolean }) {
                     </AnimatePresence>
                   </ul>
     
-                  <div className="space-y-4 border-t border-line bg-canvas/40 px-4 pt-4 pb-4 sm:px-5">
-                    {editable && <TargetChips />}
-                    {editable && targets.size > 0 && (
-                      <div>
+                  <div className="border-t border-line bg-canvas/40 px-4 pt-4 pb-4 sm:px-5">
+                    {/* the gaps live inside the reveals, so a row closing takes its spacing with it instead of leaving a jump */}
+                    <Reveal show={editable && items.length > 1}>
+                      <div className="pb-4">
+                        <TargetChips />
+                      </div>
+                    </Reveal>
+                    <Reveal show={editable && targets.size > 0}>
+                      <div className="pb-4">
                         <button
                           type="button"
                           onClick={() => setShowOptions((v) => !v)}
@@ -256,22 +259,17 @@ export default function Converter({ dragging }: { dragging: boolean }) {
                           <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${showOptions ? "" : "-rotate-90"}`} />
                           Options
                         </button>
-                        <AnimatePresence initial={false}>
-                          {showOptions && (
-                            <m.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden px-1">
-                              <OptionsPanel kinds={kinds} targets={targets} />
-                            </m.div>
-                          )}
-                        </AnimatePresence>
+                        <Reveal show={showOptions} className="px-1">
+                          <OptionsPanel kinds={kinds} targets={targets} />
+                        </Reveal>
                       </div>
-                    )}
+                    </Reveal>
                     <ActionBar />
                   </div>
                 </m.div>
               )}
             </AnimatePresence>
-          </div>
-        </m.div>
+        </AutoHeight>
       </section>
     </>
   );

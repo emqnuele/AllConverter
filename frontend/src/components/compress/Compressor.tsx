@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import type { CompressKind } from "@/engine/compress";
 import type { CompressLevel, CompressSettings } from "@/engine/types";
 import { bytes, download } from "@/lib/format";
-import { useAutoHeight } from "@/lib/useAutoHeight";
 import { useCompress } from "@/state/compress";
 import { EmptyState, useFilePickers } from "../Converter";
 import { Field } from "../OptionsPanel";
+import AutoHeight from "../ui/AutoHeight";
+import Reveal from "../ui/Reveal";
 import Select from "../ui/Select";
 import Segmented from "../ui/Segmented";
 import Toggle from "../ui/Toggle";
@@ -113,13 +114,15 @@ function SettingsPanel() {
       <Field label="Exact size" hint={settings.mode === "size" ? undefined : "Fit every file under a limit"}>
         <Toggle checked={settings.mode === "size"} onChange={(v) => set(v ? { mode: "size", target: PRESETS[ORDER.find((k) => kinds.has(k)) ?? "image"][1]! } : { mode: "level" })} label="Compress to an exact size" />
       </Field>
-      <AnimatePresence initial={false} mode="popLayout">
+      {/* the two settings differ in height, so the rows below glide rather than jump when the switch flips */}
+      <AutoHeight>
+        {/* no exit: a leaving copy taken out of the flow made the box measure both settings at once for a frame */}
         {settings.mode === "size" ? (
-          <m.div key="size" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
+          <m.div key="size" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
             <TargetSize kinds={kinds} />
           </m.div>
         ) : (
-          <m.div key="level" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
+          <m.div key="level" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }}>
             <Field label="Compression" hint={LEVEL_HINT[settings.level]} stack>
               <Segmented
                 full
@@ -134,7 +137,7 @@ function SettingsPanel() {
             </Field>
           </m.div>
         )}
-      </AnimatePresence>
+      </AutoHeight>
       {kinds.has("image") && (
         <>
           <Field label="Image format" hint={settings.imageFormat === "same" ? "WebP and AVIF are often half the size" : undefined}>
@@ -282,7 +285,6 @@ export default function Compressor({ dragging }: { dragging: boolean }) {
     if (waiting) setRetune(false);
   }, [waiting]);
   const animateRows = jobs.length <= 40;
-  const [body, bodyHeight] = useAutoHeight<HTMLDivElement>();
   const comparing = jobs.find((j) => j.id === compareId && j.result) ?? null;
 
   return (
@@ -292,13 +294,12 @@ export default function Compressor({ dragging }: { dragging: boolean }) {
         className={`surface relative overflow-hidden rounded-[1.6rem] transition-[border-color,box-shadow] duration-200 ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}
         aria-label="Files to compress"
       >
-        <m.div initial={false} animate={{ height: bodyHeight }} transition={spring}>
-          <div ref={body} className="relative">
+        <AutoHeight>
             <AnimatePresence mode="popLayout" initial={false}>
               {jobs.length === 0 ? (
                 <EmptyState dragging={dragging} onPick={pickers.pickFiles} onFolder={pickers.pickFolder} verb="compress" note="Compressed on your device, never uploaded" />
               ) : (
-                <m.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+                <m.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.2, delay: 0.08 } }} exit={{ opacity: 0, transition: { duration: 0.12 } }}>
                   <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-5">
                     <p className="tabular text-[0.84rem] text-mute">
                       <span className="font-semibold text-ink">
@@ -325,12 +326,16 @@ export default function Compressor({ dragging }: { dragging: boolean }) {
                     </AnimatePresence>
                   </ul>
 
-                  <div className="space-y-3 border-t border-line bg-canvas/40 px-4 pt-2 pb-4 sm:px-5">
-                    {editable && waiting && <SettingsPanel />}
+                  <div className="border-t border-line bg-canvas/40 px-4 pt-2 pb-4 sm:px-5">
+                    <Reveal show={editable && waiting}>
+                      <div className="pb-3">
+                        <SettingsPanel />
+                      </div>
+                    </Reveal>
                     <ActionBar />
-                    {editable && !waiting && (
-                      // once everything is done the result leads; the knobs stay one tap away for another try
-                      <div>
+                    {/* once everything is done the result leads; the knobs stay one tap away for another try */}
+                    <Reveal show={editable && !waiting}>
+                      <div className="pt-3">
                         <button
                           type="button"
                           onClick={() => setRetune((v) => !v)}
@@ -340,21 +345,16 @@ export default function Compressor({ dragging }: { dragging: boolean }) {
                           <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${retune ? "" : "-rotate-90"}`} />
                           Change settings and compress again
                         </button>
-                        <AnimatePresence initial={false}>
-                          {retune && (
-                            <m.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
-                              <SettingsPanel />
-                            </m.div>
-                          )}
-                        </AnimatePresence>
+                        <Reveal show={retune}>
+                          <SettingsPanel />
+                        </Reveal>
                       </div>
-                    )}
+                    </Reveal>
                   </div>
                 </m.div>
               )}
             </AnimatePresence>
-          </div>
-        </m.div>
+        </AutoHeight>
       </section>
       <CompareDialog job={comparing} onClose={() => setCompareId(null)} />
     </>

@@ -19,6 +19,7 @@ import { CompressDirectory, HowItWorks, RelatedCompress } from "./components/com
 import Compressor from "./components/compress/Compressor";
 import { AiDirectory, RelatedAi } from "./components/ai/AiLinks";
 import AiStudio from "./components/ai/AiStudio";
+import PdfDropZone from "./components/pdf/PdfDropZone";
 import { PdfDirectory, RelatedPdfTools } from "./components/pdf/PdfLinks";
 import Converter from "./components/Converter";
 import Faq from "./components/Faq";
@@ -36,8 +37,6 @@ function compressCategory(p: { group: string; slug: string }): string {
 
 const PdfStudio = lazy(() => import("./components/pdf/PdfStudio"));
 const motionFeatures = () => import("@/lib/motionFeatures").then((mod) => mod.default);
-
-const studioPlaceholder = <div className="surface mx-auto h-[19rem] max-w-[56rem] rounded-[1.6rem]" aria-hidden />;
 
 /** The browser chrome follows the page's theme, not only the system's, once the visitor picks one. */
 function syncThemeColor() {
@@ -99,6 +98,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
     [mode, addFiles, addToCompress, addToAi],
   );
   const dragging = useDropTarget(onFiles);
+  const studioPlaceholder = <PdfDropZone tool={route.kind === "pdf" ? (route.tool?.id ?? null) : null} dragging={dragging} />;
   // the reading content steps aside once files arrive, so the list stays the focus
   const showContent = mode === "pdf" || !hasItems;
 

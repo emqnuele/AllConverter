@@ -7,6 +7,7 @@ import { serverSizeError } from "@/engine/server";
 import { bytes, download, seconds, sizeDelta } from "@/lib/format";
 import { useStore, type Item } from "@/state/store";
 import FormatMenu from "./FormatMenu";
+import { ROW_EXIT } from "@/lib/rowMotion";
 
 const ICON = { image: ImageIcon, video: FileVideo, audio: FileAudio, document: FileText, data: Sheet, unknown: FileText };
 
@@ -120,7 +121,7 @@ function FileRow({ item, animateLayout }: { item: Item; animateLayout: boolean }
       layout={animateLayout ? "position" : false}
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, x: -12, transition: { duration: 0.18 } }}
+      exit={ROW_EXIT}
       transition={{ type: "spring", bounce: 0, duration: 0.4 }}
       className="row relative"
     >
