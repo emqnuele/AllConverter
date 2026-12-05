@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { MATTING_MODELS, mattingCached, type MattingQuality } from "@/engine/aiModels";
 import type { CutoutBackground, CutoutSettings, DenoiseStrength } from "@/engine/types";
 import { bytes, download } from "@/lib/format";
-import { useAutoHeight } from "@/lib/useAutoHeight";
 import { useAi } from "@/state/ai";
 import { EmptyState, useFilePickers } from "../Converter";
 import { Field } from "../OptionsPanel";
+import AutoHeight from "../ui/AutoHeight";
+import Reveal from "../ui/Reveal";
 import Segmented from "../ui/Segmented";
 import Toggle from "../ui/Toggle";
 import AiRow from "./AiRow";
@@ -63,12 +64,12 @@ function ModelField() {
           ]}
         />
       </Field>
-      {quality === "best" && phone && (
+      <Reveal show={quality === "best" && phone}>
         <p className="mb-2.5 flex items-start gap-2 rounded-lg bg-sunken px-3 py-2 text-[0.78rem] text-ink-2" role="note" data-testid="phone-warning">
           <Smartphone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-mute" />
           <span>Not recommended on phones: it needs a lot of memory and can be slow or close the tab. Fast works well here.</span>
         </p>
-      )}
+      </Reveal>
     </div>
   );
 }
@@ -91,7 +92,7 @@ function CutoutPanel() {
           ]}
         />
       </Field>
-      {s.background === "color" && (
+      <Reveal show={s.background === "color"}>
         <Field label="Colour">
           <div className="flex items-center gap-1.5">
             {SWATCHES.map((c) => (
@@ -110,7 +111,7 @@ function CutoutPanel() {
             </label>
           </div>
         </Field>
-      )}
+      </Reveal>
       <Field label="Format" hint={s.background === "transparent" ? "PNG and WebP keep the transparency" : undefined}>
         <Segmented
           value={s.format}
@@ -255,7 +256,6 @@ export default function AiStudio({ dragging }: { dragging: boolean }) {
     if (waiting) setRetune(false);
   }, [waiting]);
   const animateRows = jobs.length <= 40;
-  const [body, bodyHeight] = useAutoHeight<HTMLDivElement>();
   const previewing = jobs.find((j) => j.id === previewId && j.result) ?? null;
 
   return (
@@ -265,13 +265,12 @@ export default function AiStudio({ dragging }: { dragging: boolean }) {
         className={`surface relative overflow-hidden rounded-[1.6rem] transition-[border-color,box-shadow] duration-200 ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}
         aria-label="Files for the AI tools"
       >
-        <m.div initial={false} animate={{ height: bodyHeight }} transition={spring}>
-          <div ref={body} className="relative">
+        <AutoHeight>
             <AnimatePresence mode="popLayout" initial={false}>
               {jobs.length === 0 ? (
                 <EmptyState dragging={dragging} onPick={pickers.pickFiles} onFolder={pickers.pickFolder} verb="process" note="The AI runs on your device, nothing is uploaded" />
               ) : (
-                <m.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+                <m.div key="list" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.2, delay: 0.08 } }} exit={{ opacity: 0, transition: { duration: 0.12 } }}>
                   <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-5">
                     <p className="tabular text-[0.84rem] text-mute">
                       <span className="font-semibold text-ink">
@@ -298,11 +297,15 @@ export default function AiStudio({ dragging }: { dragging: boolean }) {
                     </AnimatePresence>
                   </ul>
 
-                  <div className="space-y-3 border-t border-line bg-canvas/40 px-4 pt-2 pb-4 sm:px-5">
-                    {editable && waiting && <SettingsPanel />}
+                  <div className="border-t border-line bg-canvas/40 px-4 pt-2 pb-4 sm:px-5">
+                    <Reveal show={editable && waiting}>
+                      <div className="pb-3">
+                        <SettingsPanel />
+                      </div>
+                    </Reveal>
                     <ActionBar />
-                    {editable && !waiting && (
-                      <div>
+                    <Reveal show={editable && !waiting}>
+                      <div className="pt-3">
                         <button
                           type="button"
                           onClick={() => setRetune((v) => !v)}
@@ -312,21 +315,16 @@ export default function AiStudio({ dragging }: { dragging: boolean }) {
                           <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${retune ? "" : "-rotate-90"}`} />
                           Change settings and run again
                         </button>
-                        <AnimatePresence initial={false}>
-                          {retune && (
-                            <m.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
-                              <SettingsPanel />
-                            </m.div>
-                          )}
-                        </AnimatePresence>
+                        <Reveal show={retune}>
+                          <SettingsPanel />
+                        </Reveal>
                       </div>
-                    )}
+                    </Reveal>
                   </div>
                 </m.div>
               )}
             </AnimatePresence>
-          </div>
-        </m.div>
+        </AutoHeight>
       </section>
       <PreviewDialog job={previewing} onClose={() => setPreviewId(null)} />
     </>

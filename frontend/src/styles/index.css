@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant mac (&:where(.mac, .mac *));
 
 @theme {
   --font-sans: "Outfit Variable", "Outfit", ui-sans-serif, system-ui, sans-serif;
@@ -193,6 +194,21 @@
     }
   }
 
+  /* answers open by height where the browser can animate details; elsewhere they simply appear */
+  @supports selector(::details-content) {
+    .disclosure {
+      interpolate-size: allow-keywords;
+    }
+    .disclosure::details-content {
+      block-size: 0;
+      overflow-y: clip;
+      transition: block-size 0.3s var(--ease-out-soft), content-visibility 0.3s allow-discrete;
+    }
+    .disclosure[open]::details-content {
+      block-size: auto;
+    }
+  }
+
   /* the usual editor checkerboard, so transparent areas read as transparent rather than white */
   .checker {
     background-color: #fff;
@@ -218,6 +234,10 @@
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+  /* a rule of its own: browsers that don't know this pseudo-element would drop a whole list that names it */
+  .disclosure::details-content {
+    transition-duration: 0.01ms !important;
   }
   /* scroll-driven, not time-driven, so the reduced-motion clamp must not stop it */
   .scroll-fade {

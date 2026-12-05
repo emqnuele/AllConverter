@@ -4,6 +4,7 @@ import { memo, useEffect, useRef } from "react";
 import { bytes, download, seconds, sizeDelta } from "@/lib/format";
 import { useCompress, type Job } from "@/state/compress";
 import { Thumb } from "../FileRow";
+import { ROW_EXIT } from "@/lib/rowMotion";
 
 function Meta({ job }: { job: Job }) {
   if (!job.kind) return <span>Can't compress .{job.ext} files yet</span>;
@@ -78,7 +79,7 @@ function CompressRow({ job, animateLayout, onCompare }: { job: Job; animateLayou
       layout={animateLayout ? "position" : false}
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, x: -12, transition: { duration: 0.18 } }}
+      exit={ROW_EXIT}
       transition={{ type: "spring", bounce: 0, duration: 0.4 }}
       className="row relative"
     >

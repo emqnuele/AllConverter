@@ -4,6 +4,7 @@ import { memo, useEffect, useRef } from "react";
 import { bytes, download, seconds } from "@/lib/format";
 import { useAi, type AiJob } from "@/state/ai";
 import { Thumb } from "../FileRow";
+import { ROW_EXIT } from "@/lib/rowMotion";
 
 const VERB = { cutout: "Removing background", denoise: "Removing noise" } as const;
 
@@ -74,7 +75,7 @@ function AiRow({ job, animateLayout, onPreview }: { job: AiJob; animateLayout: b
       layout={animateLayout ? "position" : false}
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, x: -12, transition: { duration: 0.18 } }}
+      exit={ROW_EXIT}
       transition={{ type: "spring", bounce: 0, duration: 0.4 }}
       className="row relative"
       data-testid="ai-row"

@@ -1,5 +1,5 @@
 import * as Comlink from "comlink";
-import { ArrowLeft, Check, Cloud, Download, FileStack, Lock, LockOpen, Plus, ShieldAlert, Undo2, Upload, X } from "lucide-react";
+import { ArrowLeft, Check, Cloud, Download, Lock, LockOpen, Plus, ShieldAlert, Undo2, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { pools } from "@/engine";
@@ -11,6 +11,7 @@ import EditorPanel from "./editor/EditorPanel";
 import PageEditor from "./editor/PageEditor";
 import { EditorContext, useEditorState } from "./editor/useEditor";
 import PageGrid from "./PageGrid";
+import PdfDropZone from "./PdfDropZone";
 import { CompressPanel, ExtractImagesPanel, FillPanel, FlattenPanel, ImagesPanel, MetadataPanel, ProtectPanel, RepairPanel, UnlockPanel } from "./panels/DocPanels";
 import { CropPanel, NupPanel, ResizePanel } from "./panels/LayoutPanels";
 import { ExtractPanel, MergePanel, OrganizePanel, RemovePanel, RotatePanel, SplitPanel } from "./panels/OrganizePanels";
@@ -249,22 +250,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
       <EditorContext.Provider value={editor}>
         <input ref={fileInput} type="file" multiple accept="application/pdf,image/*" hidden onChange={(e) => (e.target.files && void ws.add([...e.target.files]), (e.target.value = ""))} />
         {empty ? (
-          <div className="mx-auto max-w-[56rem]">
-            <button
-              type="button"
-              onClick={() => fileInput.current?.click()}
-              className={`surface group flex w-full flex-col items-center rounded-[1.6rem] px-6 py-16 text-center ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}
-            >
-              <span className={`flex h-20 w-20 items-center justify-center rounded-[22px] transition-colors ${dragging ? "bg-accent text-accent-ink" : "bg-sunken text-ink-2"}`}>
-                {Icon ? <Icon className="h-7 w-7" strokeWidth={1.75} /> : <FileStack className="h-7 w-7" strokeWidth={1.75} />}
-              </span>
-              <span className="mt-7 text-[1.05rem] font-semibold tracking-[-0.01em]">{tool === "merge" ? "Drop the PDFs to merge" : tool === "sign" ? "Drop the PDF to sign" : "Drop PDFs or images here"}</span>
-              <span className="mt-1.5 text-[0.88rem] text-mute">or click to browse</span>
-            </button>
-            <p className="mt-6 flex items-center justify-center gap-1.5 text-[0.78rem] text-faint">
-              <Upload className="h-3.5 w-3.5" /> Everything stays on your device, except adding or removing a password.
-            </p>
-          </div>
+          <PdfDropZone tool={tool} dragging={dragging} onPick={() => fileInput.current?.click()} />
         ) : (
           <section
             className={`surface overflow-clip rounded-[1.6rem] ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}
