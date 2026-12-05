@@ -72,7 +72,7 @@ test("the white background page fills the background with white and saves a jpg"
 test("cleans a voice recording on the device without moving it in time", async ({ page }) => {
   const uploads: string[] = [];
   page.on("request", (r) => r.url().includes("/api/jobs") && uploads.push(r.url()));
-  await page.goto("/ai/remove-audio-noise");
+  await page.goto("/ai/remove-background-noise");
   await addFiles(page, ["voice.wav"]);
   await page.getByRole("button", { name: "Start 1 file" }).click();
   const out = await result(page, "voice.wav");
@@ -96,7 +96,7 @@ test("cleans a voice recording on the device without moving it in time", async (
 });
 
 test("cleans the sound of a video and copies the picture untouched", async ({ page }) => {
-  await page.goto("/ai/remove-video-noise");
+  await page.goto("/ai/remove-noise-from-video");
   await addFiles(page, ["talk.webm", "talk.mp4"]);
   await page.getByRole("button", { name: "Start 2 files" }).click();
   const clean = pcm(input("clean.wav"));
@@ -152,15 +152,14 @@ test("files the tools don't take are flagged instead of failing", async ({ page 
 test("every AI page is prerendered with its own title, description, canonical and structured data", async ({ request }) => {
   const pages: [string, string][] = [
     ["/ai", "AI tools: remove backgrounds and noise"],
-    ["/ai/remove-background", "Remove image background with AI"],
-    ["/ai/transparent-background", "Make a background transparent with AI"],
-    ["/ai/white-background", "Make a photo background white with AI"],
-    ["/ai/change-background-color", "Change photo background color with AI"],
-    ["/ai/blur-background", "Blur a photo background with AI"],
-    ["/ai/remove-audio-noise", "Remove background noise from audio with AI"],
-    ["/ai/remove-video-noise", "Remove background noise from video with AI"],
-    ["/ai/remove-wind-noise", "Remove wind noise from video and audio with AI"],
-    ["/ai/clean-up-voice-recording", "Clean up a voice recording with AI"],
+    ["/ai/remove-background", "Remove background from image with AI"],
+    ["/ai/white-background", "Make background white with AI"],
+    ["/ai/change-background-color", "Change background color with AI"],
+    ["/ai/blur-background", "Blur background with AI"],
+    ["/ai/remove-background-noise", "Remove background noise from audio with AI"],
+    ["/ai/remove-noise-from-video", "Remove noise from video with AI"],
+    ["/ai/remove-wind-noise", "Remove wind noise with AI"],
+    ["/ai/clean-up-audio", "Clean up audio with AI"],
   ];
   const descriptions = new Set<string>();
   for (const [path, title] of pages) {
@@ -185,17 +184,17 @@ test("every AI page is prerendered with its own title, description, canonical an
   for (const [path] of pages) expect(sitemap).toContain(`https://allconverter.emqnuele.dev${path}</loc>`);
   const llms = await (await request.get("/llms.txt")).text();
   expect(llms).toContain("## AI tools");
-  expect(llms).toContain("[Remove wind noise from video and audio](https://allconverter.emqnuele.dev/ai/remove-wind-noise)");
+  expect(llms).toContain("[Remove wind noise](https://allconverter.emqnuele.dev/ai/remove-wind-noise)");
 });
 
 test("converter, compressor and home pages link to the AI tools for the same kind of file", async ({ request }) => {
   const links = async (path: string) => [...(await (await request.get(path)).text()).matchAll(/href="(\/ai[^"]*)"/g)].map((m) => m[1]);
   expect(await links("/convert/heic-to-jpg")).toEqual(expect.arrayContaining(["/ai/remove-background", "/ai/white-background"]));
-  expect(await links("/convert/mov-to-mp4")).toEqual(expect.arrayContaining(["/ai/remove-video-noise", "/ai/remove-wind-noise"]));
-  expect(await links("/compress/wav")).toEqual(expect.arrayContaining(["/ai/remove-audio-noise"]));
+  expect(await links("/convert/mov-to-mp4")).toEqual(expect.arrayContaining(["/ai/remove-noise-from-video", "/ai/remove-wind-noise"]));
+  expect(await links("/compress/wav")).toEqual(expect.arrayContaining(["/ai/remove-background-noise"]));
   expect(await links("/convert/pdf-to-docx")).not.toContain("/ai/remove-background");
   const home = await links("/");
-  expect(home).toEqual(expect.arrayContaining(["/ai", "/ai/remove-background", "/ai/clean-up-voice-recording"]));
+  expect(home).toEqual(expect.arrayContaining(["/ai", "/ai/remove-background", "/ai/clean-up-audio"]));
 });
 
 test("each page starts from its own settings", async ({ page }) => {
@@ -204,14 +203,16 @@ test("each page starts from its own settings", async ({ page }) => {
   await expect(page.getByRole("radio", { name: "Strong" })).toHaveAttribute("aria-checked", "true");
   // moving between pages inside the app applies the next page's settings to the files already there
   await page.evaluate(() => {
-    history.pushState(null, "", "/ai/clean-up-voice-recording");
+    history.pushState(null, "", "/ai/clean-up-audio");
     dispatchEvent(new PopStateEvent("popstate"));
   });
-  await expect(page).toHaveTitle(/^Clean up a voice recording/);
+  await expect(page).toHaveTitle(/^Clean up audio/);
   await expect(page.getByRole("radio", { name: "Light" })).toHaveAttribute("aria-checked", "true");
-  await page.goto("/ai/transparent-background");
+  // the main background remover keeps the canvas, and crop is one switch away
+  await page.goto("/ai/remove-background");
   await addFiles(page, ["astronaut.jpg"]);
-  await expect(page.getByRole("switch", { name: "Crop to the subject" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Transparent" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("switch", { name: "Crop to the subject" })).not.toBeChecked();
 });
 
 test("isolation leaves the existing converter working", async ({ page }) => {

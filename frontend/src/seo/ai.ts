@@ -76,32 +76,22 @@ const DENOISE_FAQ: Record<string, AiFaq> = {
 export const AI_PAGES: AiPage[] = [
   {
     slug: "remove-background",
-    title: "Remove image background",
+    title: "Remove background from image",
     short: "Remove background",
     group: "Images",
     accepts: "image",
-    why: "Cut the subject out of a photo for a product listing, a profile picture, a slide or a sticker, with a transparent background.",
+    why: "A free background remover: cut the subject out of any photo for a product listing, a profile picture, a slide or a sticker, and get a transparent PNG.",
     how: `${MODEL} The edges keep their softness, so the cutout sits naturally on any background, and it is saved as a PNG with transparency.`,
-    faq: [CUTOUT_FAQ.subjects!, CUTOUT_FAQ.quality!, CUTOUT_FAQ.formats!],
-  },
-  {
-    slug: "transparent-background",
-    title: "Make a background transparent",
-    short: "Transparent background",
-    group: "Images",
-    accepts: "image",
-    why: "Turn a photo into a PNG with a see-through background, trimmed to the subject, ready to place on a website, a design or a document.",
-    how: `${MODEL} The background is made fully transparent and the empty margin around the subject is trimmed, so the PNG is no larger than the subject itself.`,
-    preset: { cutout: { background: "transparent", format: "png", crop: true } },
     faq: [
-      { q: "What is the difference from removing the background?", a: "It is the same cutout, already cropped to the subject. Turn Crop to subject off to keep the original canvas size." },
+      CUTOUT_FAQ.subjects!,
+      { q: "How do I make the background transparent?", a: "That is what this page does by default: the background is removed and the result is a PNG whose background is see-through. Turn on Crop to subject to trim the empty margin, or pick WebP for a smaller transparent file." },
+      CUTOUT_FAQ.quality!,
       CUTOUT_FAQ.formats!,
-      CUTOUT_FAQ.batch!,
     ],
   },
   {
     slug: "white-background",
-    title: "Make a photo background white",
+    title: "Make background white",
     short: "White background",
     group: "Images",
     accepts: "image",
@@ -116,7 +106,7 @@ export const AI_PAGES: AiPage[] = [
   },
   {
     slug: "change-background-color",
-    title: "Change photo background color",
+    title: "Change background color",
     short: "Change background color",
     group: "Images",
     accepts: "image",
@@ -131,11 +121,11 @@ export const AI_PAGES: AiPage[] = [
   },
   {
     slug: "blur-background",
-    title: "Blur a photo background",
+    title: "Blur background",
     short: "Blur background",
     group: "Images",
     accepts: "image",
-    why: "Blur a busy background so the person or product in front stands out, like a portrait photo.",
+    why: "Blur the background of a photo so the person or product in front stands out, like a portrait shot.",
     how: `${MODEL} Only the background is softened, like the portrait mode of a phone camera, and the subject is blurred out of it first, so no halo forms around the edges.`,
     preset: { cutout: { background: "blur", format: "jpg" } },
     faq: [
@@ -145,9 +135,9 @@ export const AI_PAGES: AiPage[] = [
     ],
   },
   {
-    slug: "remove-audio-noise",
+    slug: "remove-background-noise",
     title: "Remove background noise from audio",
-    short: "Remove noise from audio",
+    short: "Remove background noise",
     group: "Audio and video",
     accepts: "audio",
     why: "Clean hiss, hum, wind and room noise out of voice memos, podcasts, interviews and lectures.",
@@ -155,8 +145,8 @@ export const AI_PAGES: AiPage[] = [
     faq: [DENOISE_FAQ.kinds!, DENOISE_FAQ.music!, DENOISE_FAQ.formats!],
   },
   {
-    slug: "remove-video-noise",
-    title: "Remove background noise from video",
+    slug: "remove-noise-from-video",
+    title: "Remove noise from video",
     short: "Remove noise from video",
     group: "Audio and video",
     accepts: "video",
@@ -166,7 +156,7 @@ export const AI_PAGES: AiPage[] = [
   },
   {
     slug: "remove-wind-noise",
-    title: "Remove wind noise from video and audio",
+    title: "Remove wind noise",
     short: "Remove wind noise",
     group: "Audio and video",
     accepts: "video",
@@ -180,12 +170,12 @@ export const AI_PAGES: AiPage[] = [
     ],
   },
   {
-    slug: "clean-up-voice-recording",
-    title: "Clean up a voice recording",
-    short: "Clean up voice recordings",
+    slug: "clean-up-audio",
+    title: "Clean up audio",
+    short: "Clean up audio",
     group: "Audio and video",
     accepts: "audio",
-    why: "Make voice memos, voice notes, podcast takes and recorded calls sound clearer, as if recorded in a quieter room.",
+    why: "Make voice memos, podcast takes, interviews and recorded calls sound clearer, as if they were recorded in a quieter room.",
     how: `${RNNOISE} This page starts at a light setting that keeps a little of the room, so the voice sounds natural rather than processed; choose Strong for a noisy place. Everything runs in your browser.`,
     preset: { denoise: { strength: "light" } },
     faq: [
@@ -207,8 +197,8 @@ export function relatedAi(p: AiPage, limit = 8): AiPage[] {
 /** AI tools worth suggesting from a converter or compressor page about the same kind of file. */
 export function aiFor(category: string): AiPage[] {
   if (category === "image") return ["remove-background", "white-background", "blur-background"].map(aiPage);
-  if (category === "video") return ["remove-video-noise", "remove-wind-noise"].map(aiPage);
-  if (category === "audio") return ["remove-audio-noise", "clean-up-voice-recording"].map(aiPage);
+  if (category === "video") return ["remove-noise-from-video", "remove-wind-noise"].map(aiPage);
+  if (category === "audio") return ["remove-background-noise", "clean-up-audio"].map(aiPage);
   return [];
 }
 
