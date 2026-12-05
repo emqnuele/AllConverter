@@ -163,3 +163,76 @@ def test_md_to_docx_structure(client, samples, tmp_path):
     assert "Heading 1" in styles
     assert len(bullets) == 2
     assert len(doc.tables) == 1
+
+
+def start_chunked(client, name: str, size: int, target: str) -> dict:
+    resp = client.post("/api/jobs/chunked", headers={"X-File-Name": name, "X-Target": target, "X-Upload-Length": str(size)})
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+def put_piece(client, job: dict, offset: int, data: bytes):
+    return client.patch(
+        f"/api/jobs/{job['id']}/content", params={"token": job["token"]}, content=data, headers={"X-Upload-Offset": str(offset)},
+    )
+
+
+def wait_done(client, job: dict) -> dict:
+    deadline = time.time() + 90
+    while time.time() < deadline:
+        state = client.get(f"/api/jobs/{job['id']}", params={"token": job["token"]}).json()
+        if state["status"] in ("done", "error"):
+            return state
+        time.sleep(0.1)
+    raise AssertionError(state)
+
+
+def test_chunked_upload(client, samples):
+    data = samples["mp4"].read_bytes()
+    job = start_chunked(client, "clip.mp4", len(data), "mkv")
+    assert client.get(f"/api/jobs/{job['id']}", params={"token": job["token"]}).json()["status"] == "uploading"
+
+    pieces = [data[i:i + 10_000] for i in range(0, len(data), 10_000)]
+    offset = 0
+    for piece in pieces:
+        resp = put_piece(client, job, offset, piece)
+        assert resp.status_code == 200, resp.text
+        offset = resp.json()["received"]
+    assert offset == len(data)
+    assert wait_done(client, job)["status"] == "done"
+    assert client.get(f"/api/jobs/{job['id']}/result", params={"token": job["token"]}).content
+
+
+def test_chunked_upload_reports_offset_on_mismatch(client, samples):
+    data = samples["png"].read_bytes()
+    job = start_chunked(client, "a.png", len(data), "jpg")
+    assert put_piece(client, job, 0, data[:100]).status_code == 200
+    # a retry of a piece the server already holds
+    resp = put_piece(client, job, 0, data[:100])
+    assert resp.status_code == 409
+    assert resp.headers["X-Upload-Offset"] == "100"
+    assert put_piece(client, job, 100, data[100:]).status_code == 200
+    assert wait_done(client, job)["status"] == "done"
+
+
+def test_chunked_upload_rejects_extra_bytes(client, samples):
+    data = samples["png"].read_bytes()
+    job = start_chunked(client, "a.png", len(data), "jpg")
+    assert put_piece(client, job, 0, data + b"extra").status_code == 413
+    # the rejected piece leaves nothing behind, so the same offset works again
+    assert put_piece(client, job, 0, data).status_code == 200
+    assert wait_done(client, job)["status"] == "done"
+    assert put_piece(client, job, len(data), b"").status_code == 409
+
+
+def test_chunked_upload_validates_up_front(client):
+    headers = {"X-File-Name": "a.png", "X-Target": "jpg"}
+    assert client.post("/api/jobs/chunked", headers={**headers, "X-Upload-Length": "0"}).status_code == 400
+    assert client.post("/api/jobs/chunked", headers={**headers, "X-Upload-Length": str(2 ** 40)}).status_code == 413
+    assert client.post("/api/jobs/chunked", headers={**headers, "X-Target": "mp3", "X-Upload-Length": "10"}).status_code == 422
+
+
+def test_chunked_upload_requires_token(client):
+    job = start_chunked(client, "a.png", 10, "jpg")
+    resp = client.patch(f"/api/jobs/{job['id']}/content", params={"token": "nope"}, content=b"x", headers={"X-Upload-Offset": "0"})
+    assert resp.status_code == 403

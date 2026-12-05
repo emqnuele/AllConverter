@@ -121,6 +121,14 @@ docker run --rm -p 8000:8000 allconverter
 
 Jobs live in `/app/jobs` and are temporary, so no volume is needed. To add OCR languages, set the build argument `OCR_LANGS`, for example `eng ita deu`.
 
+### Cloudflare
+
+The app works behind Cloudflare's proxy. Uploads over 64 MiB are sent in pieces (`POST /api/jobs/chunked`, then `PATCH /api/jobs/{id}/content`), so the 100 MB request body limit of the free plan never applies, and progress arrives over a stream with keep-alives, so long conversions never hit the 100 second timeout.
+
+- Set `TRUSTED_PROXY_HOPS=2` when the domain is proxied (Cloudflare, then Traefik), or every visitor behind one Cloudflare node shares a rate limit.
+- Accept traffic on ports 80 and 443 only from [Cloudflare's addresses](https://www.cloudflare.com/ips/), or use Cloudflare Tunnel, otherwise the server can still be reached directly by its IP.
+- An IP that was ever published in a DNS-only record stays in DNS history services; move to a new one if hiding it matters.
+
 If you deploy on another domain, change `SITE_URL` in `frontend/src/seo/catalog.ts` so canonical links and the sitemap point to it.
 
 ## Configuration

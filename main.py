@@ -111,8 +111,12 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=cors_origins,
         allow_credentials=False,
-        allow_methods=["GET", "HEAD", "POST", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "X-Requested-With", "X-File-Name", "X-Target", "X-Operation", "X-Job-Options"],
+        allow_methods=["GET", "HEAD", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Content-Type", "X-Requested-With", "X-File-Name", "X-Target", "X-Operation", "X-Job-Options",
+            "X-Upload-Length", "X-Upload-Offset",
+        ],
+        expose_headers=["X-Upload-Offset"],
     )
 
     prefix = "/api"

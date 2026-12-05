@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from app.config import settings
 
-Status = Literal["queued", "running", "done", "error"]
+Status = Literal["uploading", "queued", "running", "done", "error"]
 _ID_RE = re.compile(r"^[a-f0-9]{32}$")
 _UNSAFE_NAME = re.compile(r"[^\w.\- ()\[\]]+", re.UNICODE)
 
@@ -35,6 +35,8 @@ class JobState:
     out_name: str | None = None
     size: int | None = None
     error: str | None = None
+    # announced size of a file that arrives in pieces; none for single request uploads
+    upload_size: int | None = None
     created: float = field(default_factory=time.time)
     updated: float = field(default_factory=time.time)
 
