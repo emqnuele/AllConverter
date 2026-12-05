@@ -1,6 +1,7 @@
-import { ChevronDown, Plus } from "lucide-react";
+import { ChevronDown, Plus, Smartphone } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
+import { MATTING_MODELS, mattingCached, type MattingQuality } from "@/engine/aiModels";
 import type { CutoutBackground, CutoutSettings, DenoiseStrength } from "@/engine/types";
 import { bytes, download } from "@/lib/format";
 import { useAutoHeight } from "@/lib/useAutoHeight";
@@ -22,11 +23,62 @@ const STRENGTH_HINT: Record<DenoiseStrength, string> = {
   strong: "Silence between words; best for loud noise",
 };
 
+const HEAVY_MB = Math.round(MATTING_MODELS.best.bytes / 1e6 / 10) * 10;
+
+function isPhone(): boolean {
+  const ua = navigator as Navigator & { userAgentData?: { mobile: boolean } };
+  return ua.userAgentData?.mobile ?? /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent);
+}
+
+// rechecked after each finished file, since that is when a first download lands in the cache
+function useCached(quality: MattingQuality): boolean | null {
+  const [cached, setCached] = useState<boolean | null>(null);
+  const done = useAi((st) => st.jobs.some((j) => j.tool === "cutout" && j.status === "done"));
+  useEffect(() => {
+    let live = true;
+    void mattingCached(quality).then((v) => live && setCached(v));
+    return () => {
+      live = false;
+    };
+  }, [quality, done]);
+  return cached;
+}
+
+function ModelField() {
+  const quality = useAi((st) => st.cutout.quality);
+  const set = useAi((st) => st.setCutout);
+  const cached = useCached("best");
+  const [phone] = useState(isPhone);
+  const hint = quality === "fast" ? "Quick, and light enough for any device" : cached ? "Sharper on hair and glass; already downloaded" : `Sharper on hair and glass; downloads about ${HEAVY_MB} MB once`;
+  return (
+    <div>
+      <Field label="Model" hint={hint} stack>
+        <Segmented
+          full
+          value={quality}
+          onChange={(v) => set({ quality: v as MattingQuality })}
+          options={[
+            { value: "fast", label: "Fast" },
+            { value: "best", label: "High quality" },
+          ]}
+        />
+      </Field>
+      {quality === "best" && phone && (
+        <p className="mb-2.5 flex items-start gap-2 rounded-lg bg-sunken px-3 py-2 text-[0.78rem] text-ink-2" role="note" data-testid="phone-warning">
+          <Smartphone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-mute" />
+          <span>Not recommended on phones: it needs a lot of memory and can be slow or close the tab. Fast works well here.</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
 function CutoutPanel() {
   const s = useAi((st) => st.cutout);
   const set = useAi((st) => st.setCutout);
   return (
     <div className="divide-y divide-line">
+      <ModelField />
       <Field label="Background" stack>
         <Segmented
           full

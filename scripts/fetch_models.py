@@ -1,11 +1,17 @@
 """Downloads the AI models the browser runs and prepares them for the web.
 
-The background removal model is ISNet general use (DIS, Apache-2.0), from the rembg release that mirrors it.
+The fast background removal model is ISNet general use (DIS, Apache-2.0), from the rembg release that mirrors it.
 Its convolution weights are quantized to 8 bits, which cuts the download from 178 MB to 44 MB with mattes that
-are indistinguishable from the original. The browser fetches the result from this site once and caches it.
+are indistinguishable from the original. It is written in a canonical form, so the same file comes out on every
+platform and its hash can be checked.
 
-The result is written in a canonical form, so the same file comes out on every platform and its hash can be checked.
-Brotli and gzip copies are written next to it, which the server sends instead: 29 MB on the wire rather than 44.
+The high quality model is BiRefNet lite (MIT), in the browser exports of clevr.tools (MIT): its deformable
+convolutions are rewritten so onnxruntime-web can run them, and its weights are stored in half precision.
+The 768 pixel file serves both WebGPU and the CPU, and is used as published: the 512 pixel one is faster on the
+CPU but misses whole subjects on some photos.
+
+The browser fetches a model from this site once and caches it. Brotli and gzip copies are written next to each
+model, which the server sends instead.
 
 Run with: uv run --with onnxruntime==1.32.0 --with onnx==1.23.2 --with sympy --with brotli==1.2.1 python scripts/fetch_models.py [out_dir]
 The default out_dir is frontend/public/models, which the dev server and the build both serve.
@@ -22,14 +28,25 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# a pinned commit, so the files behind the urls cannot change under the hashes
+BIREFNET = "https://huggingface.co/clevr-tools/birefnet-lite-web/resolve/f01535dcce4c28a8688ee631ca15719b779b3f86"
+
+# keep the out names in step with MATTING_MODELS in frontend/src/engine/aiModels.ts
 MODELS = [
     {
         "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
         "sha256": "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
-        # keep in step with MATTING_MODEL in frontend/src/engine/workers/models.ts
         "out": "isnet-general-use-q8-v1.onnx",
+        "quantize": True,
         # the canonical file is reproducible, so a different hash means the tooling changed and the mattes need a new look
         "out_sha256": "faaa676d2e2002c4e0b1b9b5fd5ded8c239172b58422f92c880a953da45ce3ff",
+    },
+    {
+        "url": f"{BIREFNET}/birefnet_lite_768_fp16w.onnx",
+        "sha256": "120ac2a3a0830a7156b5a3074d07000e0220def3b9ca68d55626b6c90a5e9b61",
+        "out": "birefnet-lite-768-v1.onnx",
+        "quantize": False,
+        "out_sha256": "120ac2a3a0830a7156b5a3074d07000e0220def3b9ca68d55626b6c90a5e9b61",
     },
 ]
 
@@ -145,13 +162,16 @@ def main() -> None:
             raw = Path(tmp) / "model.onnx"
             print(f"downloading {model['url']}")
             download(model["url"], model["sha256"], raw)
-            print(f"quantizing into {dest}")
-            done = Path(tmp) / "model.q8.onnx"
-            quantize(raw, done)
-            canonicalize(done)
+            if model["quantize"]:
+                print(f"quantizing into {dest}")
+                done = Path(tmp) / "model.q8.onnx"
+                quantize(raw, done)
+                canonicalize(done)
+            else:
+                done = raw
             got = sha256_of(done)
             if got != model["out_sha256"]:
-                raise SystemExit(f"the quantized model differs from the reviewed one ({got}); check the onnxruntime and onnx versions")
+                raise SystemExit(f"{dest.name} differs from the reviewed file ({got}); check the onnxruntime and onnx versions")
             # copies of an older file would be served in place of the new one
             for suffix, _, _ in COMPRESSED:
                 dest.with_name(dest.name + suffix).unlink(missing_ok=True)

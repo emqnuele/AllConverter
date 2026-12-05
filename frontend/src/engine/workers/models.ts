@@ -1,20 +1,12 @@
 /// <reference lib="webworker" />
 // AI models are large, so they are fetched once from this site and kept in Cache Storage for every later visit
 
+import { MODEL_CACHE, type ModelSpec } from "../aiModels";
 import type { ProgressFn } from "../types";
-
-const CACHE = "allconverter-models-v1";
-
-export interface ModelSpec {
-  /** served by this site under /models; the name carries a version so a new model never hits a stale cache */
-  url: string;
-  /** shown while the model downloads, and used when the server sends no length */
-  bytes: number;
-}
 
 async function fromCache(url: string): Promise<ArrayBuffer | null> {
   try {
-    const hit = await (await caches.open(CACHE)).match(url);
+    const hit = await (await caches.open(MODEL_CACHE)).match(url);
     return hit ? await hit.arrayBuffer() : null;
   } catch {
     // private windows and some embedded browsers have no cache storage
@@ -24,7 +16,7 @@ async function fromCache(url: string): Promise<ArrayBuffer | null> {
 
 async function store(url: string, body: Uint8Array) {
   try {
-    const cache = await caches.open(CACHE);
+    const cache = await caches.open(MODEL_CACHE);
     await cache.put(url, new Response(body as BlobPart, { headers: { "Content-Type": "application/octet-stream", "Content-Length": String(body.byteLength) } }));
     // earlier model versions are dead weight once a new one is stored
     const current = new URL(url, self.location.href).pathname;
@@ -68,6 +60,3 @@ export async function loadModel(spec: ModelSpec, progress: ProgressFn, span = 0.
   await store(spec.url, bytes);
   return bytes.buffer as ArrayBuffer;
 }
-
-/** ISNet (DIS, Apache-2.0), general use weights, with its convolutions quantized to 8 bits: a quarter of the size, the same mattes. */
-export const MATTING_MODEL: ModelSpec = { url: "/models/isnet-general-use-q8-v1.onnx", bytes: 44_344_797 };
