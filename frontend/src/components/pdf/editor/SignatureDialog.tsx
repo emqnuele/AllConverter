@@ -88,14 +88,24 @@ function DrawPad({ ink, onReady }: { ink: string; onReady(fn: (() => Promise<Blo
   const last = useRef<{ x: number; y: number; mx: number; my: number } | null>(null);
   const [empty, setEmpty] = useState(true);
 
+  // the pad mounts before the dialog opens, when it has no size yet, so it is sized whenever layout gives it one
   useEffect(() => {
     const c = canvas.current!;
-    const k = Math.min(3, devicePixelRatio || 1);
-    c.width = c.clientWidth * k;
-    c.height = c.clientHeight * k;
-    const ctx = c.getContext("2d")!;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
+    const fit = () => {
+      const k = Math.min(3, devicePixelRatio || 1);
+      const w = Math.round(c.clientWidth * k);
+      const h = Math.round(c.clientHeight * k);
+      if (!w || !h || (w === c.width && h === c.height)) return;
+      // resizing wipes a canvas, so strokes already drawn are carried over
+      const prior = c.width && c.height ? new OffscreenCanvas(c.width, c.height) : null;
+      prior?.getContext("2d")!.drawImage(c, 0, 0);
+      c.width = w;
+      c.height = h;
+      if (prior) c.getContext("2d")!.drawImage(prior, 0, 0, w, h);
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(c);
+    return () => ro.disconnect();
   }, []);
 
   useEffect(() => onReady(empty ? null : () => trimmed(canvas.current!)), [empty, onReady]);
@@ -126,6 +136,8 @@ function DrawPad({ ink, onReady }: { ink: string; onReady(fn: (() => Promise<Blo
     // pressure from pens thickens the stroke; mice and fingers report 0.5
     ctx.lineWidth = (canvas.current!.width / 150) * (0.6 + (e.pressure || 0.5) * 0.8);
     ctx.strokeStyle = ink;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     ctx.beginPath();
     ctx.moveTo(l.mx, l.my);
     ctx.quadraticCurveTo(l.x, l.y, mx, my);
