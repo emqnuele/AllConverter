@@ -14,7 +14,7 @@ export async function fetchCapabilities(): Promise<Capabilities | null> {
 }
 
 interface JobState {
-  status: "queued" | "running" | "done" | "error";
+  status: "uploading" | "queued" | "running" | "done" | "error";
   progress: number;
   stage: string;
   out_name: string | null;
@@ -22,27 +22,107 @@ interface JobState {
   error: string | null;
 }
 
-function upload(file: Blob, name: string, target: string, operation: string, options: JobOptions, progress: ProgressFn, signal?: AbortSignal) {
-  return new Promise<{ id: string; token: string }>((resolve, reject) => {
+interface Job {
+  id: string;
+  token: string;
+}
+
+// cloudflare rejects request bodies over 100 MB, so larger files go up in pieces below that
+const CHUNK_SIZE = 64 * 1024 * 1024;
+const CHUNK_RETRIES = 4;
+
+class RequestFailed extends Error {
+  constructor(message: string, readonly status: number, readonly offset: number | null = null) {
+    super(message);
+    this.name = "RequestFailed";
+  }
+
+  /** Network drops, server hiccups and a piece still in flight are worth another try. */
+  get retryable(): boolean {
+    return this.status === 0 || this.status === 409 || this.status >= 500;
+  }
+}
+
+function send<T>(
+  method: string,
+  url: string,
+  body: Blob | null,
+  headers: Record<string, string>,
+  expected: number,
+  onSent: (loaded: number) => void,
+  signal?: AbortSignal,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) return reject(new Cancelled());
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/jobs");
-    xhr.setRequestHeader("X-Requested-With", "AllConverter");
-    xhr.setRequestHeader("Content-Type", "application/octet-stream");
-    xhr.setRequestHeader("X-File-Name", encodeURIComponent(name));
-    xhr.setRequestHeader("X-Target", target);
-    xhr.setRequestHeader("X-Operation", operation);
-    // options can hold passwords, so they travel in a header rather than the url
-    xhr.setRequestHeader("X-Job-Options", encodeURIComponent(JSON.stringify(toServerOptions(options))));
-    xhr.upload.onprogress = (e) => e.lengthComputable && progress(e.loaded / e.total, "uploading");
+    xhr.open(method, url);
+    for (const [k, v] of Object.entries({ ...HEADERS, ...headers })) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => onSent(e.loaded);
     xhr.onload = () => {
-      if (xhr.status === 202) resolve(JSON.parse(xhr.responseText));
-      else reject(new Error(detail(xhr.responseText) ?? `Server error ${xhr.status}`));
+      if (xhr.status === expected) return resolve(JSON.parse(xhr.responseText) as T);
+      const offset = xhr.getResponseHeader("X-Upload-Offset");
+      reject(new RequestFailed(detail(xhr.responseText) ?? `Server error ${xhr.status}`, xhr.status, offset === null ? null : Number(offset)));
     };
-    xhr.onerror = () => reject(new Error("Network error while uploading."));
+    xhr.onerror = () => reject(new RequestFailed("Network error while uploading.", 0));
     xhr.onabort = () => reject(new Cancelled());
     signal?.addEventListener("abort", () => xhr.abort(), { once: true });
-    xhr.send(file);
+    xhr.send(body);
   });
+}
+
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Cancelled());
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(timer);
+      reject(new Cancelled());
+    }, { once: true });
+  });
+}
+
+function jobUrl(job: Job, suffix = ""): string {
+  return `/api/jobs/${job.id}${suffix}?token=${encodeURIComponent(job.token)}`;
+}
+
+function removeJob(job: Job): void {
+  void fetch(jobUrl(job), { method: "DELETE", headers: HEADERS }).catch(() => {});
+}
+
+async function upload(file: Blob, name: string, target: string, operation: string, options: JobOptions, progress: ProgressFn, signal?: AbortSignal): Promise<Job> {
+  const headers = {
+    "Content-Type": "application/octet-stream",
+    "X-File-Name": encodeURIComponent(name),
+    "X-Target": target,
+    "X-Operation": operation,
+    // options can hold passwords, so they travel in a header rather than the url
+    "X-Job-Options": encodeURIComponent(JSON.stringify(toServerOptions(options))),
+  };
+  const sent = (loaded: number) => progress(Math.min(1, loaded / (file.size || 1)), "uploading");
+  if (file.size <= CHUNK_SIZE) return send<Job>("POST", "/api/jobs", file, headers, 202, sent, signal);
+
+  const job = await send<Job>("POST", "/api/jobs/chunked", null, { ...headers, "X-Upload-Length": String(file.size) }, 201, () => {}, signal);
+  try {
+    let offset = 0;
+    let failures = 0;
+    while (offset < file.size) {
+      const start = offset;
+      try {
+        const piece = file.slice(start, start + CHUNK_SIZE);
+        offset = (await send<{ received: number }>("PATCH", jobUrl(job, "/content"), piece, { "X-Upload-Offset": String(start) }, 200, (n) => sent(start + n), signal)).received;
+        failures = 0;
+      } catch (e) {
+        if (!(e instanceof RequestFailed) || !e.retryable || ++failures > CHUNK_RETRIES) throw e;
+        // after a dropped connection the server says where it actually stopped
+        if (e.offset !== null) offset = e.offset;
+        await wait(500 * 2 ** failures, signal);
+      }
+    }
+  } catch (e) {
+    removeJob(job);
+    throw e;
+  }
+  return job;
 }
 
 function detail(body: string): string | null {
@@ -152,16 +232,15 @@ async function convertOnServerNow(
   signal?: AbortSignal,
 ): Promise<WorkerResult & { outName: string | null }> {
   const job = await upload(file, name, target, operation, options, (p, s) => progress(p * 0.3, s), signal);
-  const cleanup = () => fetch(`/api/jobs/${job.id}?token=${encodeURIComponent(job.token)}`, { method: "DELETE", headers: HEADERS }).catch(() => {});
   try {
     const state = await follow(job.id, job.token, (p, s) => progress(0.3 + p * 0.6, s), signal);
     if (state.status === "error") throw new Error(state.error ?? "Conversion failed on the server.");
-    const blob = await download(`/api/jobs/${job.id}/result?token=${encodeURIComponent(job.token)}`, state.size, (p, s) => progress(0.9 + p * 0.1, s), signal);
+    const blob = await download(jobUrl(job, "/result"), state.size, (p, s) => progress(0.9 + p * 0.1, s), signal);
     const outName = state.out_name;
     const ext = outName?.endsWith(".zip") ? outName.split(".").slice(-2).join(".") : undefined;
     return { blob, ext, outName };
   } finally {
     // results are not kept server side once the browser holds them
-    void cleanup();
+    removeJob(job);
   }
 }
