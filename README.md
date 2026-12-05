@@ -12,6 +12,7 @@
 - **Spreadsheets and data.** XLSX, XLS, ODS, Numbers, CSV with any delimiter, TSV, JSON with nested fields flattened, XML.
 - **Compression.** Makes images, GIFs, PDFs, video, audio, Word and PowerPoint files smaller, by quality level or to an exact size such as 100 KB or 10 MB, with a before and after slider for images. Nothing is uploaded, and a file that can't get smaller comes back untouched.
 - **PDF tools.** Over twenty tools that chain on one document: merge with bookmarks, split, organize, rotate, delete and extract pages, edit (text, images, shapes, white-out), sign (draw, type or upload), redact for real, fill and flatten forms, watermark, page numbers, crop with automatic margin trimming, page size, pages per sheet, metadata, repair, extract images, compress, protect with permissions and unlock. Every step can be undone.
+- **AI tools.** Removes the background from photos (transparent, any colour or blurred like portrait mode) and the noise from voice recordings and videos. The models run in the browser, so photos and recordings are never uploaded.
 - **Batches.** Drop hundreds of files or whole folders, pick one format for all, download everything as one ZIP. Previews are made only for the rows on screen, and the ZIP is streamed to disk so a batch of large videos never has to fit in memory.
 - **Privacy switch.** Turn the server off in settings and no file ever leaves the device.
 - **Installs as an app.** Once installed it opens files from the operating system ("Open with AllConverter"), and works offline for every engine it has already loaded.
@@ -47,6 +48,14 @@ Each kind of file gets the technique the best dedicated tools use, running on th
 
 For exact sizes, images bisect the quality to the highest level that fits and scale down only when even low quality would not; PDFs, GIFs and Office files step through stronger levels until one fits.
 
+### AI tools
+
+Both tools run on the device and fit the same queue, preview and ZIP flow as the rest of the app. Drop photos and recordings together: each file gets the tool that fits it.
+
+- **Background removal** runs [ISNet](https://github.com/xuebinqin/DIS) (general use weights, Apache-2.0) with onnxruntime-web in a worker. The model's convolutions are quantized to 8 bits by `scripts/fetch_models.py`, which takes it from 178 MB to 45 MB with mattes indistinguishable from the original; the script checks the hash of both the download and the result. The site serves the model itself under `/models`, the browser keeps it in Cache Storage, so it is downloaded once. The predicted matte is scaled to the photo's own size, and the subject is composited on transparency, a colour or a blurred copy of the photo, optionally cropped to the subject.
+- **Noise removal** runs [RNNoise](https://github.com/xiph/rnnoise) (BSD-3) compiled to WebAssembly inside the media worker. Mediabunny decodes and resamples the sound to 48 kHz, RNNoise cleans each channel in 10 ms frames, and its 20 ms latency is trimmed off so the sound stays in sync. For videos the picture is copied as it is. Formats the browser can't read (WMA, AVI, AIFF) or encode go to the server, where FFmpeg's spectral denoiser is told the noise floor measured in the recording's quietest moments, and its own 25 ms delay is cut off too.
+- **Threads.** The server sends `Cross-Origin-Opener-Policy` and `Cross-Origin-Embedder-Policy`, which every resource allows since the site loads nothing from other origins. The page is then cross-origin isolated, and onnxruntime runs on several threads: about 2.5 times faster on four cores.
+
 ### PDF tools
 
 The studio keeps the document as a list of page references into the files you dropped, so reordering, rotating, duplicating and deleting are instant and undoable; pages are only copied into a new file when a tool runs or you save. A tool that returns a PDF replaces the document, one undo step away, so tools chain.
@@ -61,7 +70,7 @@ The studio keeps the document as a list of page references into the files you dr
 | Layer | Technology |
 |---|---|
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, Motion, Zustand, Comlink |
-| On-device engines | mediabunny, jSquash, pdf.js, pdf-lib, SheetJS, mammoth, fflate |
+| On-device engines | mediabunny, jSquash, pdf.js, pdf-lib, SheetJS, mammoth, fflate, onnxruntime-web, RNNoise |
 | API | FastAPI, Uvicorn, Pydantic |
 | Server engines | FFmpeg, LibreOffice, Pandoc, PyMuPDF, pymupdf4llm, pdf2docx, WeasyPrint, Pillow, Tesseract |
 
@@ -90,6 +99,12 @@ npm --prefix frontend run dev
 
 Open http://localhost:5173. The dev server proxies `/api` to the API on port 8000.
 
+The background removal model is not in the repository. Fetch and quantize it once into `frontend/public/models` (the Docker build does this on its own):
+
+```bash
+npm --prefix frontend run models
+```
+
 Tests and type checks:
 
 ```bash
@@ -98,6 +113,12 @@ uv run pytest
 
 ```bash
 npm --prefix frontend run typecheck
+```
+
+End to end tests drive the production build, served by the real API, in Chromium. They need ffmpeg, the model and a build:
+
+```bash
+npm --prefix frontend run build && npm --prefix frontend run e2e
 ```
 
 ## Production
@@ -156,11 +177,13 @@ app/
 frontend/
   src/engine/              routing between engines, worker pools, server client
   src/engine/workers/      image, media, office and pdf workers, shared codecs, compression
-  src/components/          converter, compressor, PDF tools, shared UI
+  src/components/          converter, compressor, PDF tools, AI tools, shared UI
   src/seo/                 page catalog shared by the app and the prerenderer
   scripts/prerender.mjs    writes one static page per route after the build
   scripts/compress.mjs     writes brotli and gzip copies of every asset
 scripts/brand_assets.py    renders the icons and the social preview image
+scripts/fetch_models.py    downloads, checks and quantizes the AI models
+frontend/e2e/              end to end tests against the production build
 tests/                     API, converter and static serving tests
 .github/workflows/ci.yml   tests, type checks, build and docker image on every push
 ```

@@ -10,10 +10,12 @@
 jobs
 tests
 scripts
+!scripts/fetch_models.py
 frontend/node_modules
 frontend/dist
 frontend/dist-ssr
 frontend/public/pdfjs
+frontend/public/models
 frontend/public/__test__
 *.md
 !README.md

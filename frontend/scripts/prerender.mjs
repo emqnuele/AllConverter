@@ -56,6 +56,7 @@ AllConverter is a free web app that converts and compresses files. Most conversi
 - Documents: PDF, Word (DOCX), ODT, RTF, Markdown, HTML, EPUB, PowerPoint to PDF
 - Spreadsheets and data: XLSX, XLS, ODS, Numbers, CSV, TSV, JSON, XML
 - Compression: images (JPG, PNG, WebP, GIF, HEIC), PDF, video, audio, Word and PowerPoint, by quality level or to an exact size such as 100 KB, all on the device
+- AI tools, running in the browser: remove the background from photos (transparent, a solid colour or blurred) and remove background noise from audio and video recordings
 - PDF tools: merge, split, organize, rotate, delete and extract pages, edit, sign, redact, fill forms, watermark, page numbers, crop, page size, pages per sheet, metadata, repair, flatten, extract images, compress, password protect and unlock
 
 ## Pages

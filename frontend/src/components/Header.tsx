@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "@/lib/router";
 import Settings from "./Settings";
 
-export type Mode = "convert" | "compress" | "pdf";
+export type Mode = "convert" | "compress" | "pdf" | "ai";
 
 function LogoMark() {
   return (
@@ -19,6 +19,7 @@ const MODES: { id: Mode; label: string; short: string; href: string }[] = [
   { id: "convert", label: "Convert", short: "Convert", href: "/" },
   { id: "compress", label: "Compress", short: "Compress", href: "/compress" },
   { id: "pdf", label: "PDF tools", short: "PDF", href: "/pdf" },
+  { id: "ai", label: "AI tools", short: "AI", href: "/ai" },
 ];
 
 export default function Header({ mode, onToggleTheme, onHome }: { mode: Mode; onToggleTheme(): void; onHome(): void }) {

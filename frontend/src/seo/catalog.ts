@@ -3,6 +3,7 @@ import { LABEL, categoryOf } from "../engine/formats";
 import { runsLocally } from "../engine/routes";
 import { sizeLimit } from "../lib/format";
 import { COMPRESS_PAGES, compressHeading, compressPath, compressTitle, findCompressPage, type CompressPage } from "./compress";
+import { AI_PAGES, aiPath, findAiPage, type AiPage } from "./ai";
 import { PDF_PAGES, findPdfTool, pdfToolPath, type PdfTool } from "./pdf";
 
 export const SITE_URL = "https://allconverter.emqnuele.dev";
@@ -71,7 +72,13 @@ export const pairSlug = (p: Pair) => `${p.from}-to-${p.to}`;
 export const pairPath = (p: Pair) => `/convert/${pairSlug(p)}`;
 export const findPair = (slug: string) => PAIRS.find((p) => pairSlug(p) === slug) ?? null;
 
-export type Route = { kind: "home" } | { kind: "pdf"; tool: PdfTool | null } | { kind: "pair"; pair: Pair } | { kind: "compress"; page: CompressPage | null } | { kind: "notfound" };
+export type Route =
+  | { kind: "home" }
+  | { kind: "pdf"; tool: PdfTool | null }
+  | { kind: "pair"; pair: Pair }
+  | { kind: "compress"; page: CompressPage | null }
+  | { kind: "ai"; page: AiPage | null }
+  | { kind: "notfound" };
 
 export function parseRoute(path: string): Route {
   const clean = path.replace(/\/+$/, "") || "/";
@@ -81,6 +88,12 @@ export function parseRoute(path: string): Route {
   if (t) {
     const tool = findPdfTool(t[1]!);
     return tool ? { kind: "pdf", tool } : { kind: "notfound" };
+  }
+  if (clean === "/ai") return { kind: "ai", page: null };
+  const a = /^\/ai\/([a-z0-9-]+)$/.exec(clean);
+  if (a) {
+    const page = findAiPage(a[1]!);
+    return page ? { kind: "ai", page } : { kind: "notfound" };
   }
   if (clean === "/compress") return { kind: "compress", page: null };
   const c = /^\/compress\/([a-z0-9-]+)$/.exec(clean);
@@ -95,6 +108,7 @@ export function parseRoute(path: string): Route {
 
 export function routePath(r: Route): string {
   if (r.kind === "compress") return compressPath(r.page);
+  if (r.kind === "ai") return aiPath(r.page);
   if (r.kind === "pdf") return pdfToolPath(r.tool);
   return r.kind === "home" ? "/" : r.kind === "pair" ? pairPath(r.pair) : "/404";
 }
@@ -242,6 +256,44 @@ export function compressFaq(p: CompressPage): Faq[] {
   ];
 }
 
+export const AI_FAQ: Faq[] = [
+  {
+    q: "Are my files uploaded?",
+    a: "No. Background removal and noise removal run inside your browser, so photos and recordings never leave your device. Only an audio or video format the browser can't open, such as WMA or AVI, is cleaned on the server, and only if the server is turned on in settings; it is deleted right after.",
+  },
+  {
+    q: "Why is there a download the first time?",
+    a: "Background removal uses an AI model of about 45 MB. It is downloaded from this site once and stored on your device, so later images start straight away, even offline. Noise removal uses a much smaller model that loads in an instant.",
+  },
+  {
+    q: "Can I process many files at once?",
+    a: "Yes. Drop photos and recordings together: pictures get their background removed, audio and video get their noise removed. Save the results one by one or all together as a ZIP.",
+  },
+  {
+    q: "Does it work on any device?",
+    a: "It works in any recent browser on a computer, tablet or phone. Larger photos and long recordings simply take a little longer on slower devices.",
+  },
+  {
+    q: "Is it free?",
+    a: "Yes. There's no sign-up, no watermark, no credits and no limit on the number of files.",
+  },
+];
+
+export function aiFaq(p: AiPage): Faq[] {
+  const image = p.accepts === "image";
+  return [
+    {
+      q: `How do I ${p.title.charAt(0).toLowerCase() + p.title.slice(1)}?`,
+      a: image
+        ? "Drop your photos on this page or click to choose them, then choose Start. Check the result in the preview, and save it."
+        : `Drop your ${p.accepts === "video" ? "videos" : "recordings"} on this page or click to choose them, pick how strong the cleanup should be, then choose Start. Listen to the before and after in the preview, and save.`,
+    },
+    { q: "How does it work?", a: p.how },
+    AI_FAQ[0]!,
+    image ? AI_FAQ[1]! : AI_FAQ[4]!,
+  ];
+}
+
 export interface PageMeta {
   title: string;
   description: string;
@@ -307,6 +359,28 @@ export function metaFor(r: Route): PageMeta {
         h1: compressHeading(p),
         lede: `${p.why} Compressed on your device, never uploaded.`,
         faq: compressFaq(p),
+        how: p.how,
+      };
+    }
+    case "ai": {
+      const p = r.page;
+      if (!p)
+        return {
+          title: "AI tools: remove backgrounds and noise, free and private | AllConverter",
+          description:
+            "Remove the background from photos and the noise from audio and video with AI that runs in your browser. Nothing is uploaded. Free, no sign-up, no watermark.",
+          path: "/ai",
+          h1: "AI tools",
+          lede: "Remove backgrounds from photos and noise from recordings. The AI runs on your device, so nothing is uploaded.",
+          faq: AI_FAQ,
+        };
+      return {
+        title: `${p.title} with AI, free and private | AllConverter`,
+        description: `${p.title}, free. ${p.why} The AI runs in your browser, nothing uploaded, no sign-up, no watermark.`,
+        path: aiPath(p),
+        h1: p.title,
+        lede: `${p.why} The AI runs on your device, so nothing is uploaded.`,
+        faq: aiFaq(p),
         how: p.how,
       };
     }
@@ -379,6 +453,7 @@ export function jsonLd(r: Route): object[] {
         "Merge, split, edit, sign, redact, watermark, crop, number and password-protect PDFs, and fill PDF forms",
         "Batch conversion with ZIP download",
         "Compresses images, PDFs, video, audio and Office files on the device, to a quality level or an exact size",
+        "Removes image backgrounds and audio and video noise with AI models that run on the device",
       ],
       author: { "@type": "Person", name: "Emanuele Faraci", url: "https://emanuelefaraci.com" },
     });
@@ -394,6 +469,7 @@ export function jsonLd(r: Route): object[] {
     const trail = [{ name: SITE_NAME, item: SITE_URL + "/" }];
     if (r.kind === "compress" && r.page) trail.push({ name: "Compress files", item: SITE_URL + "/compress" });
     if (r.kind === "pdf" && r.tool) trail.push({ name: "PDF tools", item: SITE_URL + "/pdf" });
+    if (r.kind === "ai" && r.page) trail.push({ name: "AI tools", item: SITE_URL + "/ai" });
     trail.push({ name: m.h1, item: url });
     graph.push({
       "@context": "https://schema.org",
@@ -428,6 +504,19 @@ export function jsonLd(r: Route): object[] {
       ],
     });
   }
+  if (r.kind === "ai" && r.page) {
+    graph.push({
+      "@context": "https://schema.org",
+      "@type": "HowTo",
+      name: `How to ${r.page.title.charAt(0).toLowerCase() + r.page.title.slice(1)}`,
+      totalTime: "PT1M",
+      step: [
+        { "@type": "HowToStep", position: 1, name: "Add files", text: "Drop your files on the page or click to choose them." },
+        { "@type": "HowToStep", position: 2, name: "Start", text: "Check the settings, then choose Start. The AI runs on your device." },
+        { "@type": "HowToStep", position: 3, name: "Save", text: "Preview the result, then save each file or all of them as a ZIP." },
+      ],
+    });
+  }
   if (r.kind === "pair") {
     const from = name(r.pair.from);
     const to = name(r.pair.to);
@@ -452,4 +541,6 @@ export const ALL_ROUTES: Route[] = [
   ...PDF_PAGES.map((tool) => ({ kind: "pdf" as const, tool })),
   { kind: "compress", page: null },
   ...COMPRESS_PAGES.map((page) => ({ kind: "compress" as const, page })),
+  { kind: "ai", page: null },
+  ...AI_PAGES.map((page) => ({ kind: "ai" as const, page })),
   ...PAIRS.map((pair) => ({ kind: "pair" as const, pair }))];

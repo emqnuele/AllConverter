@@ -16,6 +16,7 @@ frontend/dist/
 frontend/dist-ssr/
 frontend/.vite/
 frontend/public/pdfjs/
+frontend/public/models/
 frontend/public/__test__/
 
 # runtime
@@ -27,3 +28,5 @@ frontend/public/__test__/
 Thumbs.db
 .vscode/
 .idea/
+frontend/test-results/
+frontend/playwright-report/

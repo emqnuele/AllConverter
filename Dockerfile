@@ -8,6 +8,15 @@ COPY frontend/ ./
 RUN npm run build
 
 
+FROM python:3.13-slim AS models
+
+# the browser runs these; they are fetched, checked and quantized once at build time and served by the app
+COPY scripts/fetch_models.py /fetch_models.py
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --no-compile onnxruntime==1.32.0 onnx==1.23.2 sympy \
+ && python /fetch_models.py /models
+
+
 FROM debian:trixie-slim AS pandoc
 
 # the distro build keeps data files outside the sandbox, the official one embeds them
@@ -61,6 +70,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-ins
 COPY main.py ./
 COPY app ./app
 COPY --from=web /web/dist ./frontend/dist
+COPY --from=models /models ./frontend/dist/models
 
 RUN useradd --create-home --uid 10001 app && mkdir -p /app/jobs && chown app:app /app/jobs
 USER app

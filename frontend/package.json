@@ -9,7 +9,9 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
     "predev": "node scripts/copy-pdfjs.mjs",
-    "prebuild": "node scripts/copy-pdfjs.mjs"
+    "prebuild": "node scripts/copy-pdfjs.mjs",
+    "e2e": "playwright test",
+    "models": "cd .. && uv run --with onnxruntime==1.32.0 --with onnx==1.23.2 --with sympy python scripts/fetch_models.py"
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.0",
@@ -23,6 +25,7 @@
     "@jsquash/webp": "^1.5.0",
     "@mediabunny/flac-encoder": "^1.66.5",
     "@mediabunny/mp3-encoder": "^1.66.5",
+    "@shiguredo/rnnoise-wasm": "^2025.1.5",
     "comlink": "^4.4.2",
     "dompurify": "^3.5.1",
     "fflate": "^0.8.3",
@@ -33,6 +36,7 @@
     "marked": "^18.4.0",
     "mediabunny": "^1.66.5",
     "motion": "^15.0.1",
+    "onnxruntime-web": "^1.31.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
@@ -43,6 +47,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/dompurify": "^3.0.5",
     "@types/node": "^26.6.11",

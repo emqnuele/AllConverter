@@ -30,6 +30,7 @@ def execute(job_id: str) -> None:
     """Runs inside a worker process; all state goes through the job directory."""
     from app.converters import ConversionError, resolve
     from app.converters.document import DocumentConverter
+    from app.converters.enhance import MEDIA_OPERATIONS
 
     state = store.read_state(job_id)
     state.status, state.stage, state.progress = "running", "starting", 0.01
@@ -56,6 +57,9 @@ def execute(job_id: str) -> None:
                 raise ConversionError(f"Converting .{state.src_ext} to .{state.target} is not supported.")
             out = store.job_dir(job_id) / f"{stem}.{state.target}"
             produced = converter.convert(src, out, state.options, progress)
+        elif state.operation in MEDIA_OPERATIONS:
+            out = store.job_dir(job_id) / f"{stem}.{state.target}"
+            produced = MEDIA_OPERATIONS[state.operation](src, out, state.options, progress)
         else:
             out = store.job_dir(job_id) / f"{stem}.pdf"
             produced = DocumentConverter.run_operation(state.operation, src, out, state.options, progress)

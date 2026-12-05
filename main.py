@@ -102,6 +102,10 @@ def create_app() -> FastAPI:
         h["Referrer-Policy"] = "strict-origin-when-cross-origin"
         h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), interest-cohort=()"
         h["Content-Security-Policy"] = CSP
+        # cross-origin isolation lets the AI models run on several threads; everything the page loads is its own
+        h["Cross-Origin-Opener-Policy"] = "same-origin"
+        h["Cross-Origin-Embedder-Policy"] = "require-corp"
+        h["Cross-Origin-Resource-Policy"] = "same-origin"
         if request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https":
             h["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
@@ -131,8 +135,8 @@ def create_app() -> FastAPI:
 
 
 def _cache_control(rel: str) -> str:
-    if rel.startswith("assets/"):
-        # vite fingerprints everything in assets, so a url never changes meaning
+    if rel.startswith("assets/") or rel.startswith("models/"):
+        # vite fingerprints everything in assets and model files carry a version, so a url never changes meaning
         return "public, max-age=31536000, immutable"
     if rel.endswith(".html") or rel in {"sw.js", "registerSW.js", "site.webmanifest"}:
         return "no-cache"

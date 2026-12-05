@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
@@ -28,6 +28,7 @@ dependencies = [
     { name = "html2text" },
     { name = "mammoth" },
     { name = "markdown" },
+    { name = "numpy" },
     { name = "opentelemetry-api" },
     { name = "pdf2docx" },
     { name = "pillow" },
@@ -61,6 +62,7 @@ requires-dist = [
     { name = "html2text", specifier = ">=2025.4.15" },
     { name = "mammoth", specifier = ">=1.13.0" },
     { name = "markdown", specifier = ">=3.11.4" },
+    { name = "numpy", specifier = ">=2.0" },
     { name = "opentelemetry-api", specifier = ">=1.44,<1.46" },
     { name = "pdf2docx", specifier = ">=0.5.13" },
     { name = "pillow", specifier = ">=13.0.0" },
