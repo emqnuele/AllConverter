@@ -39,7 +39,11 @@ export default defineConfig(({ isSsrBuild }) => ({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },
-  worker: { format: "es" },
+  worker: {
+    format: "es",
+    // under coep a worker script needs the header itself; this path drops copies cached before the site sent it
+    rolldownOptions: { output: { entryFileNames: "assets/workers/[name]-[hash].js" } },
+  },
   // the jsquash codecs locate their wasm via import.meta.url, which pre-bundling breaks
   optimizeDeps: { exclude: ["@jsquash/avif", "@jsquash/jpeg", "@jsquash/webp", "@jsquash/png", "@jsquash/oxipng"] },
   server: {
