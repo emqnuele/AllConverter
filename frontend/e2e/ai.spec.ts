@@ -31,6 +31,7 @@ test("the page is cross-origin isolated, so the models get threads", async ({ pa
 test("removes the background on the device, keeping the subject", async ({ page }) => {
   const uploads: string[] = [];
   page.on("request", (r) => r.url().includes("/api/jobs") && uploads.push(r.url()));
+  const model = page.waitForResponse((r) => r.url().endsWith(".onnx"));
   await page.goto("/ai/remove-background");
   await addFiles(page, ["astronaut.jpg"]);
   await page.getByRole("button", { name: "Start 1 file" }).click();
@@ -44,9 +45,13 @@ test("removes the background on the device, keeping the subject", async ({ page 
   expect(mean(img, 3, 0.15, 0.6, 0.4, 0.85)).toBeGreaterThan(245);
   expect(uploads).toEqual([]);
 
-  // the model is kept for the next visit
-  const cached = await page.evaluate(async () => (await (await caches.open("allconverter-models-v1")).keys()).map((r) => new URL(r.url).pathname));
-  expect(cached).toEqual(["/models/isnet-general-use-q8-v1.onnx"]);
+  // the model travels compressed and is kept whole for the next visit
+  expect((await model).headers()["content-encoding"]).toBe("br");
+  const cached = await page.evaluate(async () => {
+    const cache = await caches.open("allconverter-models-v1");
+    return Promise.all((await cache.keys()).map(async (r) => [new URL(r.url).pathname, (await (await cache.match(r))!.arrayBuffer()).byteLength]));
+  });
+  expect(cached).toEqual([["/models/isnet-general-use-q8-v1.onnx", 44_344_797]]);
 
   await row(page, "astronaut.jpg").getByRole("button", { name: "Preview", exact: true }).click();
   const dialog = page.getByRole("dialog");

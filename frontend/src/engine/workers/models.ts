@@ -45,7 +45,8 @@ export async function loadModel(spec: ModelSpec, progress: ProgressFn, span = 0.
   progress(0.01, "downloading model");
   const res = await fetch(spec.url);
   if (!res.ok || !res.body) throw new Error(res.status === 404 ? "The AI model is not installed on this server." : `The AI model could not be downloaded (${res.status}).`);
-  const total = Number(res.headers.get("Content-Length")) || spec.bytes;
+  // a compressed response's length counts the bytes on the wire, but the reader hands out the decoded model
+  const total = (!res.headers.has("Content-Encoding") && Number(res.headers.get("Content-Length"))) || spec.bytes;
   const out = new Uint8Array(total);
   let buf = out;
   let got = 0;
@@ -69,4 +70,4 @@ export async function loadModel(spec: ModelSpec, progress: ProgressFn, span = 0.
 }
 
 /** ISNet (DIS, Apache-2.0), general use weights, with its convolutions quantized to 8 bits: a quarter of the size, the same mattes. */
-export const MATTING_MODEL: ModelSpec = { url: "/models/isnet-general-use-q8-v1.onnx", bytes: 45_314_968 };
+export const MATTING_MODEL: ModelSpec = { url: "/models/isnet-general-use-q8-v1.onnx", bytes: 44_344_797 };
