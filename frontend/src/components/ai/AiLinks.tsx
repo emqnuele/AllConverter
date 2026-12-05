@@ -30,11 +30,12 @@ export function AiDirectory({ title = "AI tools" }: { title?: string }) {
   );
 }
 
-export function RelatedAi({ pages }: { pages: AiPage[] }) {
+export function RelatedAi({ pages, title = "More AI tools" }: { pages: AiPage[]; title?: string }) {
+  if (!pages.length) return null;
   return (
     <section className="mt-16" aria-labelledby="related-ai-title">
       <h2 id="related-ai-title" className="text-[1.35rem] font-semibold tracking-[-0.02em] text-ink">
-        More AI tools
+        {title}
       </h2>
       <ul className="mt-4 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
         {pages.map((p) => (
@@ -45,6 +46,11 @@ export function RelatedAi({ pages }: { pages: AiPage[] }) {
           </li>
         ))}
       </ul>
+      <p className="mt-6 text-[0.86rem]">
+        <Link href="/ai" className="font-medium text-accent underline-offset-[3px] hover:underline">
+          See every AI tool
+        </Link>
+      </p>
     </section>
   );
 }

@@ -12,7 +12,7 @@
 - **Spreadsheets and data.** XLSX, XLS, ODS, Numbers, CSV with any delimiter, TSV, JSON with nested fields flattened, XML.
 - **Compression.** Makes images, GIFs, PDFs, video, audio, Word and PowerPoint files smaller, by quality level or to an exact size such as 100 KB or 10 MB, with a before and after slider for images. Nothing is uploaded, and a file that can't get smaller comes back untouched.
 - **PDF tools.** Over twenty tools that chain on one document: merge with bookmarks, split, organize, rotate, delete and extract pages, edit (text, images, shapes, white-out), sign (draw, type or upload), redact for real, fill and flatten forms, watermark, page numbers, crop with automatic margin trimming, page size, pages per sheet, metadata, repair, extract images, compress, protect with permissions and unlock. Every step can be undone.
-- **AI tools.** Removes the background from photos (transparent, any colour or blurred like portrait mode) and the noise from voice recordings and videos. The models run in the browser, so photos and recordings are never uploaded.
+- **AI tools.** Removes the background from photos (transparent, white, any colour or blurred like portrait mode) and the noise from voice recordings and videos, wind included. The models run in the browser, so photos and recordings are never uploaded.
 - **Batches.** Drop hundreds of files or whole folders, pick one format for all, download everything as one ZIP. Previews are made only for the rows on screen, and the ZIP is streamed to disk so a batch of large videos never has to fit in memory.
 - **Privacy switch.** Turn the server off in settings and no file ever leaves the device.
 - **Installs as an app.** Once installed it opens files from the operating system ("Open with AllConverter"), and works offline for every engine it has already loaded.
@@ -76,7 +76,7 @@ The studio keeps the document as a list of page references into the files you dr
 
 The build writes Brotli and gzip copies of every asset next to the original, and the server picks one by `Accept-Encoding`, so nothing is compressed at request time. Hashed assets are cached for a year.
 
-Every public page (the converter, the compressor, the PDF tools, one page per popular conversion such as `/convert/heic-to-jpg`, one per compression task such as `/compress/image-to-100kb` and one per PDF tool such as `/pdf/sign`) is prerendered at build time with its own title, description, structured data and FAQ, then hydrated. The build also writes `sitemap.xml`, `robots.txt` and `llms.txt`.
+Every public page (the converter, the compressor, the PDF tools, one page per popular conversion such as `/convert/heic-to-jpg`, one per compression task such as `/compress/image-to-100kb` and one per PDF tool such as `/pdf/sign`, one per AI tool such as `/ai/white-background`) is prerendered at build time with its own title, description, structured data and FAQ, then hydrated. The build also writes `sitemap.xml`, `robots.txt` and `llms.txt`.
 
 ## Development
 
