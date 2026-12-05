@@ -83,3 +83,30 @@ export interface CompressResult extends WorkerResult {
   /** the size goal could not be met without wrecking the file */
   missed?: boolean;
 }
+
+export type CutoutBackground = "transparent" | "color" | "blur";
+
+export interface CutoutSettings {
+  background: CutoutBackground;
+  /** hex colour, used when background is "color" */
+  color: string;
+  /** png and webp keep transparency; jpg needs a filled background */
+  format: "png" | "webp" | "jpg";
+  /** trims the empty margin around the subject */
+  crop: boolean;
+}
+
+export type DenoiseStrength = "light" | "balanced" | "strong";
+
+export interface DenoiseSettings {
+  strength: DenoiseStrength;
+}
+
+export interface AiResult extends WorkerResult {
+  ext: string;
+}
+
+export interface AiPreset {
+  cutout?: Partial<CutoutSettings>;
+  denoise?: Partial<DenoiseSettings>;
+}

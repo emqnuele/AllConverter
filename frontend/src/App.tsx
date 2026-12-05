@@ -7,13 +7,17 @@ import { useDropTarget } from "@/lib/useDropTarget";
 import { useLaunchedFiles } from "@/lib/useLaunchedFiles";
 import { metaFor, parseRoute, relatedPairs } from "@/seo/catalog";
 import { relatedCompress } from "@/seo/compress";
+import { relatedAi } from "@/seo/ai";
 import { relatedPdfTools } from "@/seo/pdf";
 import { applyHead } from "@/seo/head";
+import { useAi } from "@/state/ai";
 import { useCompress } from "@/state/compress";
 import { useStore } from "@/state/store";
 import { PopularConversions, RelatedConversions } from "./components/Conversions";
 import { CompressDirectory, HowItWorks, RelatedCompress } from "./components/compress/CompressLinks";
 import Compressor from "./components/compress/Compressor";
+import { AiDirectory, RelatedAi } from "./components/ai/AiLinks";
+import AiStudio from "./components/ai/AiStudio";
 import { PdfDirectory, RelatedPdfTools } from "./components/pdf/PdfLinks";
 import Converter from "./components/Converter";
 import Faq from "./components/Faq";
@@ -44,7 +48,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const path = usePath(serverPath);
   const route = useMemo(() => parseRoute(path), [path]);
   const meta = metaFor(route);
-  const mode = route.kind === "pdf" ? "pdf" : route.kind === "compress" ? "compress" : "convert";
+  const mode = route.kind === "pdf" ? "pdf" : route.kind === "compress" ? "compress" : route.kind === "ai" ? "ai" : "convert";
   const hydrated = useHydrated();
 
   const [pdfInbox, setPdfInbox] = useState<File[]>([]);
@@ -56,7 +60,10 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const addToCompress = useCompress((s) => s.addFiles);
   const hasJobs = useCompress((s) => s.jobs.length > 0);
   const applyPreset = useCompress((s) => s.applyPreset);
-  const hasItems = mode === "compress" ? hasJobs : hasConvertItems;
+  const addToAi = useAi((s) => s.addFiles);
+  const hasAiJobs = useAi((s) => s.jobs.length > 0);
+  const applyAiPreset = useAi((s) => s.applyPreset);
+  const hasItems = mode === "compress" ? hasJobs : mode === "ai" ? hasAiJobs : hasConvertItems;
 
   useLegacyHashRedirect();
   useLaunchedFiles(addFiles);
@@ -71,15 +78,17 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
     applyHead(route);
     setPreferred(route.kind === "pair" ? { from: route.pair.from, to: route.pair.to } : null);
     if (route.kind === "compress") applyPreset(route.page?.preset ?? {});
-  }, [route, setPreferred, applyPreset]);
+    if (route.kind === "ai") applyAiPreset(route.page?.preset ?? {});
+  }, [route, setPreferred, applyPreset, applyAiPreset]);
 
   const onFiles = useCallback(
     (files: File[]) => {
       if (mode === "pdf") setPdfInbox(files);
       else if (mode === "compress") addToCompress(files);
+      else if (mode === "ai") addToAi(files);
       else addFiles(files);
     },
-    [mode, addFiles, addToCompress],
+    [mode, addFiles, addToCompress, addToAi],
   );
   const dragging = useDropTarget(onFiles);
   // the reading content steps aside once files arrive, so the list stays the focus
@@ -111,6 +120,10 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
             <div className="mx-auto max-w-[46rem]">
               <Compressor dragging={dragging} />
             </div>
+          ) : mode === "ai" ? (
+            <div className="mx-auto max-w-[46rem]">
+              <AiStudio dragging={dragging} />
+            </div>
           ) : (
             // the studio is code-split, so prerender and hydration both show its placeholder
             hydrated ? (
@@ -131,12 +144,15 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
                   <PopularConversions />
                   <CompressDirectory title="Make files smaller" />
                   <PdfDirectory title="Work with PDFs" />
+                  <AiDirectory title="Clean up with AI" />
                 </>
               )}
               {route.kind === "compress" && (route.page ? <HowItWorks text={route.page.how} /> : <CompressDirectory />)}
               {route.kind === "compress" && route.page && <RelatedCompress pages={relatedCompress(route.page)} />}
               {route.kind === "pdf" && (route.tool ? <HowItWorks text={route.tool.how} /> : <PdfDirectory />)}
               {route.kind === "pdf" && route.tool && <RelatedPdfTools tools={relatedPdfTools(route.tool)} />}
+              {route.kind === "ai" && (route.page ? <HowItWorks text={route.page.how} /> : <AiDirectory />)}
+              {route.kind === "ai" && route.page && <RelatedAi pages={relatedAi(route.page)} />}
               <Faq items={meta.faq} />
             </>
           )}

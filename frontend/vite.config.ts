@@ -44,6 +44,8 @@ export default defineConfig(({ isSsrBuild }) => ({
   optimizeDeps: { exclude: ["@jsquash/avif", "@jsquash/jpeg", "@jsquash/webp", "@jsquash/png", "@jsquash/oxipng"] },
   server: {
     port: 5173,
+    // the same isolation the production server sends, so the AI models get their threads in development too
+    headers: { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" },
     proxy: { "/api": { target: "http://localhost:8000", changeOrigin: true } },
   },
   build: {

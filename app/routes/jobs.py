@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from app.config import settings
 from app.converters import capabilities, resolve
 from app.converters.document import PDF_OPERATIONS
+from app.converters.enhance import MEDIA_OPERATIONS, denoise_target
 from app.jobs import runner, store
 from app.jobs.options import JobOptions
 from app.ratelimit import limiter
@@ -58,6 +59,11 @@ def _parse_job(x_file_name: str, x_target: str, x_operation: str, x_job_options:
         if src_ext != "pdf":
             raise HTTPException(422, "PDF operations need a PDF file.")
         target = "pdf"
+    elif operation in MEDIA_OPERATIONS:
+        expected = denoise_target(src_ext)
+        if expected is None:
+            raise HTTPException(422, f"Noise removal does not take .{src_ext or '?'} files.")
+        target = expected
     else:
         raise HTTPException(422, f"Unknown operation '{operation}'.")
 

@@ -6,6 +6,7 @@ from typing import Any
 from .audio import AudioConverter
 from .base import BaseConverter
 from .document import PDF_OPERATIONS, DocumentConverter
+from .enhance import DENOISE_IN, MEDIA_OPERATIONS
 from .image import ImageConverter
 from .video import VideoConverter
 
@@ -30,5 +31,6 @@ def capabilities() -> dict[str, Any]:
     return {
         "routes": {src: sorted(dsts) for src, dsts in sorted(routes.items())},
         "categories": categories,
-        "operations": {"pdf": sorted(PDF_OPERATIONS)},
+        "operations": {"pdf": sorted(PDF_OPERATIONS), "media": sorted(MEDIA_OPERATIONS)},
+        "denoise_inputs": sorted(DENOISE_IN),
     }

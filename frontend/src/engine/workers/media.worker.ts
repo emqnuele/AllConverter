@@ -28,9 +28,10 @@ import {
   type Target,
   type VideoCodec,
 } from "mediabunny";
-import type { CompressLevel, CompressResult, CompressSettings, MediaOptions, ProgressFn, WorkerResult } from "../types";
+import type { AiResult, CompressLevel, CompressResult, CompressSettings, DenoiseSettings, MediaOptions, ProgressFn, WorkerResult } from "../types";
 import { LocalUnsupported } from "../types";
 import { opfsSink } from "../opfs";
+import { DENOISE_RATE, createDenoiser } from "./denoise";
 
 const registered = new Set<string>();
 
@@ -241,7 +242,62 @@ async function compressMedia(file: Blob, srcExt: string, s: CompressSettings, pr
   return { blob, ext, missed: s.mode === "size" && blob.size > s.target };
 }
 
+// cleaned audio keeps its container where the browser can write it; anything else becomes a plain wav
+const DENOISE_OUT: Record<string, string> = {
+  ...VIDEO_OUT,
+  mp3: "mp3", m4a: "m4a", aac: "m4a", ogg: "ogg", oga: "ogg", opus: "ogg", weba: "ogg", flac: "flac", wav: "wav",
+};
+
+async function denoiseMedia(file: Blob, srcExt: string, s: DenoiseSettings, progress: ProgressFn, tab: string): Promise<AiResult> {
+  progress(0.01, "reading");
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  const denoiser = await createDenoiser(s.strength);
+  try {
+    try {
+      await input.getFormat();
+    } catch {
+      throw new LocalUnsupported(`the browser cannot demux .${srcExt}`);
+    }
+    if (!(await input.getPrimaryAudioTrack())) throw new Error("This file has no sound to clean up.");
+    const ext = DENOISE_OUT[srcExt] ?? "wav";
+    await ensureEncoder(ext);
+    const { target: out, streaming, finish } = await makeTarget(file.size, ext, tab);
+    const output = new Output({ format: outputFormat(ext, streaming), target: out });
+    const audioOnly = !VIDEO_OUT[srcExt];
+    const conversion = await Conversion.init({
+      input,
+      output,
+      tracks: "primary",
+      showWarnings: false,
+      // the picture is copied as it is; only the sound is rebuilt
+      video: audioOnly ? { discard: true } : {},
+      audio: {
+        codec: AUDIO_CODEC[ext],
+        sampleRate: DENOISE_RATE,
+        quality: QUALITY_HIGH,
+        forceTranscode: true,
+        process: (sample) => denoiser.process(sample),
+        processedSampleRate: DENOISE_RATE,
+      },
+    });
+    if (!conversion.isValid || !conversion.utilizedTracks.some((t) => t.type === "audio")) {
+      throw new LocalUnsupported(`browser codecs cannot handle this file (${conversion.discardedTracks.map((t) => t.reason).join(", ")})`);
+    }
+    conversion.onProgress = (p) => progress(Math.min(0.99, p), "removing noise");
+    await conversion.execute();
+    progress(1, "done");
+    return { blob: await finish(), ext };
+  } finally {
+    denoiser.close();
+    input.dispose();
+  }
+}
+
 const api = {
+  denoise(file: Blob, srcExt: string, settings: DenoiseSettings, progress: ProgressFn, tab: string): Promise<AiResult> {
+    return denoiseMedia(file, srcExt, settings, progress, tab);
+  },
+
   async convert(file: Blob, srcExt: string, target: string, opts: MediaOptions, progress: ProgressFn, tab: string): Promise<WorkerResult> {
     progress(0.01, "reading");
     const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
