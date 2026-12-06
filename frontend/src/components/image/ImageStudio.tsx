@@ -8,6 +8,8 @@ import {
   FileImage,
   Frame,
   Images,
+  Layers as LayersIcon,
+  Aperture,
   MapPin,
   Minus,
   Palette,
@@ -38,6 +40,9 @@ import { Slider } from "../pdf/panels/ui";
 import StudioDropZone from "../StudioDropZone";
 import CropOverlay from "./CropOverlay";
 import DrawOverlay from "./DrawOverlay";
+import { DevelopPanel } from "./DevelopPanel";
+import LayerOverlay from "./LayerOverlay";
+import { LayersPanel } from "./LayersPanel";
 import {
   AdjustPanel,
   BackgroundPanel,
@@ -74,9 +79,11 @@ const RAIL: RailItem[][] = [
   ],
   [
     { id: "adjust", label: "Adjust", hint: "Light, colour and detail", icon: SlidersHorizontal, key: "a" },
+    { id: "develop", label: "Curves", hint: "Curves, levels, colour mixer and grading", icon: Aperture, key: "e" },
     { id: "filters", label: "Filters", hint: "One-click looks", icon: Palette, key: "f" },
   ],
   [
+    { id: "layers", label: "Layers", hint: "Images, shapes and gradients with blend modes", icon: LayersIcon, key: "l" },
     { id: "text", label: "Text", hint: "Titles, captions and labels", icon: Type, key: "t" },
     { id: "draw", label: "Draw", hint: "Arrows, shapes and highlights", icon: PenLine, key: "d" },
     { id: "watermark", label: "Stamp", hint: "Watermark with text or a logo", icon: Stamp, key: "w" },
@@ -93,6 +100,8 @@ const TITLE: Record<StudioTool, string> = {
   resize: "Resize",
   adjust: "Adjust",
   filters: "Filters",
+  develop: "Curves and colour",
+  layers: "Layers",
   text: "Text",
   draw: "Draw and annotate",
   watermark: "Watermark",
@@ -101,7 +110,7 @@ const TITLE: Record<StudioTool, string> = {
   privacy: "Privacy",
 };
 
-const STAGE: Partial<Record<StudioTool, RenderStage>> = { crop: "uncropped", privacy: "uncropped", text: "annotate", draw: "annotate" };
+const STAGE: Partial<Record<StudioTool, RenderStage>> = { crop: "uncropped", privacy: "uncropped", text: "annotate", draw: "annotate", layers: "annotate" };
 
 /** Formats kept as they are; the rest are saved as something every app opens. */
 const SAME: Record<string, StudioFormat> = { jpg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "jpg", gif: "png", bmp: "png", tiff: "png" };
@@ -150,6 +159,13 @@ interface Result {
 }
 
 let logoSeq = 0;
+
+/** only the pictures this edit's layers show are sent to the worker */
+function usedAssets(e: ImageEdit, all: Record<string, Blob>): Record<string, Blob> {
+  const out: Record<string, Blob> = {};
+  for (const l of e.layers) if (l.asset && l.visible && all[l.asset]) out[l.asset] = all[l.asset]!;
+  return out;
+}
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 const barBtn = "press flex h-8 items-center justify-center gap-1.5 rounded-lg text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
 const MAX_PCT = 8;
@@ -171,6 +187,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   const quality = useImageStudio((s) => s.quality);
   const setQuality = useImageStudio((s) => s.setQuality);
   const logo = useImageStudio((s) => s.logo);
+  const assets = useImageStudio((s) => s.assets);
   const regionMode = useImageStudio((s) => s.regionMode);
   const setPer = useImageStudio((s) => s.setPer);
   const setShared = useImageStudio((s) => s.setShared);
@@ -192,6 +209,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   const [copied, setCopied] = useState(false);
   const [logoBitmap, setLogoBitmap] = useState<ImageBitmap | null>(null);
   const [matteBitmap, setMatteBitmap] = useState<ImageBitmap | null>(null);
+  const [assetBitmaps, setAssetBitmaps] = useState<Record<string, ImageBitmap>>({});
   const [asSaved, setAsSaved] = useState(false);
   const [savedBitmap, setSavedBitmap] = useState<ImageBitmap | null>(null);
   const [small, setSmall] = useState<ImageBitmap | null>(null);
@@ -285,12 +303,24 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     return () => void (live = false);
   }, [logo]);
 
+  // the pictures of image layers, decoded once each
+  useEffect(() => {
+    let live = true;
+    const keys = Object.keys(assets);
+    void Promise.all(keys.map((k) => createImageBitmap(assets[k]!).then((b) => [k, b] as const, () => null))).then((list) => {
+      const made = list.filter((x): x is readonly [string, ImageBitmap] => x !== null);
+      if (!live) return made.forEach(([, b]) => b.close());
+      setAssetBitmaps(Object.fromEntries(made));
+    });
+    return () => void (live = false);
+  }, [assets]);
+
   // the active image saved in the background, for its real size, a look at the compression and an instant save
   const logoId = useMemo(() => (logo ? ++logoSeq : 0), [logo]);
   // past this many pixels a fresh save on every change would keep the processor busy for seconds
   const draftable = img && !img.error && (img.width ?? 0) * (img.height ?? 0) <= 24e6;
   const fmt = img ? formatFor(img, format, edit) : "jpg";
-  const draftKey = draftable ? JSON.stringify([img.id, edit, fmt, quality, logoId, img.matte?.size ?? 0]) : null;
+  const draftKey = draftable ? JSON.stringify([img.id, edit, fmt, quality, logoId, img.matte?.size ?? 0, edit.layers.map((l) => l.asset && assets[l.asset]?.size)]) : null;
   const { draft, pending } = useDraft(draftKey, () => cleanOne(img!, edit, format, () => {}));
   const [savedFull, setSavedFull] = useState<[number, number]>([1, 1]);
 
@@ -329,7 +359,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
         ? src
         : showSaved && savedBitmap
           ? savedBitmap
-          : renderEdit(src, src.width, src.height, edit, { scale: k, fullW, fullH, stage, logo: logoBitmap, matte: matteBitmap });
+          : renderEdit(src, src.width, src.height, edit, { scale: k, fullW, fullH, stage, logo: logoBitmap, matte: matteBitmap, assets: assetBitmaps });
       if (c.width !== out.width || c.height !== out.height) {
         c.width = out.width;
         c.height = out.height;
@@ -349,7 +379,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
       cancelAnimationFrame(frame);
       clearTimeout(settle);
     };
-  }, [preview, small, edit, stage, comparing, logoBitmap, matteBitmap, showSaved, savedBitmap]);
+  }, [preview, small, edit, stage, comparing, logoBitmap, matteBitmap, assetBitmaps, showSaved, savedBitmap]);
 
   // fit is the largest size that shows the whole picture, never past its real pixels; zoom multiplies it
   const fitK = dims && box ? Math.min((box.w - 48) / dims.w, (box.h - 48) / dims.h, dims.realW / dims.w) : 1;
@@ -417,7 +447,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
 
   const removeSelected = () => {
     if (!id || !selected) return;
-    setPer(id, (cur) => ({ texts: cur.texts.filter((t) => t.id !== selected), strokes: cur.strokes.filter((s) => s.id !== selected) }));
+    setPer(id, (cur) => ({ texts: cur.texts.filter((t) => t.id !== selected), strokes: cur.strokes.filter((s) => s.id !== selected), layers: cur.layers.filter((l) => l.id !== selected) }));
     select(null);
   };
 
@@ -427,6 +457,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
       id,
       (cur) => ({
         texts: cur.texts.map((t) => (t.id === selected ? { ...t, x: t.x + dx, y: t.y + dy } : t)),
+        layers: cur.layers.map((l) => (l.id === selected ? { ...l, x: l.x + dx, y: l.y + dy } : l)),
         strokes: cur.strokes.map((s) => (s.id === selected ? { ...s, points: s.points.map(([x, y]) => [x + dx, y + dy] as [number, number]) } : s)),
       }),
       `nudge-${selected}`,
@@ -516,7 +547,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
       if (stripped) return { blob: stripped, ext: i.ext, lossless: true };
     }
     const matte = e.background.mode !== "keep" ? (i.matte ?? null) : null;
-    const r = await pools.imagestudio.run((api) => api.render(i.file, i.ext, e, logo, out, quality, Comlink.proxy(onProgress), matte));
+    const r = await pools.imagestudio.run((api) => api.render(i.file, i.ext, e, logo, out, quality, Comlink.proxy(onProgress), matte, usedAssets(e, useImageStudio.getState().assets)));
     return { blob: r.blob, ext: out, lossless: false };
   };
 
@@ -742,6 +773,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
                   <canvas ref={view} className="block h-full w-full" aria-label={`Preview of ${img?.name}`} role="img" style={{ imageRendering: pct > 1.6 ? "pixelated" : undefined }} />
                   {overlays && tool === "crop" && <CropOverlay rect={edit.crop} ratio={ratioNorm} onChange={(r, key) => setPer(id, { crop: r }, key)} />}
                   {overlays && tool === "privacy" && <RegionOverlay regions={edit.regions} mode={regionMode} onChange={(regions, key) => setPer(id, { regions }, key)} />}
+                  {overlays && tool === "layers" && <LayerOverlay layers={edit.layers} selected={selected} onSelect={select} onChange={(layers, key) => setPer(id, { layers }, key)} />}
                   {overlays && tool === "text" && <TextOverlay texts={edit.texts} selected={selected} onSelect={select} onAdd={addText} onChange={(texts, key) => setPer(id, { texts }, key)} />}
                   {overlays && tool === "draw" && (
                     <DrawOverlay strokes={edit.strokes} mode={drawMode} pen={pen} selected={selected} onSelect={select} onChange={(strokes, key) => setPer(id, { strokes }, key)} />
@@ -812,6 +844,8 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             {tool === "crop" && <CropPanel preview={preview} ratio={ratio} setRatio={setRatio} />}
             {tool === "resize" && <ResizePanel preview={preview} />}
             {tool === "adjust" && <AdjustPanel preview={preview} />}
+            {tool === "develop" && <DevelopPanel preview={preview} />}
+            {tool === "layers" && <LayersPanel />}
             {tool === "filters" && <FiltersPanel preview={preview} />}
             {tool === "text" && <TextPanel />}
             {tool === "draw" && <DrawPanel mode={drawMode} setMode={setDrawMode} />}
