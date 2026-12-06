@@ -213,7 +213,7 @@ def _mount_frontend(app: FastAPI) -> None:
             raise HTTPException(status_code=404)
         if candidate.is_file():
             if candidate.suffix == ".md":
-                return send(request, candidate, headers=_markdown_headers(full_path))
+                return send(request, candidate, headers=_markdown_headers(candidate.relative_to(dist).as_posix()))
             return send(request, candidate)
         page = candidate / "index.html"
         if page.is_file():

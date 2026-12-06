@@ -14,13 +14,14 @@ export function LinkDirectory({ id, title, groups }: { id: string; title: string
       <h2 id={`${id}-title`} className="text-[1.35rem] font-semibold tracking-[-0.02em] text-ink">
         {title}
       </h2>
-      <div className="mt-5 grid gap-x-10 gap-y-7 sm:grid-cols-3">
-        {groups.map((g) => (
-          <div key={g.title}>
-            <h3 className="text-[0.95rem] font-semibold text-ink-2">{g.title}</h3>
-            <ul className="mt-2 space-y-1.5">
+      {/* groups differ a lot in length, so the links flow across balanced columns instead of one group per column */}
+      <div className="mt-5 gap-x-10 sm:columns-2 md:columns-3">
+        {groups.map((g, i) => (
+          <div key={g.title} className={i ? "mt-6" : undefined}>
+            <h3 className="break-after-avoid pb-1 text-[0.95rem] font-semibold text-ink-2">{g.title}</h3>
+            <ul>
               {g.links.map((l) => (
-                <li key={l.href}>
+                <li key={l.href} className="break-inside-avoid py-[3px]">
                   <Link href={l.href} className={linkClass}>
                     {l.label}
                   </Link>
