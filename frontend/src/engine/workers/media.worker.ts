@@ -5,6 +5,8 @@ import {
   AdtsOutputFormat,
   AudioSample,
   AudioSampleSink,
+  AudioSampleSource,
+  CanvasSource,
   BlobSource,
   BufferTarget,
   CanvasSink,
@@ -425,7 +427,105 @@ function retime(sample: AudioSample, map: Map, offset: number): AudioSample[] {
   return out;
 }
 
+
+/** Linear resample of planar float audio to a new rate and channel count. */
+function resample(sample: AudioSample, rate: number, channels: number): Float32Array & { frames?: number } {
+  const n = sample.numberOfFrames;
+  const ch = sample.numberOfChannels;
+  const src = new Float32Array(n * ch);
+  for (let c = 0; c < ch; c++) sample.copyTo(src.subarray(c * n, (c + 1) * n), { planeIndex: c, format: "f32-planar" });
+  const m = Math.max(1, Math.round((n * rate) / sample.sampleRate));
+  const out = new Float32Array(m * channels);
+  for (let c = 0; c < channels; c++) {
+    // a mono source feeds both sides; extra channels are dropped
+    const from = src.subarray(Math.min(c, ch - 1) * n, Math.min(c, ch - 1) * n + n);
+    for (let j = 0; j < m; j++) {
+      const x = (j * (n - 1)) / Math.max(1, m - 1);
+      const k = Math.floor(x);
+      const f = x - k;
+      out[c * m + j] = from[k]! * (1 - f) + (from[Math.min(n - 1, k + 1)] ?? 0) * f;
+    }
+  }
+  return Object.assign(out, { frames: m });
+}
+
 const api = {
+  /** Joins clips one after another into a single file, each fitted to the first clip's frame. */
+  async join(files: Blob[], target: string, progress: ProgressFn, tab: string): Promise<WorkerResult & { ext: string }> {
+    progress(0.01, "reading");
+    const inputs = files.map((f) => new Input({ source: new BlobSource(f), formats: ALL_FORMATS }));
+    try {
+      const videos = await Promise.all(inputs.map((i) => i.getPrimaryVideoTrack()));
+      const audios = await Promise.all(inputs.map((i) => i.getPrimaryAudioTrack()));
+      const first = videos.find(Boolean);
+      if (!first) throw new Error("None of these files has a picture to join.");
+      for (const v of videos) if (v && !(await v.canDecode())) throw new LocalUnsupported("the browser cannot read one of these clips");
+      const hasAudio = audios.some(Boolean);
+      await ensureEncoder(target);
+      const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
+      const k = Math.min(1, 1920 / Math.max(first.displayWidth, first.displayHeight));
+      const W = even(first.displayWidth * k);
+      const H = even(first.displayHeight * k);
+      const { target: out, streaming, finish } = await makeTarget(files.reduce((n, f) => n + f.size, 0), target, tab);
+      const output = new Output({ format: outputFormat(target, streaming), target: out });
+      const canvas = new OffscreenCanvas(W, H);
+      const ctx = canvas.getContext("2d")!;
+      const vsrc = new CanvasSource(canvas, { codec: VIDEO_CODEC[target]!, bitrate: QUALITY_HIGH });
+      output.addVideoTrack(vsrc);
+      const RATE = 48000;
+      const asrc = hasAudio ? new AudioSampleSource({ codec: AUDIO_CODEC[target]!, bitrate: QUALITY_HIGH }) : null;
+      if (asrc) output.addAudioTrack(asrc);
+      await output.start();
+      let offset = 0;
+      for (let i = 0; i < inputs.length; i++) {
+        const v = videos[i];
+        const a = audios[i];
+        const t0 = v ? await v.getFirstTimestamp() : a ? await a.getFirstTimestamp() : 0;
+        const length = (v ? await v.computeDuration() : a ? await a.computeDuration() : 0) - t0;
+        const base = offset;
+        const doVideo = async () => {
+          if (!v) {
+            // a clip with only sound shows black for its length
+            ctx.fillStyle = "#000";
+            ctx.fillRect(0, 0, W, H);
+            await vsrc.add(base, Math.max(0.04, length));
+            return;
+          }
+          const sink = new CanvasSink(v, { poolSize: 2 });
+          for await (const f of sink.canvases()) {
+            ctx.fillStyle = "#000";
+            ctx.fillRect(0, 0, W, H);
+            const fit = Math.min(W / f.canvas.width, H / f.canvas.height);
+            const dw = f.canvas.width * fit;
+            const dh = f.canvas.height * fit;
+            ctx.drawImage(f.canvas as CanvasImageSource, (W - dw) / 2, (H - dh) / 2, dw, dh);
+            await vsrc.add(base + f.timestamp - t0, f.duration);
+            progress(Math.min(0.98, (i + Math.min(1, (f.timestamp - t0) / Math.max(0.1, length))) / inputs.length), "joining");
+          }
+        };
+        const doAudio = async () => {
+          if (!a || !asrc) return;
+          const t = await a.getFirstTimestamp();
+          for await (const smp of new AudioSampleSink(a).samples()) {
+            const data = resample(smp, RATE, 2);
+            const ts = base + smp.timestamp - t;
+            smp.close();
+            const piece = new AudioSample({ data, format: "f32-planar", numberOfChannels: 2, sampleRate: RATE, timestamp: ts });
+            await asrc.add(piece);
+            piece.close();
+          }
+        };
+        await Promise.all([doVideo(), doAudio()]);
+        offset += Math.max(0, length);
+      }
+      await output.finalize();
+      progress(1, "done");
+      return { blob: await finish(), ext: target };
+    } finally {
+      inputs.forEach((i) => i.dispose());
+    }
+  },
+
   /** Cut, retime, reframe, colour, title and reshape the sound, all in one pass. */
   async edit(file: Blob, srcExt: string, plan: EditPlan, progress: ProgressFn, tab: string): Promise<WorkerResult & { ext: string }> {
     progress(0.01, "reading");
