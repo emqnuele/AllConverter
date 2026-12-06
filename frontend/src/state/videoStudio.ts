@@ -20,6 +20,10 @@ export interface VideoSettings {
   /** fractions of the turned frame */
   crop: Rect | null;
   height: number | null;
+  /** -100 to 100 each, 0 leaves the picture as it is */
+  brightness: number;
+  contrast: number;
+  saturation: number;
   mute: boolean;
   volume: number;
   fadeIn: number;
@@ -40,6 +44,9 @@ const DEFAULTS: VideoSettings = {
   flipV: false,
   crop: null,
   height: null,
+  brightness: 0,
+  contrast: 0,
+  saturation: 0,
   mute: false,
   volume: 0,
   fadeIn: 0,
@@ -65,6 +72,12 @@ interface State {
   setTool(t: VideoToolId | null): void;
   set(p: Partial<VideoSettings>): void;
   applyPreset(tool: VideoToolId | null, p: VideoPreset | undefined): void;
+}
+
+/** The colour settings as a CSS filter, which the player shows and the encoder's canvas applies the same way. */
+export function colourFilter(s: Pick<VideoSettings, "brightness" | "contrast" | "saturation">): string | null {
+  if (!s.brightness && !s.contrast && !s.saturation) return null;
+  return `brightness(${1 + s.brightness / 200}) contrast(${1 + s.contrast / 200}) saturate(${1 + s.saturation / 100})`;
 }
 
 export const isEditableMedia = (name: string) => {

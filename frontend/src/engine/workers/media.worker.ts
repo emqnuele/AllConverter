@@ -29,6 +29,7 @@ import {
   type OutputFormat,
   type Target,
   type VideoCodec,
+  type VideoSample,
 } from "mediabunny";
 import type { AiResult, CompressLevel, CompressResult, CompressSettings, DenoiseSettings, MediaOptions, ProgressFn, WorkerResult } from "../types";
 import { LocalUnsupported } from "../types";
@@ -303,6 +304,8 @@ export interface EditPlan {
   /** pixels of the turned frame */
   crop: { left: number; top: number; width: number; height: number } | null;
   height: number | null;
+  /** a canvas filter for brightness, contrast and saturation */
+  filter: string | null;
   mute: boolean;
   /** decibels */
   volume: number;
@@ -345,6 +348,25 @@ function shaper(plan: EditPlan) {
   };
 }
 
+/** Brightness, contrast and saturation drawn through a canvas filter, the same one the page previews with. */
+function colourer(filter: string) {
+  let canvas: OffscreenCanvas | null = null;
+  let ctx: OffscreenCanvasRenderingContext2D | null = null;
+  return (sample: VideoSample) => {
+    const w = sample.displayWidth;
+    const h = sample.displayHeight;
+    if (!canvas || canvas.width !== w || canvas.height !== h) {
+      canvas = new OffscreenCanvas(w, h);
+      ctx = canvas.getContext("2d")!;
+      if (!("filter" in ctx)) throw new LocalUnsupported("this browser cannot change the colours of a video");
+    }
+    ctx!.filter = filter;
+    sample.draw(ctx!, 0, 0, w, h);
+    // the returned canvas is copied into a new frame at once, so one canvas serves every frame
+    return canvas;
+  };
+}
+
 const api = {
   /** Trim, turn, crop, resize and reshape the sound in one pass. */
   async edit(file: Blob, srcExt: string, plan: EditPlan, progress: ProgressFn, tab: string): Promise<WorkerResult & { ext: string }> {
@@ -366,7 +388,7 @@ const api = {
       const audioOnly = AUDIO_ONLY.has(target);
       const quality = QUALITY[plan.tier];
       const shaped = plan.volume !== 0 || plan.fadeIn > 0 || plan.fadeOut > 0;
-      const reframed = Boolean(plan.rotate || plan.flip || plan.crop || plan.height);
+      const reframed = Boolean(plan.rotate || plan.flip || plan.crop || plan.height || plan.filter);
       const conversion = await Conversion.init({
         input,
         output,
@@ -386,6 +408,7 @@ const api = {
               // turned frames are baked in, so every player shows them the same way
               allowTransformationMetadata: false,
               forceTranscode: reframed || !plan.fast,
+              process: plan.filter ? colourer(plan.filter) : undefined,
             }),
         audio: plan.mute && !audioOnly
           ? { discard: true }

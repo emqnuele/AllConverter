@@ -1,6 +1,6 @@
 // every video and audio editing tool, its public page and the words people search for it with
 
-export type VideoToolId = "trim" | "crop" | "rotate" | "resize" | "audio";
+export type VideoToolId = "trim" | "crop" | "rotate" | "resize" | "colour" | "audio";
 
 export type VideoGroup = "Video" | "Audio";
 
@@ -34,6 +34,7 @@ export const VIDEO_TOOLS: { id: VideoToolId; verb: string }[] = [
   { id: "crop", verb: "Crop" },
   { id: "rotate", verb: "Rotate and flip" },
   { id: "resize", verb: "Resize" },
+  { id: "colour", verb: "Colour" },
   { id: "audio", verb: "Sound" },
 ];
 

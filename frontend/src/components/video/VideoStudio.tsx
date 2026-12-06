@@ -8,19 +8,19 @@ import { tabFolder } from "@/engine/opfs";
 import type { EditPlan } from "@/engine/workers/media.worker";
 import { bytes, download } from "@/lib/format";
 import { VIDEO_TOOLS, type VideoToolId } from "@/seo/video";
-import { AUDIO_FORMATS, VIDEO_FORMATS, isEditableMedia, useVideoStudio } from "@/state/videoStudio";
+import { AUDIO_FORMATS, VIDEO_FORMATS, colourFilter, isEditableMedia, useVideoStudio } from "@/state/videoStudio";
 import Segmented from "../ui/Segmented";
 import Select from "../ui/Select";
 import { Note, Row, Slider, Stack, Switch } from "../pdf/panels/ui";
 import CropOverlay, { centred } from "../image/CropOverlay";
 import StudioDropZone from "../StudioDropZone";
 
-
 const HINT: Record<VideoToolId, string> = {
   trim: "Keep only the part you want",
   crop: "Reframe to square or vertical",
   rotate: "Turn or mirror",
   resize: "1080p, 720p, 480p",
+  colour: "Brightness, contrast, saturation",
   audio: "Mute, volume, fades",
 };
 
@@ -88,6 +88,7 @@ type Clock = ReturnType<typeof createClock>;
 /** The selection on top of stills or a waveform; handles trim, a click elsewhere seeks. */
 function Timeline({ duration, frames, peaks, playhead, onSeek, onScrub }: { duration: number; frames: string[]; peaks: number[] | null; playhead: Clock; onSeek(t: number): void; onScrub(t: number): void }) {
   const s = useVideoStudio((st) => st.s);
+  const filterCss = colourFilter(s) ?? undefined;
   const set = useVideoStudio((st) => st.set);
   const bar = useRef<HTMLDivElement>(null);
   const drag = useRef<"start" | "end" | "seek" | null>(null);
@@ -126,7 +127,7 @@ function Timeline({ duration, frames, peaks, playhead, onSeek, onScrub }: { dura
     <div className="select-none">
       <div ref={bar} className="relative h-16 touch-none overflow-hidden rounded-xl bg-sunken" onPointerDown={down("seek")} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         {frames.length > 0 ? (
-          <div className="absolute inset-0 flex">
+          <div className="absolute inset-0 flex" style={{ filter: filterCss }}>
             {frames.map((f, i) => (
               <img key={i} src={f} alt="" className="h-full min-w-0 flex-1 object-cover" draggable={false} />
             ))}
@@ -213,7 +214,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const [frames, setFrames] = useState<string[]>([]);
   const [peaks, setPeaks] = useState<number[] | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [box, setBox] = useState<{ w: number; h: number } | null>(null);
+  const [scale, setScale] = useState<number | null>(null);
   const [ratio, setRatio] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -263,26 +264,24 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   // a change makes the saved copy stale
   useEffect(() => setOut(null), [s]);
 
-  // the player always fits the stage at the turned shape
+  // the player fits the stage at the turned shape; away from the crop tool it shows only the cropped part, as it will be saved
   const turned = s.rotate === 90 || s.rotate === 270;
   const vw = info?.width ?? 16;
   const vh = info?.height ?? 9;
   const rw = turned ? vh : vw;
   const rh = turned ? vw : vh;
+  const framed = Boolean(info?.hasVideo && s.crop && tool !== "crop");
+  const viewW = framed ? s.crop!.w * rw : rw;
+  const viewH = framed ? s.crop!.h * rh : rh;
   useLayoutEffect(() => {
     const el = stage.current;
     if (!el) return;
-    const fit = () => {
-      const W = el.clientWidth - 32;
-      const H = el.clientHeight - 32;
-      const k = Math.min(W / rw, H / rh);
-      setBox({ w: Math.max(1, rw * k), h: Math.max(1, rh * k) });
-    };
+    const fit = () => setScale(Math.max(0.0001, Math.min((el.clientWidth - 32) / viewW, (el.clientHeight - 32) / viewH)));
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [rw, rh, info?.hasVideo]);
+  }, [viewW, viewH, info?.hasVideo]);
 
   // the playhead follows the player, and playback stays inside the kept part
   useEffect(() => {
@@ -367,6 +366,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       flip: s.flipH !== s.flipV,
       crop: s.crop ? { left: Math.round(s.crop.x * W), top: Math.round(s.crop.y * H), width: Math.round((s.crop.w * W) / 2) * 2, height: Math.round((s.crop.h * H) / 2) * 2 } : null,
       height: s.height,
+      filter: colourFilter(s),
       mute: s.mute,
       volume: s.volume,
       fadeIn: s.fadeIn,
@@ -377,7 +377,9 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     };
     try {
       const r = await pools.media.run((api) => api.edit(file, ext, plan, Comlink.proxy((p: number) => setProgress(p)), tabFolder()));
-      setOut({ blob: r.blob, url: URL.createObjectURL(r.blob), name: `${stem}-edited.${r.ext}`, ext: r.ext });
+      const name = `${stem}-edited.${r.ext}`;
+      setOut({ blob: r.blob, url: URL.createObjectURL(r.blob), name, ext: r.ext });
+      download(r.blob, name);
     } catch (e) {
       const msg = (e as Error).message || "";
       setError(/browser|codec|demux|read/i.test(msg) ? "This browser can't encode this combination. Try MP4 or WebM, or another browser." : msg || "Something went wrong.");
@@ -405,6 +407,11 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const finalW = Math.round((outW * finalH) / outH / 2) * 2;
   const wide = "min(76rem, calc(100vw - 2rem))";
   const transform = `scale(${s.flipH ? -1 : 1}, ${s.flipV ? -1 : 1}) rotate(${s.rotate}deg)`;
+  const filter = colourFilter(s) ?? undefined;
+  const k = scale ?? 0;
+  const fw = rw * k;
+  const fh = rh * k;
+  const glide = "0.35s var(--ease-out-soft)";
 
   return (
     <section className={`surface overflow-clip rounded-[1.6rem] ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`} style={{ width: wide, marginLeft: `calc((100% - ${wide}) / 2)` }}>
@@ -431,20 +438,26 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
         <div className="min-w-0">
           <div ref={stage} className={`relative flex items-center justify-center bg-[#0b0d12] ${isVideo || !info ? "h-[min(58vh,34rem)] min-h-[16rem]" : "h-40"}`}>
             {url && (
-              <div className="relative overflow-hidden" style={isVideo && box ? { width: box.w, height: box.h } : { width: "100%", height: "100%" }}>
-                <video
-                  ref={media}
-                  src={url}
-                  playsInline
-                  preload="auto"
-                  onPlay={() => setPlaying(true)}
-                  onPause={() => setPlaying(false)}
-                  className={isVideo ? "absolute top-1/2 left-1/2 max-w-none" : "hidden"}
-                  style={isVideo && box ? { width: turned ? box.h : box.w, height: turned ? box.w : box.h, transform: `translate(-50%, -50%) ${transform}`, transition: "transform 0.35s var(--ease-out-soft)" } : undefined}
-                />
-                {isVideo && tool === "crop" && (
-                  <CropOverlay rect={s.crop} ratio={ratio ? ratio * (rh / rw) : null} onChange={(crop) => set({ crop })} />
-                )}
+              <div
+                className="relative overflow-hidden"
+                style={isVideo && scale ? { width: viewW * k, height: viewH * k, transition: `width ${glide}, height ${glide}` } : { width: "100%", height: "100%" }}
+              >
+                <div
+                  className={isVideo ? "absolute" : "contents"}
+                  style={isVideo && scale ? { width: fw, height: fh, left: framed ? -s.crop!.x * fw : 0, top: framed ? -s.crop!.y * fh : 0, transition: `left ${glide}, top ${glide}` } : undefined}
+                >
+                  <video
+                    ref={media}
+                    src={url}
+                    playsInline
+                    preload="auto"
+                    onPlay={() => setPlaying(true)}
+                    onPause={() => setPlaying(false)}
+                    className={isVideo ? "absolute top-1/2 left-1/2 max-w-none" : "hidden"}
+                    style={isVideo && scale ? { width: turned ? fh : fw, height: turned ? fw : fh, transform: `translate(-50%, -50%) ${transform}`, filter, transition: `transform ${glide}` } : undefined}
+                  />
+                  {isVideo && tool === "crop" && <CropOverlay rect={s.crop} ratio={ratio ? ratio * (rh / rw) : null} onChange={(crop) => set({ crop })} />}
+                </div>
                 {!isVideo && info && (
                   <div className="flex h-full items-center justify-center gap-3 text-white/70">
                     <AudioLines className="h-8 w-8" />
@@ -555,6 +568,23 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                       </Note>
                     </>
                   )}
+                  {tool === "colour" && (
+                    <>
+                      {(["brightness", "contrast", "saturation"] as const).map((key) => (
+                        <div key={key} onDoubleClick={() => set({ [key]: 0 })}>
+                          <Stack label={key[0]!.toUpperCase() + key.slice(1)}>
+                            <Slider label={key} min={-100} max={100} value={s[key]} onChange={(v) => set({ [key]: v })} format={(v) => (v > 0 ? `+${v}` : String(v))} />
+                          </Stack>
+                        </div>
+                      ))}
+                      <Note>{s.format === "gif" ? "GIFs are saved without the colour changes." : "What the player shows is what the saved video gets. Double-click a slider to reset it."}</Note>
+                      {colourFilter(s) && (
+                        <button type="button" onClick={() => set({ brightness: 0, contrast: 0, saturation: 0 })} className="press mt-1 text-[0.76rem] font-medium text-accent hover:underline">
+                          Reset colours
+                        </button>
+                      )}
+                    </>
+                  )}
                   {tool === "audio" && (
                     <>
                       {isVideo && !audioOut && <Switch label="Mute" hint="Removes the sound track." checked={s.mute} onChange={(mute) => set({ mute })} />}
@@ -647,7 +677,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                       <Check className="h-3 w-3" strokeWidth={3} />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[0.84rem] font-medium text-ink">Ready</p>
+                      <p className="text-[0.84rem] font-medium text-ink">Saved {out.name}</p>
                       <p className="tabular truncate text-[0.74rem] text-mute">
                         {bytes(file.size)} to {bytes(out.blob.size)}
                       </p>
@@ -661,8 +691,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                   ) : (
                     <video src={out.url} controls playsInline className="mt-3 max-h-56 w-full rounded-lg bg-black" />
                   )}
-                  <button type="button" onClick={() => download(out.blob, out.name)} className="press mt-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-ink text-[0.82rem] font-medium text-canvas hover:opacity-90">
-                    <Download className="h-3.5 w-3.5" /> Download
+                  <button type="button" onClick={() => download(out.blob, out.name)} className="press mt-2 text-[0.76rem] font-medium text-accent hover:underline">
+                    Download again
                   </button>
                 </m.div>
               )}
