@@ -8,6 +8,7 @@
 .env.*
 !.env.example
 jobs
+translations
 tests
 scripts
 !scripts/fetch_models.py

@@ -30,13 +30,28 @@ async function store(url: string, body: Uint8Array) {
   }
 }
 
+// a server without the model may answer with its web page instead, which must never be kept as the model
+const looksLikeModel = (bytes: Uint8Array, spec: ModelSpec) => bytes.byteLength >= spec.bytes * 0.9 && bytes[0] !== 0x3c;
+
+async function forget(url: string) {
+  try {
+    await (await caches.open(MODEL_CACHE)).delete(url);
+  } catch {
+    // nothing to forget without cache storage
+  }
+}
+
+const NOT_INSTALLED = "The AI model is not installed on this server.";
+
 /** The model bytes, from the cache when possible; download progress is reported between 0 and `span`. */
 export async function loadModel(spec: ModelSpec, progress: ProgressFn, span = 0.5): Promise<ArrayBuffer> {
   const cached = await fromCache(spec.url);
-  if (cached) return cached;
+  if (cached && looksLikeModel(new Uint8Array(cached), spec)) return cached;
+  if (cached) await forget(spec.url);
   progress(0.01, "downloading model");
   const res = await fetch(spec.url);
-  if (!res.ok || !res.body) throw new Error(res.status === 404 ? "The AI model is not installed on this server." : `The AI model could not be downloaded (${res.status}).`);
+  if (!res.ok || !res.body) throw new Error(res.status === 404 ? NOT_INSTALLED : `The AI model could not be downloaded (${res.status}).`);
+  if (/html/i.test(res.headers.get("Content-Type") ?? "")) throw new Error(NOT_INSTALLED);
   // a compressed response's length counts the bytes on the wire, but the reader hands out the decoded model
   const total = (!res.headers.has("Content-Encoding") && Number(res.headers.get("Content-Length"))) || spec.bytes;
   const out = new Uint8Array(total);
@@ -57,6 +72,7 @@ export async function loadModel(spec: ModelSpec, progress: ProgressFn, span = 0.
     progress(Math.min(span, (got / total) * span), "downloading model");
   }
   const bytes = got === buf.byteLength ? buf : buf.slice(0, got);
+  if (!looksLikeModel(bytes, spec)) throw new Error(NOT_INSTALLED);
   await store(spec.url, bytes);
   return bytes.buffer as ArrayBuffer;
 }

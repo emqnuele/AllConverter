@@ -1,0 +1,196 @@
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { FIXTURES, WORK, mean, rgba } from "./media";
+import { execFileSync } from "node:child_process";
+
+async function save(page: Page, button: string, to: string): Promise<string> {
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: button }).click()]);
+  const path = join(WORK, "..", "outputs", to + "-" + download.suggestedFilename());
+  await download.saveAs(path);
+  return path;
+}
+
+/** mean of one channel over a patch of the live preview, in fractions of the canvas */
+const shown = (page: Page, channel: number, x0: number, y0: number, x1: number, y1: number) =>
+  page.getByRole("img", { name: /Preview of/ }).evaluate(
+    (c: HTMLCanvasElement, [ch, a, b, e, f]) => {
+      const d = c.getContext("2d")!.getImageData(Math.round(a * c.width), Math.round(b * c.height), Math.max(1, Math.round((e - a) * c.width)), Math.max(1, Math.round((f - b) * c.height))).data;
+      let sum = 0;
+      for (let i = ch; i < d.length; i += 4) sum += d[i]!;
+      return sum / (d.length / 4);
+    },
+    [channel, x0, y0, x1, y1] as const,
+  );
+
+test("the image editor inverts a photo with the curve and fills it with a blended layer", async ({ page }) => {
+  await page.goto("/image");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(FIXTURES, "astronaut.jpg"));
+  await expect(page.getByRole("img", { name: /Preview of/ })).toBeVisible();
+  const plain = rgba(await save(page, "Save image", "plain"));
+  await expect.poll(() => shown(page, 1, 0.1, 0.1, 0.3, 0.3)).toBeGreaterThan(0);
+  const before = await shown(page, 1, 0.1, 0.1, 0.3, 0.3);
+
+  await page.getByRole("button", { name: "Curves", exact: true }).click();
+  await page.getByRole("button", { name: "Invert" }).click();
+  // the preview is drawn by a worker, so it catches up a moment later
+  await expect.poll(async () => Math.abs(before + (await shown(page, 1, 0.1, 0.1, 0.3, 0.3)) - 255)).toBeLessThan(12);
+  const inverted = rgba(await save(page, "Save image", "inverted"));
+  // the curve maps black to white, so a mid grey patch lands on the opposite side of 128
+  const a = mean(plain, 1, 0.1, 0.1, 0.3, 0.3);
+  const b = mean(inverted, 1, 0.1, 0.1, 0.3, 0.3);
+  expect(Math.abs(a + b - 255)).toBeLessThan(12);
+
+  await page.getByRole("button", { name: "Reset" }).first().click();
+  await page.getByRole("button", { name: "Layers", exact: true }).click();
+  await page.getByRole("button", { name: "Add rectangle" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Rectangle" })).toBeVisible();
+  await expect.poll(() => shown(page, 2, 0.45, 0.45, 0.55, 0.55)).toBeGreaterThan(mean(plain, 2, 0.45, 0.45, 0.55, 0.55) + 20);
+  const layered = rgba(await save(page, "Save image", "layered"));
+  // a 35% wide blue rectangle sits in the middle of the frame
+  expect(mean(layered, 2, 0.45, 0.45, 0.55, 0.55)).toBeGreaterThan(mean(plain, 2, 0.45, 0.45, 0.55, 0.55) + 20);
+});
+
+test("the video editor adds an overlay and a transition and still saves", async ({ page }) => {
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.getByRole("button", { name: "Motion", exact: true }).click();
+  await page.getByRole("button", { name: "Dip to black" }).click();
+  await page.getByRole("button", { name: "Overlay", exact: true }).click();
+  await page.getByRole("button", { name: "Add ellipse" }).click();
+  await page.getByLabel("Format").selectOption("webm");
+  const out = await save(page, "Save video", "studio");
+  const dur = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).toString());
+  expect(dur).toBeGreaterThan(1);
+});
+
+test("the video editor recolours a stretch with a palette, pastes it again and saves through a hitchcock cut", async ({ page }) => {
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.getByRole("button", { name: "Effects", exact: true }).click();
+  await page.getByRole("button", { name: /Pocket green/ }).click();
+  await expect(page.getByTitle("Open it to change it")).toHaveText("Pocket green");
+  // copy the selected effect and paste it a second later
+  await page.keyboard.press("ControlOrMeta+c");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(page.getByTitle(/^Pocket green:/)).toHaveCount(2);
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("s");
+  await page.getByRole("button", { name: "Motion", exact: true }).click();
+  await page.getByRole("button", { name: "Hitchcock" }).click();
+  await page.getByLabel("Format").selectOption("webm");
+  const out = await save(page, "Save video", "palette");
+  const dur = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).toString());
+  expect(dur).toBeGreaterThan(1);
+});
+
+test("the video editor joins a second clip after the first", async ({ page }) => {
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([multiple])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  const before = await page.locator("p", { hasText: /^Result/ }).first().textContent();
+  await page.locator("input[multiple]").setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByText("-joined.webm").or(page.getByText(/joined/))).toBeVisible({ timeout: 60_000 });
+  expect(before).toBeTruthy();
+});
+
+test("the video editor shortcuts keep working after a control is clicked", async ({ page }) => {
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.getByLabel("Timeline zoom").click();
+  await page.keyboard.press("s");
+  await expect(page.getByTitle(/^Clip 2:/)).toBeVisible();
+});
+
+test("the video editor sets the video on a gradient card, zooms in and finds the pauses", async ({ page }) => {
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.getByRole("button", { name: "Style", exact: true }).click();
+  await page.getByRole("radio", { name: "Dusk" }).click();
+  await page.getByRole("button", { name: "Zoom", exact: true }).click();
+  await page.keyboard.press("z");
+  await expect(page.getByRole("button", { name: /^Zoom 1/ })).toBeVisible();
+  await page.getByRole("button", { name: "Cut", exact: true }).click();
+  await page.getByRole("button", { name: "Find the pauses" }).click();
+  await expect(page.getByText(/pauses? ?,|No pauses left/).first()).toBeVisible();
+  await page.getByLabel("Format").selectOption("webm");
+  const out = await save(page, "Save video", "card");
+  const still = join(WORK, "..", "outputs", "card-frame.png");
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", "1", "-i", out, "-frames:v", "1", still]);
+  const img = rgba(still);
+  // the corners show the warm gradient, not the test picture
+  expect(mean(img, 0, 0, 0, 0.03, 0.03)).toBeGreaterThan(200);
+  expect(mean(img, 2, 0, 0, 0.03, 0.03)).toBeLessThan(170);
+});
+
+test("the video editor puts the card on a moving background that flows through the export", async ({ page }) => {
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.getByRole("button", { name: "Style", exact: true }).click();
+  await page.getByRole("radio", { name: "Mesh" }).click();
+  await expect(page.getByRole("radio", { name: "Mesh" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Try another palette" }).click();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, "style-panel.png") });
+  // the light mesh replaces the black of the plain canvas around the card
+  await expect.poll(() => shown(page, 0, 0, 0, 0.04, 0.04)).toBeGreaterThan(20);
+  await page.getByLabel("Format").selectOption("webm");
+  const out = await save(page, "Save video", "animated");
+  const frame = (at: number) => {
+    const still = join(WORK, "..", "outputs", `animated-${at}.png`);
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", String(at), "-i", out, "-frames:v", "1", still]);
+    return rgba(still);
+  };
+  const a = frame(0.2);
+  const b = frame(2.5);
+  const corner = (img: ReturnType<typeof rgba>) => [0, 1, 2].map((ch) => mean(img, ch, 0, 0, 0.08, 0.08));
+  const moved = corner(a).reduce((d, v, i) => d + Math.abs(v - corner(b)[i]!), 0);
+  expect(moved).toBeGreaterThan(6);
+});
+
+test("auto zoom finds where the action is in a screen recording", async ({ page }) => {
+  // a still white screen where only a small dark pointer moves, near the top left
+  const screen = join(WORK, "screen.webm");
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=white:size=640x360:rate=25:duration=8", "-f", "lavfi", "-i", "color=black:size=10x14:rate=25", "-filter_complex", "[0][1]overlay=x='40+60*mod(t,2)':y='50+30*mod(t,1.5)':enable='between(t,1,6)':shortest=1", "-c:v", "libvpx-vp9", "-b:v", "200k", "-deadline", "realtime", screen]);
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(screen);
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.getByRole("button", { name: "Zoom", exact: true }).click();
+  await page.getByRole("button", { name: "Zoom on the action" }).click();
+  await expect(page.getByText(/Added \d+ zoom/)).toBeVisible();
+  await expect(page.getByTitle(/^Zoom [\d.]+×/).first()).toBeVisible();
+  // the zoom holds the top left, where the pointer moves, so a saved frame is mostly that corner, magnified
+  await page.getByRole("button", { name: /^Zoom 1/ }).click();
+  await page.getByLabel("Format").selectOption("webm");
+  const out = await save(page, "Save video", "zoomed");
+  const still = join(WORK, "..", "outputs", "zoomed-frame.png");
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", "3", "-i", out, "-frames:v", "1", still]);
+  const img = rgba(still);
+  let dark = 0;
+  for (let i = 0; i < img.data.length; i += 4) if (img.data[i]! < 80) dark++;
+  // a 10 × 14 pointer is 0.06% of the plain frame; zoomed 2× it covers about four times as much
+  expect(dark / (img.w * img.h)).toBeGreaterThan(0.0012);
+});
+
+test("a converted photo opens in the image editor, and its landing pages open the right tool", async ({ page, request }) => {
+  await page.goto("/");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(FIXTURES, "astronaut.jpg"));
+  await page.getByRole("button", { name: /^Convert 1 file/ }).click();
+  await page.getByRole("button", { name: /in another tool/ }).click();
+  await page.getByRole("menuitem", { name: "Edit in the image editor" }).click();
+  await expect(page).toHaveURL(/\/image$/);
+  await expect(page.getByRole("img", { name: /Preview of astronaut/ })).toBeVisible();
+
+  await page.goto("/image/remove-objects");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(FIXTURES, "astronaut.jpg"));
+  await expect(page.getByRole("heading", { name: "Retouch", level: 2 })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Clone", exact: true })).toHaveAttribute("aria-checked", "true");
+
+  const sitemap = await (await request.get("/sitemap.xml")).text();
+  for (const path of ["/image/remove-objects", "/image/curves", "/video/zoom-screen-recording", "/video/remove-silence"]) expect(sitemap).toContain(`${path}</loc>`);
+});

@@ -4,6 +4,7 @@ import { PDFDocument, degrees, type PDFPage } from "pdf-lib";
 import type { ProgressFn } from "../types";
 import { addBookmarks, crop, edit, extractImages, fillForm, flatten, formFields, load, number, nup, rasterize, readMetadata, repair, resize, save, watermark, writeMetadata } from "./pdfedit";
 import { compressPdf } from "./pdfshrink";
+import { translateLayout } from "./pdftranslate";
 
 export interface PageRef {
   /** index into the sources array */
@@ -35,6 +36,7 @@ const api = {
   flatten,
   repair,
   extractImages,
+  translateLayout,
 
   async count(data: Blob): Promise<number> {
     return (await load(data)).getPageCount();

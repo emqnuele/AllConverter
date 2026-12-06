@@ -148,12 +148,13 @@ export function useScopePages(scope: ScopeValue): number[] | undefined {
 }
 
 export function Apply({ children, onClick, disabled }: { children: ReactNode; onClick(): void; disabled?: boolean }) {
-  const { busy } = useStudio();
+  const { busy, ws } = useStudio();
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={disabled || busy}
+      // a file still being read has no pages yet, and a job would run on an empty document
+      disabled={disabled || busy || !ws.pages.length}
       className="press mt-3 h-11 w-full rounded-xl bg-accent text-[0.9rem] font-semibold text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-40"
     >
       {children}

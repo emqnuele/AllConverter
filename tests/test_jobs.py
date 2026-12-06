@@ -123,6 +123,17 @@ def test_capabilities(client):
     caps = client.get("/api/capabilities").json()
     assert "pdf" in caps["routes"]["docx"]
     assert "compress" in caps["operations"]["pdf"]
+    # the ocr language picker reads this list; it is empty where tesseract is missing
+    assert isinstance(caps["ocr_languages"], list)
+    assert all(lang.replace("_", "").isalpha() for lang in caps["ocr_languages"])
+    assert "osd" not in caps["ocr_languages"]
+
+
+def test_ocr_rejects_bad_language(client):
+    resp = client.post("/api/jobs", content=b"%PDF-1.4", headers={
+        "X-File-Name": "a.pdf", "X-Target": "pdf", "X-Operation": "ocr", "X-Job-Options": quote('{"lang": "../etc"}'),
+    })
+    assert resp.status_code == 422
 
 
 def test_event_stream_reports_progress(client, samples):

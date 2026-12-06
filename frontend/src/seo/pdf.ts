@@ -23,15 +23,32 @@ export type PdfToolId =
   | "repair"
   | "flatten"
   | "images"
-  | "extract-images";
+  | "extract-images"
+  | "pptx"
+  | "excel"
+  | "scan"
+  | "compare"
+  | "ocr"
+  | "summarize"
+  | "translate"
+  | "to-word"
+  | "word-to-pdf"
+  | "pptx-to-pdf"
+  | "excel-to-pdf"
+  | "jpg-to-pdf"
+  | "html-to-pdf";
 
-export type PdfGroup = "Organize" | "Edit and sign" | "Page layout" | "Security" | "Optimize" | "Convert";
+export type PdfGroup = "Organize" | "Edit and sign" | "Page layout" | "Security" | "Optimize" | "Convert from PDF" | "Convert to PDF" | "Review and AI";
 
 export interface PdfTool {
   id: PdfToolId;
   group: PdfGroup;
   /** the name on the button and the page title, as people search for it */
   title: string;
+  /** the title as a verb phrase for "how do i …?", when the title doesn't read as one */
+  task?: string;
+  /** how to begin, when it isn't dropping a pdf */
+  start?: string;
   /** what the button does, in a few words */
   verb: string;
   /** one plain sentence on why people need it */
@@ -41,6 +58,10 @@ export interface PdfTool {
   /** a tool with a page elsewhere links there instead of getting a duplicate */
   href?: string;
   server?: boolean;
+  /** opens another page instead of a panel in the studio */
+  link?: boolean;
+  /** needs a recent browser feature, such as the on-device AI some browsers ship */
+  needs?: "browser-ai";
 }
 
 export const PDF_TOOLS: PdfTool[] = [
@@ -160,6 +181,7 @@ export const PDF_TOOLS: PdfTool[] = [
     id: "nup",
     group: "Page layout",
     title: "Multiple pages per sheet",
+    task: "put several PDF pages on one sheet",
     verb: "Pages per sheet",
     why: "Print slides and handouts with two, four or more pages on each sheet to save paper.",
     how: "Pages are placed in a grid on each sheet, in reading order or down columns, with an optional thin border. AllConverter picks the sheet direction that prints the pages largest.",
@@ -217,7 +239,7 @@ export const PDF_TOOLS: PdfTool[] = [
   },
   {
     id: "images",
-    group: "Convert",
+    group: "Convert from PDF",
     title: "PDF to images",
     verb: "To images",
     why: "Turn pages into images for slides, chats and social posts.",
@@ -226,15 +248,143 @@ export const PDF_TOOLS: PdfTool[] = [
   },
   {
     id: "extract-images",
-    group: "Convert",
+    group: "Convert from PDF",
     title: "Extract images from PDF",
     verb: "Extract images",
     why: "Get the original photos and graphics out of a PDF at full quality.",
     how: "Pictures are pulled from the file itself rather than screenshotted, so you get them at their stored resolution. JPEGs come out byte for byte as they were embedded; everything else is saved as PNG, with transparency.",
   },
+  {
+    id: "pptx",
+    group: "Convert from PDF",
+    title: "PDF to PowerPoint",
+    task: "convert a PDF to PowerPoint",
+    verb: "To PowerPoint",
+    why: "Turn a PDF into slides you can present, reorder and add to in PowerPoint, Keynote or Google Slides.",
+    how: "Each page becomes a slide of the same shape, with the page drawn sharply at the resolution you pick, and the page's text copied into the speaker notes so it stays searchable. The PowerPoint file is written in your browser; nothing is uploaded.",
+  },
+  {
+    id: "excel",
+    group: "Convert from PDF",
+    title: "PDF to Excel",
+    task: "convert a PDF to Excel",
+    verb: "To Excel",
+    why: "Pull tables out of invoices, statements and reports into a spreadsheet instead of retyping them.",
+    how: "The position of every word on the page is read from the PDF, words are grouped into rows by their baseline and into columns by the gaps that line up down the page, and numbers become real numbers. Each page becomes a sheet of an Excel workbook, written in your browser. Scanned PDFs need OCR first.",
+  },
+  {
+    id: "to-word",
+    group: "Convert from PDF",
+    title: "PDF to Word",
+    verb: "To Word",
+    why: "Turn a PDF into a Word document you can edit, keeping its layout, tables and images.",
+    how: "The layout, fonts, tables and pictures are rebuilt as an editable DOCX on the server, and the file is deleted as soon as you download it.",
+    href: "/convert/pdf-to-docx",
+    link: true,
+    server: true,
+  },
+  {
+    id: "word-to-pdf",
+    group: "Convert to PDF",
+    title: "Word to PDF",
+    verb: "Word to PDF",
+    why: "Make DOC and DOCX files easy to read and print anywhere by converting them to PDF.",
+    how: "The document is laid out by LibreOffice on the server, exactly as a word processor would print it, and deleted right after.",
+    href: "/convert/docx-to-pdf",
+    link: true,
+    server: true,
+  },
+  {
+    id: "pptx-to-pdf",
+    group: "Convert to PDF",
+    title: "PowerPoint to PDF",
+    verb: "PowerPoint to PDF",
+    why: "Share slides with anyone, even without PowerPoint.",
+    how: "Every slide is rendered to a PDF page on the server, and the file is deleted right after.",
+    href: "/convert/pptx-to-pdf",
+    link: true,
+    server: true,
+  },
+  {
+    id: "excel-to-pdf",
+    group: "Convert to PDF",
+    title: "Excel to PDF",
+    verb: "Excel to PDF",
+    why: "Make spreadsheets easy to read and print by converting them to PDF.",
+    how: "Each sheet is laid out on pages on the server, and the file is deleted right after.",
+    href: "/convert/xlsx-to-pdf",
+    link: true,
+    server: true,
+  },
+  {
+    id: "jpg-to-pdf",
+    group: "Convert to PDF",
+    title: "JPG to PDF",
+    verb: "Images to PDF",
+    why: "Put photos and scans into one PDF, in the order you want.",
+    how: "Drop images here and each becomes a page, which you can reorder, rotate and merge with other PDFs before saving. It all runs in your browser.",
+    href: "/convert/jpg-to-pdf",
+    link: true,
+  },
+  {
+    id: "html-to-pdf",
+    group: "Convert to PDF",
+    title: "HTML to PDF",
+    verb: "HTML to PDF",
+    why: "Save a web page or an HTML export as a PDF that keeps its formatting.",
+    how: "The page is laid out with print styles on the server, without loading anything from other sites, and deleted right after.",
+    href: "/convert/html-to-pdf",
+    link: true,
+    server: true,
+  },
+  {
+    id: "scan",
+    group: "Organize",
+    title: "Scan to PDF",
+    start: "Open the scanner on this page, then take a photo of each page with your camera or pick photos from your gallery. AllConverter straightens them and adds them to the PDF, ready to save.",
+    verb: "Scan",
+    why: "Turn paper documents into a clean PDF with your phone or laptop camera, no scanner app needed.",
+    how: "Take photos with the camera or pick them from your gallery. AllConverter finds the edges of the page, straightens it as if it had been scanned flat, and can clean it up to crisp black and white. Pages join the PDF in front of you, ready to reorder, sign or compress. The photos never leave your device.",
+  },
+  {
+    id: "ocr",
+    group: "Review and AI",
+    title: "OCR PDF",
+    task: "make a scanned PDF searchable",
+    verb: "OCR",
+    why: "Make scanned PDFs searchable and let you select and copy their text.",
+    how: "Only the pages that are pictures of text are read, by Tesseract on the server. Pages that already have real text are left alone, since their text is exact. On the scanned pages an invisible text layer is laid over the words, so every page looks exactly as before but can be searched and copied. The file is deleted right after.",
+    server: true,
+  },
+  {
+    id: "compare",
+    group: "Review and AI",
+    title: "Compare PDF",
+    start: "Drop both versions on this page, the old one first. Compare is already open on the right, so choose Compare to see the changes side by side.",
+    verb: "Compare",
+    why: "See exactly what changed between two versions of a contract, a report or a drawing.",
+    how: "The text of both versions is compared word by word, with additions and deletions highlighted side by side, and the pages are overlaid so changes to pictures and layout show up in colour. Both files stay in your browser.",
+  },
+  {
+    id: "summarize",
+    group: "Review and AI",
+    title: "Summarize PDF",
+    verb: "Summarize",
+    why: "Get the key points of a long PDF in seconds, without uploading it to an AI service.",
+    how: "The text is read from the PDF and summarised by the AI model built into your browser, which runs on your own device, so the document is never sent anywhere. Pick key points, a short paragraph or a headline. Browsers without a built-in model are told so.",
+    needs: "browser-ai",
+  },
+  {
+    id: "translate",
+    group: "Review and AI",
+    title: "Translate PDF",
+    verb: "Translate",
+    why: "Get the same PDF back in another language, with its layout, pictures and colours where they were, translated privately on your device.",
+    how: "The language of the PDF is detected and every paragraph, heading and table cell is translated on your device, by the same open translation models Firefox uses. The original words are taken out of the pages and the translation is set in their place, in the same size, weight and colour, so you get a new PDF that looks like the old one. Each language downloads once and then works offline. You can also get the text alone, side by side with the original.",
+  },
 ];
 
-export const PDF_GROUPS: { title: PdfGroup; tools: PdfTool[] }[] = (["Organize", "Edit and sign", "Page layout", "Security", "Optimize", "Convert"] as PdfGroup[]).map((title) => ({
+export const PDF_GROUPS: { title: PdfGroup; tools: PdfTool[] }[] = (["Organize", "Edit and sign", "Review and AI", "Page layout", "Convert from PDF", "Convert to PDF", "Security", "Optimize"] as PdfGroup[]).map((title) => ({
   title,
   tools: PDF_TOOLS.filter((t) => t.group === title),
 }));
@@ -246,6 +396,9 @@ const SLUG: Partial<Record<PdfToolId, string>> = {
   fill: "fill-form",
   nup: "pages-per-sheet",
   resize: "page-size",
+  pptx: "pdf-to-powerpoint",
+  excel: "pdf-to-excel",
+  scan: "scan-to-pdf",
 };
 
 export const pdfToolSlug = (t: PdfTool) => SLUG[t.id] ?? t.id;

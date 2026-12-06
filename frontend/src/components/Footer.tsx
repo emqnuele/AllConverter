@@ -7,15 +7,24 @@ export default function Footer() {
     <footer className="mx-auto w-full max-w-3xl px-4 pt-14 pb-10 text-[0.78rem] text-faint sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-6">
         <p>Files converted on your device never leave it. Server conversions are deleted as soon as you download them.</p>
-        <p className="flex gap-4">
+        <p className="flex flex-wrap gap-x-4 gap-y-2">
           <Link href="/compress" className={link}>
             Compress
           </Link>
           <Link href="/pdf" className={link}>
             PDF tools
           </Link>
+          <Link href="/image" className={link}>
+            Image editor
+          </Link>
+          <Link href="/video" className={link}>
+            Video editor
+          </Link>
           <Link href="/ai" className={link}>
             AI tools
+          </Link>
+          <Link href="/tools" className={link}>
+            All tools
           </Link>
           <span>
             Made by{" "}

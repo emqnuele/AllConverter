@@ -1,5 +1,5 @@
 import * as Comlink from "comlink";
-import { ArrowLeft, Check, Cloud, Download, Lock, LockOpen, Plus, ShieldAlert, Undo2, X } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Check, Cloud, Download, Lock, LockOpen, Plus, ShieldAlert, Undo2, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { pools } from "@/engine";
@@ -15,15 +15,17 @@ import PdfDropZone from "./PdfDropZone";
 import { CompressPanel, ExtractImagesPanel, FillPanel, FlattenPanel, ImagesPanel, MetadataPanel, ProtectPanel, RepairPanel, UnlockPanel } from "./panels/DocPanels";
 import { CropPanel, NupPanel, ResizePanel } from "./panels/LayoutPanels";
 import { ExtractPanel, MergePanel, OrganizePanel, RemovePanel, RotatePanel, SplitPanel } from "./panels/OrganizePanels";
+import { ComparePanel, ExcelPanel, OcrPanel, PptxPanel, ScanLauncher, ScanPanel, SummarizePanel, TranslatePanel } from "./panels/ReviewPanels";
 import { NumbersPanel, WatermarkPanel } from "./panels/StampPanels";
 import SelectionBar from "./SelectionBar";
 import { EDITOR_TOOLS, StudioContext, TOOL_ICON, type Outcome, type RunHelpers, type StudioApi } from "./studio";
-import ToolPicker from "./ToolPicker";
+import ToolPicker, { ConvertPanel, isConversion, type StudioTool } from "./ToolPicker";
 import { usePdfSources, type PageItem } from "./usePdfSources";
 
 const spring = { type: "spring", bounce: 0, duration: 0.4 } as const;
 
-const PANELS: Record<PdfToolId, ComponentType> = {
+// tools that open a page of their own have no panel
+const PANELS: Partial<Record<PdfToolId, ComponentType>> = {
   merge: MergePanel,
   split: SplitPanel,
   organize: OrganizePanel,
@@ -47,6 +49,13 @@ const PANELS: Record<PdfToolId, ComponentType> = {
   flatten: FlattenPanel,
   images: ImagesPanel,
   "extract-images": ExtractImagesPanel,
+  pptx: PptxPanel,
+  excel: ExcelPanel,
+  scan: ScanPanel,
+  ocr: OcrPanel,
+  compare: ComparePanel,
+  summarize: SummarizePanel,
+  translate: TranslatePanel,
 };
 
 type Shown = Outcome & { name: string };
@@ -88,12 +97,13 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
   const editor = useEditorState();
   const allowServer = useStore((s) => s.allowServer);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [tool, setTool] = useState<PdfToolId | null>(initialTool);
+  const [tool, setTool] = useState<StudioTool | null>(initialTool);
   const [busy, setBusy] = useState<string | null>(null);
   const meter = useMemo(createMeter, []);
   const [shown, setShown] = useState<Shown | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [unlockPw, setUnlockPw] = useState<Record<string, string>>({});
+  const [scanning, setScanning] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const anchor = useRef<string | null>(null);
 
@@ -110,7 +120,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
   const files = useMemo(() => sources.filter((s) => !s.hidden), [sources]);
   const sourceIndex = useMemo(() => new Map(files.map((s, i) => [s.id, i])), [files]);
   const baseName = files.length === 1 ? files[0]!.name.replace(/\.[^.]+$/, "") : "merged";
-  const editing = tool !== null && EDITOR_TOOLS.has(tool);
+  const editing = tool !== null && tool !== "convert" && EDITOR_TOOLS.has(tool);
 
   // a selection that points at pages no longer there would make tools act on nothing
   useEffect(() => {
@@ -155,7 +165,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
     setBusy(label);
     meter.set(0);
     const progress = (pct: number) => meter.set(Math.max(meter.get(), Math.min(1, pct)));
-    const helpers: RunHelpers = { progress, remote: Comlink.proxy(progress) };
+    const helpers: RunHelpers = { progress, remote: Comlink.proxy(progress), say: setBusy };
     try {
       const out = await fn(helpers);
       if (out?.kind === "pdf") {
@@ -227,11 +237,13 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
     return () => window.removeEventListener("keydown", onKey);
   }, [ws, pages, editing]);
 
-  const pick = (id: PdfToolId | null) => {
+  const pick = (id: StudioTool | null) => {
     setTool(id);
     setError(null);
+    // the last result belongs to the tool that made it; the document keeps the change either way
+    if (id) setShown(null);
     editor.setDraw(id === "redact" ? "redact" : "none");
-    if (id && EDITOR_TOOLS.has(id)) {
+    if (id && id !== "convert" && EDITOR_TOOLS.has(id)) {
       const first = selected.size ? api.selectedIndexes()[0]! : 0;
       editor.setPage(first);
     }
@@ -240,9 +252,11 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
   const empty = files.length === 0;
   const usable = pages.length > 0;
   const restricted = files.filter((s) => s.encrypted && !s.locked);
-  const Panel = tool ? PANELS[tool] : null;
-  const meta = tool ? pdfTool(tool) : null;
-  const Icon = tool ? TOOL_ICON[tool] : null;
+  const Panel = tool && tool !== "convert" ? (PANELS[tool] ?? null) : null;
+  const meta = tool === "convert" ? { verb: "Convert", server: false } : tool ? pdfTool(tool) : null;
+  const Icon = tool === "convert" ? ArrowLeftRight : tool ? TOOL_ICON[tool] : null;
+  // a conversion opened from the convert list goes back to it
+  const back = isConversion(tool) ? "convert" : null;
   const wide = "min(76rem, calc(100vw - 2rem))";
 
   return (
@@ -250,7 +264,10 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
       <EditorContext.Provider value={editor}>
         <input ref={fileInput} type="file" multiple accept="application/pdf,image/*" hidden onChange={(e) => (e.target.files && void ws.add([...e.target.files]), (e.target.value = ""))} />
         {empty ? (
-          <PdfDropZone tool={tool} dragging={dragging} onPick={() => fileInput.current?.click()} />
+          <>
+            <PdfDropZone tool={tool === "convert" ? null : tool} dragging={dragging} onPick={() => (tool === "scan" ? setScanning(true) : fileInput.current?.click())} />
+            <ScanLauncher open={scanning} onClose={() => setScanning(false)} />
+          </>
         ) : (
           <section
             className={`surface overflow-clip rounded-[1.6rem] ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}
@@ -343,10 +360,10 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
 
               <aside className="border-t border-line bg-canvas/40 px-4 py-4 lg:border-t-0 lg:border-l sm:px-5" aria-label="Tools">
                 <div className="lg:sticky lg:top-4">
-                  {meta && Panel && Icon ? (
+                  {meta && Icon && (Panel || tool === "convert") ? (
                     <>
-                      <button type="button" onClick={() => pick(null)} className="press -ml-1.5 flex items-center gap-1 rounded-md px-1.5 py-1 text-[0.76rem] font-medium text-mute hover:bg-sunken hover:text-ink">
-                        <ArrowLeft className="h-3.5 w-3.5" /> All tools
+                      <button type="button" onClick={() => pick(back)} className="press -ml-1.5 flex items-center gap-1 rounded-md px-1.5 py-1 text-[0.76rem] font-medium text-mute hover:bg-sunken hover:text-ink">
+                        <ArrowLeft className="h-3.5 w-3.5" /> {back ? "Convert" : "All tools"}
                       </button>
                       <div className="mt-2 flex items-center gap-2.5">
                         <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft text-accent">
@@ -360,7 +377,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
                         )}
                       </div>
                       <div className="mt-2">
-                        <Panel key={tool} />
+                        {Panel ? <Panel key={tool} /> : <ConvertPanel onPick={pick} />}
                       </div>
                     </>
                   ) : (
