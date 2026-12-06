@@ -369,8 +369,8 @@ export const PDF_TOOLS: PdfTool[] = [
     group: "Review and AI",
     title: "Translate PDF",
     verb: "Translate",
-    why: "Read a PDF in your own language, translated privately on your device.",
-    how: "The language of the PDF is detected and its text is translated paragraph by paragraph on your device, by the same open translation models Firefox uses. Each language downloads once and then works offline. You get the translation side by side with the original, as a document to read or save.",
+    why: "Get the same PDF back in another language, with its layout, pictures and colours where they were, translated privately on your device.",
+    how: "The language of the PDF is detected and every paragraph, heading and table cell is translated on your device, by the same open translation models Firefox uses. The original words are taken out of the pages and the translation is set in their place, in the same size, weight and colour, so you get a new PDF that looks like the old one. Each language downloads once and then works offline. You can also get the text alone, side by side with the original.",
   },
 ];
 

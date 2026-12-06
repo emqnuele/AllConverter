@@ -11,7 +11,9 @@ import {
   type AiAvailability,
   type SummaryLength,
   type SummaryType,
+  type TranslateStage,
 } from "@/engine/browserAi";
+import { canKeepLayout, translatePdfLayout } from "@/engine/pdfTranslate";
 import { pdfParagraphs } from "@/engine/pdf";
 import { convertOnServer } from "@/engine/server";
 import { download } from "@/lib/format";
@@ -362,13 +364,23 @@ function translationPage(title: string, from: string, to: string, src: string[],
 ${side ? `<table>${rows}</table>` : rows}</html>`;
 }
 
+type TranslateOutput = "pdf" | "text";
+
 export function TranslatePanel() {
   const s = useStudio();
   const read = useText();
   const [from, setFrom] = useState<string>("auto");
   const [to, setTo] = useState<string>(() => (typeof navigator !== "undefined" ? (navigator.language || "en").split("-")[0]! : "en"));
+  const [output, setOutput] = useState<TranslateOutput>("pdf");
   const [side, setSide] = useState(true);
-  const [result, setResult] = useState<{ from: string; src: string[]; out: string[] } | null>(null);
+  const [result, setResult] = useState<{ from: string; src: string[]; out: string[]; layout: boolean } | null>(null);
+  const layout = output === "pdf" && canKeepLayout(to);
+
+  const stage = (say: (l: string) => void, progress: (p: number) => void) => (st: TranslateStage, p: number) => {
+    if (st === "downloading") (say("Downloading the language model"), progress(0.2 + p * 0.15));
+    else if (st === "starting") say("Getting the translator ready");
+    else (say("Translating"), progress(0.35 + p * 0.6));
+  };
 
   return (
     <>
@@ -391,25 +403,42 @@ export function TranslatePanel() {
           ))}
         </Select>
       </Row>
-      <Switch label="Side by side with the original" checked={side} onChange={setSide} />
-      <Note>Translated on your device. The first time, each language downloads once, about 25 MB, and is kept for next time. Languages other than English go by way of English.</Note>
+      <Row label="Result">
+        <Choice
+          value={output}
+          onChange={setOutput}
+          label="Result"
+          options={[
+            { value: "pdf", label: "Translated PDF" },
+            { value: "text", label: "Text page" },
+          ]}
+        />
+      </Row>
+      {output === "pdf" && !canKeepLayout(to) && <Note tone="bad">A PDF in {languageName(to)} needs fonts and right to left or joined letters this tool can't draw yet, so you'll get a text page instead.</Note>}
+      {!layout && <Switch label="Side by side with the original" checked={side} onChange={setSide} />}
+      <Note>
+        {layout
+          ? "Every page keeps its pictures, drawings and colours; the words are replaced where they stood, in the same size and colour, and shrink a little where the translation runs longer."
+          : "Only the text is kept, paragraph by paragraph, as a page you can read, print or save as PDF."}{" "}
+        Translated on your device. The first time, each language downloads once, about 25 MB, and is kept for next time. Languages other than English go by way of English.
+      </Note>
       <Apply
         disabled={from === to}
         onClick={() =>
           s.run("Translating", async ({ progress, say }) => {
             setResult(null);
+            if (layout) {
+              const doc = await s.assemble();
+              const r = await translatePdfLayout(doc, from, to, { progress, say });
+              setResult({ from: r.from, src: r.src, out: r.out, layout: true });
+              return { kind: "pdf", blob: r.blob, note: `Translated from ${languageName(r.from)} to ${languageName(to)}` };
+            }
             const paragraphs = await read(progress);
             const lang = from === "auto" ? await detectLanguage(paragraphs.slice(0, 30).join("\n")) : from;
             if (!lang) throw new Error("The language of this PDF could not be detected. Pick it under From.");
             if (lang.split("-")[0] === to.split("-")[0]) throw new Error(`This PDF is already in ${languageName(to)}.`);
-            const out = await translate(paragraphs, lang, to, {
-              onStage: (stage, p) => {
-                if (stage === "downloading") (say("Downloading the language model"), progress(0.2 + p * 0.15));
-                else if (stage === "starting") say("Getting the translator ready");
-                else (say("Translating"), progress(0.35 + p * 0.6));
-              },
-            });
-            setResult({ from: lang, src: paragraphs, out });
+            const out = await translate(paragraphs, lang, to, { onStage: stage(say, progress) });
+            setResult({ from: lang, src: paragraphs, out, layout: false });
             const html = translationPage(s.baseName, lang, to, paragraphs, out, side);
             return { kind: "file", blob: new Blob([html], { type: "text/html" }), name: `${s.baseName}-${to}.html`, note: `Translated from ${languageName(lang)}` };
           })
@@ -419,29 +448,31 @@ export function TranslatePanel() {
       </Apply>
       {result && (
         <div className="mt-3 max-h-72 space-y-2 overflow-y-auto rounded-xl border border-line bg-surface p-3 text-[0.8rem] leading-relaxed text-ink-2">
+          {result.layout && <p className="text-faint">The pages now show the translation. Save the PDF, or undo to get the original back.</p>}
           {result.out.slice(0, 40).map((p, i) => (
             <p key={i} lang={to}>
               {p}
             </p>
           ))}
-          {result.out.length > 40 && <p className="text-faint">…and {result.out.length - 40} more paragraphs in the download.</p>}
-          <button
-            type="button"
-            onClick={() => {
-              const w = window.open("", "_blank");
-              if (!w) return;
-              w.document.write(translationPage(s.baseName, result.from, to, result.src, result.out, side));
-              w.document.close();
-              w.focus();
-              w.print();
-            }}
-            className="press flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-line text-[0.78rem] font-medium text-ink-2 hover:border-faint"
-          >
-            Print or save as PDF
-          </button>
+          {result.out.length > 40 && <p className="text-faint">…and {result.out.length - 40} more {result.layout ? "passages in the PDF" : "paragraphs in the download"}.</p>}
+          {!result.layout && (
+            <button
+              type="button"
+              onClick={() => {
+                const w = window.open("", "_blank");
+                if (!w) return;
+                w.document.write(translationPage(s.baseName, result.from, to, result.src, result.out, side));
+                w.document.close();
+                w.focus();
+                w.print();
+              }}
+              className="press flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-line text-[0.78rem] font-medium text-ink-2 hover:border-faint"
+            >
+              Print or save as PDF
+            </button>
+          )}
         </div>
       )}
-      <Note>The layout of the PDF is not kept, only its text.</Note>
     </>
   );
 }
