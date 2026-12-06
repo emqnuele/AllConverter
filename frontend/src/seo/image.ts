@@ -29,6 +29,8 @@ export interface ImagePage {
   group: ImageGroup;
   /** the page title, as people search for it */
   title: string;
+  /** the title as a verb phrase for "how do i …?", when the title doesn't read as one */
+  task?: string;
   /** a shorter name for buttons and link lists */
   short: string;
   why: string;
@@ -66,7 +68,7 @@ export const IMAGE_PAGES: ImagePage[] = [
     how: "Pick a width and height, a percentage, or a ready size such as an Instagram post or a YouTube thumbnail. The browser's high quality resampler scales the picture, and many images can be resized together and saved as a ZIP.",
     faq: [
       { q: "Can I resize many images at once?", a: "Yes. Drop as many images as you like; the size you choose applies to all of them, and they download together as a ZIP." },
-      { q: "Will the image get distorted?", a: "No. The proportions are kept unless you choose Stretch. To reach an exact size without cropping, choose Fit and pad, which fills the free space with a colour or a blurred copy of the photo." },
+      { q: "Will the image get distorted?", a: "No. The proportions are kept unless you choose Exact, stretch. To reach an exact size without cropping, choose Exact, add borders, which fills the free space with a colour or a blurred copy of the photo." },
     ],
   },
   {
@@ -111,12 +113,13 @@ export const IMAGE_PAGES: ImagePage[] = [
     tool: "adjust",
     group: "Look",
     title: "Online photo editor",
+    task: "edit a photo online",
     short: "Photo editor",
     why: "Fix exposure, contrast, colour and sharpness, or give a photo a look with one click, without installing anything.",
     how: "Sliders for exposure, contrast, highlights, shadows, saturation, vibrance, warmth, clarity, dehaze, grain and vignette change the preview as you drag. For finer control there are tone curves for each channel, levels, a colour mixer for eight colour ranges and three way colour grading, plus layers with blend modes and retouch brushes to heal, clone, dodge and burn. Filters such as Vivid, Matte, Noir and Vintage are starting points you can fine tune. Hold the compare button to see the original.",
     faq: [
       { q: "Is the photo uploaded to edit it?", a: "No. Every slider runs in your browser, on your own device, and the photo never leaves it." },
-      { q: "Can I apply the same edit to many photos?", a: "Yes. Drop several photos, edit one, and the same settings are applied to every photo when you save them as a ZIP." },
+      { q: "Can I apply the same edit to many photos?", a: "Yes. Drop several photos and edit one: the light, colour and filter settings apply to every photo when you save them as a ZIP. Retouching, text and layers stay on the photo you made them on." },
     ],
   },
   {
@@ -139,7 +142,7 @@ export const IMAGE_PAGES: ImagePage[] = [
     why: "Put a title, a caption, a meme line or a label on a photo, in a font that suits it.",
     how: "Click the picture where the text should go and type. Drag it to move it, pull its corner to resize it, and pick a font, colour, outline, shadow or a box behind it. Styles such as Title, Caption, Meme and Signature set it all in one click.",
     faq: [
-      { q: "Which fonts can I use?", a: "A clean sans, a rounded display face, serif, mono, a handwritten face, a script and an elegant calligraphic one. They are bundled with the site, so the saved image looks exactly like the preview." },
+      { q: "Which fonts can I use?", a: "A clean sans, a rounded display face, serif, mono, a handwritten face, a script and an elegant calligraphic one. The saved image is drawn with the same fonts as the preview, so it looks exactly like what you see." },
       { q: "Can I make a meme?", a: "Yes. Pick the Meme style for bold white letters with a black outline, then type the top and bottom lines as two texts." },
     ],
   },
@@ -197,6 +200,7 @@ export const IMAGE_PAGES: ImagePage[] = [
     tool: "filters",
     group: "Look",
     title: "Photo filters online",
+    task: "add a filter to a photo",
     short: "Photo filters",
     why: "Give a photo a look in one click: vivid, warm, matte, fade, chrome, noir, sepia or vintage.",
     how: "Every filter is shown as a thumbnail of your own photo, so you can see the look before you pick it. A strength slider blends it with the original, and the light and colour sliders fine tune it afterwards. The same filter applies to every photo in a batch.",
