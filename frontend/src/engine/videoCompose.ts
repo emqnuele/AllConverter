@@ -148,13 +148,127 @@ export interface ChromaKey {
 
 export const NO_KEY: ChromaKey = { enabled: false, color: "#00b140", tolerance: 38, softness: 22, backdrop: "#000000" };
 
-export type DipKind = "none" | "black" | "white" | "flash";
+export type DipKind = "none" | "black" | "white" | "flash" | "wipe" | "defocus" | "hitchcock";
 
 /** how the picture passes through a cut between two clips */
 export interface Dip {
   kind: DipKind;
   /** seconds, centred on the cut */
   length: number;
+  /** 0 to 100: how bright a flash gets or how far a defocus blurs */
+  strength?: number;
+  /** where a hitchcock transition starts: the highlights burn to white, or the shadows swallow the frame */
+  from?: "lights" | "shadows";
+}
+
+export type FxKind = "quantize" | "mono" | "sepia" | "invert" | "pixelate" | "blur";
+
+/** a look applied to one stretch of the source only, without touching the footage */
+export interface RangeEffect {
+  id: string;
+  kind: FxKind;
+  from: number;
+  to: number;
+  /** 0 to 100: how strong it is, or for pixelate and blur how big */
+  amount: number;
+  /** a palette id, for quantize */
+  palette?: string;
+  /** ordered dithering between the palette's colours, for quantize */
+  dither?: boolean;
+}
+
+export const FX_KINDS: { id: FxKind; label: string; amount: number }[] = [
+  { id: "quantize", label: "Palette", amount: 100 },
+  { id: "mono", label: "Black and white", amount: 100 },
+  { id: "sepia", label: "Sepia", amount: 85 },
+  { id: "invert", label: "Invert", amount: 100 },
+  { id: "pixelate", label: "Pixelate", amount: 30 },
+  { id: "blur", label: "Blur", amount: 40 },
+];
+
+export const PALETTES: { id: string; label: string; colors: string[] }[] = [
+  { id: "pocket", label: "Pocket green", colors: ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"] },
+  { id: "neon", label: "Neon four", colors: ["#000000", "#55ffff", "#ff55ff", "#ffffff"] },
+  { id: "news", label: "Newsprint", colors: ["#1a1a1a", "#f4efe3"] },
+  { id: "sunset", label: "Sunset", colors: ["#1b0f2e", "#5b2a6e", "#c2416b", "#f28c45", "#ffd56b"] },
+  { id: "ocean", label: "Deep sea", colors: ["#03122b", "#0b3d6b", "#1f7a8c", "#7fc8c8", "#e6f4f1"] },
+  { id: "retro", label: "Retro sixteen", colors: ["#0b0b12", "#2b2d42", "#5c6784", "#a7b0c8", "#f2f4f8", "#7a1f2b", "#d1495b", "#f08a4b", "#edae49", "#f9e07f", "#2e6f40", "#66a182", "#00798c", "#30a9de", "#6d3b8e", "#c38ed6"] },
+];
+
+export const fxLabel = (e: Pick<RangeEffect, "kind" | "palette">) =>
+  e.kind === "quantize" ? (PALETTES.find((p) => p.id === e.palette)?.label ?? "Palette") : (FX_KINDS.find((k) => k.id === e.kind)?.label ?? e.kind);
+
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => v / 16 - 0.5);
+const luts = new Map<string, Uint8Array>();
+
+/** Nearest palette entry for every colour at five bits a channel, worked out once per palette. */
+function paletteLut(id: string, rgb: [number, number, number][]): Uint8Array {
+  let lut = luts.get(id);
+  if (lut) return lut;
+  lut = new Uint8Array(32768);
+  for (let i = 0; i < 32768; i++) {
+    const r = ((i >> 10) & 31) * 8.226;
+    const g = ((i >> 5) & 31) * 8.226;
+    const b = (i & 31) * 8.226;
+    let best = 0;
+    let dist = Infinity;
+    rgb.forEach(([pr, pg, pb], j) => {
+      // weighted like the eye, so greens and lightness count most
+      const d = 0.3 * (r - pr) ** 2 + 0.59 * (g - pg) ** 2 + 0.11 * (b - pb) ** 2;
+      if (d < dist) {
+        dist = d;
+        best = j;
+      }
+    });
+    lut[i] = best;
+  }
+  luts.set(id, lut);
+  return lut;
+}
+
+/** Recolours pixels in place for the effects that work pixel by pixel. */
+export function fxPixels(img: ImageData, fx: RangeEffect) {
+  const d = img.data;
+  const k = Math.max(0, Math.min(1, fx.amount / 100));
+  if (fx.kind === "quantize") {
+    const pal = PALETTES.find((p) => p.id === fx.palette) ?? PALETTES[0]!;
+    const rgb = pal.colors.map(hexToRgb);
+    const lut = paletteLut(pal.id, rgb);
+    const spread = fx.dither === false ? 0 : 255 / Math.max(2, pal.colors.length - 1);
+    const w = img.width;
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      const o = spread ? BAYER[((Math.floor(p / w) & 3) << 2) | (p % w & 3)]! * spread : 0;
+      const r = Math.max(0, Math.min(255, d[i]! + o));
+      const g = Math.max(0, Math.min(255, d[i + 1]! + o));
+      const b = Math.max(0, Math.min(255, d[i + 2]! + o));
+      const c = rgb[lut[((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)]!]!;
+      d[i] = d[i]! + (c[0] - d[i]!) * k;
+      d[i + 1] = d[i + 1]! + (c[1] - d[i + 1]!) * k;
+      d[i + 2] = d[i + 2]! + (c[2] - d[i + 2]!) * k;
+    }
+    return;
+  }
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i]!;
+    const g = d[i + 1]!;
+    const b = d[i + 2]!;
+    let nr = r;
+    let ng = g;
+    let nb = b;
+    if (fx.kind === "mono") nr = ng = nb = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    else if (fx.kind === "sepia") {
+      nr = Math.min(255, 0.393 * r + 0.769 * g + 0.189 * b);
+      ng = Math.min(255, 0.349 * r + 0.686 * g + 0.168 * b);
+      nb = Math.min(255, 0.272 * r + 0.534 * g + 0.131 * b);
+    } else if (fx.kind === "invert") {
+      nr = 255 - r;
+      ng = 255 - g;
+      nb = 255 - b;
+    }
+    d[i] = r + (nr - r) * k;
+    d[i + 1] = g + (ng - g) * k;
+    d[i + 2] = b + (nb - b) * k;
+  }
 }
 
 export const NO_DIP: Dip = { kind: "none", length: 0.5 };
@@ -196,6 +310,8 @@ export interface ComposeSpec {
   motion?: Motion;
   key?: ChromaKey;
   dip?: Dip;
+  /** looks that apply to stretches of the source */
+  effects?: RangeEffect[];
   /** where the cuts between clips fall on the edited timeline, in seconds */
   cuts?: number[];
   /** length of the edited video, for fades at the end */
@@ -465,6 +581,14 @@ export class Composer {
     if (S.key?.enabled) this.drawKeyed(o, base, [view.x, view.y, view.w, view.h], dst, S.key);
     else {
       o.drawImage(base, view.x, view.y, view.w, view.h, dst.x, dst.y, dst.w, dst.h);
+      const soft = S.dip?.kind === "defocus" && this.canFilter ? this.dipAt(outAt) : null;
+      if (soft && soft.a > 0.01) {
+        // a blurred copy over the sharp one, so the blur never shows a dark rim at the edges
+        const px = soft.a * ((S.dip!.strength ?? 60) / 100) * 0.05 * Math.min(dst.w, dst.h);
+        o.filter = `${filter === "none" ? "" : filter} blur(${px.toFixed(1)}px)`;
+        o.drawImage(base, view.x, view.y, view.w, view.h, dst.x, dst.y, dst.w, dst.h);
+        o.filter = filter;
+      }
       // earlier windows of a fast zoom laid over the frame at equal weight, which smears it along the move
       if (S.zoomBlur && S.zooms?.length) {
         const trail = [1, 2, 3].map((j) => this.zoomed(win, at - j / 120)).filter((w) => Math.abs(w.w - view.w) / view.w > 0.004 || Math.hypot(w.x - view.x, w.y - view.y) / view.w > 0.004);
@@ -506,6 +630,7 @@ export class Composer {
       o.fillRect(dst.x, dst.y, dst.w, dst.h);
     }
     this.highlight(o, view, at);
+    this.effects(o, at);
     o.restore();
 
     if (S.layers?.length) {
@@ -541,15 +666,121 @@ export class Composer {
       o.fillRect(0, 0, outW, outH);
     }
     const d = S.dip;
-    if (d && d.kind !== "none" && S.cuts?.length) {
-      const half = d.kind === "flash" ? Math.min(0.2, d.length) / 2 : d.length / 2;
-      let a = 0;
-      for (const c of S.cuts) a = Math.max(a, 1 - Math.abs(outAt - c) / Math.max(0.02, half));
-      if (a > 0.001) {
-        // a dip peaks right at the cut; a flash blooms and falls away just after it
-        o.fillStyle = d.kind === "black" ? `rgb(0 0 0 / ${a})` : `rgb(255 255 255 / ${d.kind === "flash" ? a * 0.9 : a})`;
-        o.fillRect(0, 0, outW, outH);
+    const dip = d && d.kind !== "defocus" ? this.dipAt(outAt) : null;
+    if (!d || !dip || dip.a <= 0.001) return;
+    const a = dip.a;
+    if (d.kind === "black" || d.kind === "white") {
+      o.fillStyle = d.kind === "black" ? `rgb(0 0 0 / ${a})` : `rgb(255 255 255 / ${a})`;
+      o.fillRect(0, 0, outW, outH);
+    } else if (d.kind === "flash") {
+      // a flash blooms on the cut, its brightness set by strength
+      o.save();
+      o.globalCompositeOperation = "lighter";
+      o.fillStyle = `rgb(255 255 255 / ${a * ((d.strength ?? 90) / 100)})`;
+      o.fillRect(0, 0, outW, outH);
+      o.restore();
+    } else if (d.kind === "wipe") {
+      // a bar sweeps across to cover the outgoing clip and carries on to uncover the incoming one
+      const u = dip.u;
+      const x0 = u < 0 ? 0 : u * outW;
+      const x1 = u < 0 ? (1 + u) * outW : outW;
+      const edge = outW * 0.04;
+      o.fillStyle = "#000000";
+      o.fillRect(x0, 0, Math.max(0, x1 - x0), outH);
+      const side = u < 0 ? x1 : x0;
+      const g = o.createLinearGradient(side - (u < 0 ? 0 : edge), 0, side + (u < 0 ? edge : 0), 0);
+      g.addColorStop(u < 0 ? 0 : 1, "rgb(0 0 0 / 1)");
+      g.addColorStop(u < 0 ? 1 : 0, "rgb(0 0 0 / 0)");
+      o.fillStyle = g;
+      o.fillRect(u < 0 ? side : side - edge, 0, edge, outH);
+    } else if (d.kind === "hitchcock") this.hitchcock(o, a, d.from ?? "shadows");
+  }
+
+  /** How far into the nearest cut's transition a moment is: `a` peaks at 1 on the cut, `u` runs -1 to 1 across it. */
+  private dipAt(outAt: number): { a: number; u: number } | null {
+    const S = this.spec;
+    const d = S.dip;
+    if (!d || d.kind === "none" || !S.cuts?.length) return null;
+    const half = Math.max(0.02, (d.kind === "flash" ? Math.min(1, d.length) : d.length) / 2);
+    let best: { a: number; u: number } | null = null;
+    for (const c of S.cuts) {
+      const u = (outAt - c) / half;
+      if (Math.abs(u) >= 1) continue;
+      const a = 1 - Math.abs(u);
+      if (!best || a > best.a) best = { a, u };
+    }
+    return best;
+  }
+
+  /** Tones give way in order of lightness, so the frame burns out from its highlights or sinks in from its shadows. */
+  private hitchcock(o: OffscreenCanvasRenderingContext2D, a: number, from: "lights" | "shadows") {
+    const { outW, outH } = this.layout;
+    const img = o.getImageData(0, 0, outW, outH);
+    const px = img.data;
+    const soft = 0.15;
+    const reach = a * (1 + soft);
+    for (let i = 0; i < px.length; i += 4) {
+      const l = (0.2126 * px[i]! + 0.7152 * px[i + 1]! + 0.0722 * px[i + 2]!) / 255;
+      const v = from === "shadows" ? (l - (reach - soft)) / soft : (1 - reach + soft - l) / soft;
+      const k = v <= 0 ? 0 : v >= 1 ? 1 : v * v * (3 - 2 * v);
+      if (k >= 1) continue;
+      if (from === "shadows") {
+        px[i] = px[i]! * k;
+        px[i + 1] = px[i + 1]! * k;
+        px[i + 2] = px[i + 2]! * k;
+      } else {
+        px[i] = 255 + (px[i]! - 255) * k;
+        px[i + 1] = 255 + (px[i + 1]! - 255) * k;
+        px[i + 2] = 255 + (px[i + 2]! - 255) * k;
       }
+    }
+    o.putImageData(img, 0, 0);
+  }
+
+  /** Range effects over the picture, under titles and overlays so those stay clean. */
+  private effects(o: OffscreenCanvasRenderingContext2D, at: number) {
+    const list = this.spec.effects;
+    if (!list?.length) return;
+    const { dst } = this.layout;
+    const x = Math.max(0, Math.floor(dst.x));
+    const y = Math.max(0, Math.floor(dst.y));
+    const w = Math.max(1, Math.min(this.out.width - x, Math.ceil(dst.w)));
+    const h = Math.max(1, Math.min(this.out.height - y, Math.ceil(dst.h)));
+    for (const fx of list) {
+      const env = envelope(fx.from, fx.to, at);
+      if (env <= 0) continue;
+      if (this.fx?.width !== w || this.fx.height !== h) this.fx = new OffscreenCanvas(w, h);
+      const f = this.fx.getContext("2d", { willReadFrequently: true })!;
+      f.clearRect(0, 0, w, h);
+      f.drawImage(this.out, x, y, w, h, 0, 0, w, h);
+      if (fx.kind === "pixelate") {
+        const block = Math.max(2, (Math.max(1, fx.amount) / 100) * 0.08 * Math.min(w, h));
+        const tw = Math.max(1, Math.round(w / block));
+        const th = Math.max(1, Math.round(h / block));
+        if (this.tinyFx?.width !== tw || this.tinyFx.height !== th) this.tinyFx = new OffscreenCanvas(tw, th);
+        const t = this.tinyFx.getContext("2d")!;
+        t.drawImage(this.fx, 0, 0, tw, th);
+        f.imageSmoothingEnabled = false;
+        f.drawImage(this.tinyFx, 0, 0, w, h);
+        f.imageSmoothingEnabled = true;
+      } else if (fx.kind === "blur") {
+        if (!this.canFilter) continue;
+        const px = (Math.max(1, fx.amount) / 100) * 0.04 * Math.min(w, h);
+        if (this.tinyFx?.width !== w || this.tinyFx.height !== h) this.tinyFx = new OffscreenCanvas(w, h);
+        const t = this.tinyFx.getContext("2d")!;
+        t.clearRect(0, 0, w, h);
+        t.drawImage(this.fx, 0, 0);
+        f.filter = `blur(${px.toFixed(1)}px)`;
+        f.drawImage(this.tinyFx, 0, 0);
+        f.filter = "none";
+      } else {
+        const img = f.getImageData(0, 0, w, h);
+        fxPixels(img, fx);
+        f.putImageData(img, 0, 0);
+      }
+      o.globalAlpha = env;
+      o.drawImage(this.fx, x, y);
+      o.globalAlpha = 1;
     }
   }
 
@@ -684,6 +915,8 @@ export class Composer {
 
   private fg: OffscreenCanvas | null = null;
   private soft: OffscreenCanvas | null = null;
+  private fx: OffscreenCanvas | null = null;
+  private tinyFx: OffscreenCanvas | null = null;
 
   /** The picture with the key colour removed, over the chosen backdrop. */
   private drawKeyed(o: OffscreenCanvasRenderingContext2D, base: OffscreenCanvas, from: [number, number, number, number], dst: { x: number; y: number; w: number; h: number }, key: ChromaKey) {

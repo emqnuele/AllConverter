@@ -3,7 +3,7 @@ import { canonical, categoryOf, extOf, stemOf } from "@/engine/formats";
 import type { Rect } from "@/engine/imageEdit";
 import { FLAT_EQ, type Eq } from "@/engine/audioFx";
 import { SHADERS, defaultLook, type ShaderLook } from "@/engine/shaderBackdrops";
-import { NO_DIP, NO_KEY, NO_LOOK, NO_MOTION, timeMap, type CanvasFill, type ChromaKey, type Dip, type Look, type Motion, type Segment, type VideoLayer, type VideoText } from "@/engine/videoCompose";
+import { NO_DIP, NO_KEY, NO_LOOK, NO_MOTION, timeMap, type CanvasFill, type ChromaKey, type Dip, type Look, type Motion, type RangeEffect, type Segment, type VideoLayer, type VideoText } from "@/engine/videoCompose";
 import { NO_HIGHLIGHT, NO_STYLE, type FrameStyle, type Highlight, type Levels, type Track, type Zoom } from "@/engine/videoSmart";
 import type { VideoPreset, VideoToolId } from "@/seo/video";
 import type { DenoiseStrength } from "@/engine/types";
@@ -17,7 +17,7 @@ export interface MediaInfo {
 }
 
 /** The panels in the editor's rail; several public pages open the same one. */
-export type VideoTool = "cut" | "zoom" | "style" | "frame" | "resize" | "colour" | "text" | "layers" | "motion" | "speed" | "audio";
+export type VideoTool = "cut" | "zoom" | "style" | "frame" | "resize" | "colour" | "fx" | "text" | "layers" | "motion" | "speed" | "audio";
 
 export interface VideoSettings {
   /** the parts of the source that are kept, in source seconds */
@@ -40,6 +40,8 @@ export interface VideoSettings {
   motion: Motion;
   key: ChromaKey;
   dip: Dip;
+  /** looks applied to stretches of the source, kept apart from the footage so they can be removed */
+  effects: RangeEffect[];
   zooms: Zoom[];
   /** seconds a zoom takes to arrive and leave */
   zoomEase: number;
@@ -84,6 +86,7 @@ const DEFAULTS: VideoSettings = {
   motion: NO_MOTION,
   key: NO_KEY,
   dip: NO_DIP,
+  effects: [],
   zooms: [],
   zoomEase: 0.7,
   zoomBlur: true,
@@ -109,6 +112,22 @@ let lastAt = 0;
 let seq = 0;
 export const segId = () => `g${++seq}`;
 
+/** a timed item that can be copied and pasted at another moment */
+export type Clip =
+  | { kind: "texts"; item: VideoText }
+  | { kind: "layers"; item: VideoLayer }
+  | { kind: "zooms"; item: Zoom }
+  | { kind: "effects"; item: RangeEffect };
+
+const SNAP_KEY = "ac-video-snap";
+const readSnap = () => {
+  try {
+    return localStorage.getItem(SNAP_KEY) !== "0";
+  } catch {
+    return true;
+  }
+};
+
 interface State {
   file: File | null;
   ext: string;
@@ -131,6 +150,14 @@ interface State {
   /** parts of the source shown hatched on the timeline while a smart cut is being chosen */
   marks: [number, number][];
   setAnalysis(p: Partial<Pick<State, "track" | "levels" | "marks">>): void;
+  /** whether edges pull towards each other on the timeline; a preference, not part of the edit */
+  snap: boolean;
+  setSnap(v: boolean): void;
+  clipboard: Clip | null;
+  /** copies the selected text, overlay, zoom or effect */
+  copy(): boolean;
+  /** puts a copy of the clipboard at a moment and selects it */
+  paste(at: number, duration: number): boolean;
   load(file: File): void;
   setInfo(info: MediaInfo): void;
   setError(e: string | null): void;
@@ -224,6 +251,38 @@ export const useVideoStudio = create<State>((set, get) => {
     levels: null,
     marks: [],
     setAnalysis: (p) => set(p),
+    snap: typeof window === "undefined" ? true : readSnap(),
+    setSnap(snap) {
+      set({ snap });
+      try {
+        localStorage.setItem(SNAP_KEY, snap ? "1" : "0");
+      } catch {
+        // private mode: the choice lasts for this visit
+      }
+    },
+    clipboard: null,
+    copy() {
+      const { s, selected } = get();
+      if (!selected) return false;
+      for (const kind of ["texts", "layers", "zooms", "effects"] as const) {
+        const item = (s[kind] as { id: string }[]).find((x) => x.id === selected);
+        if (item) {
+          set({ clipboard: { kind, item: structuredClone(item) } as Clip });
+          return true;
+        }
+      }
+      return false;
+    },
+    paste(at, duration) {
+      const { clipboard: c, s } = get();
+      if (!c) return false;
+      const len = Math.min(c.item.to - c.item.from, duration);
+      const from = Math.max(0, Math.min(at, duration - len));
+      const item = { ...structuredClone(c.item), id: segId(), from, to: from + len };
+      commit({ ...s, [c.kind]: [...(s[c.kind] as unknown[]), item] });
+      set({ selected: item.id });
+      return true;
+    },
     addAsset(b) {
       const key = `v${++seq}`;
       set((st) => ({ assets: { ...st.assets, [key]: b } }));

@@ -8,6 +8,7 @@ import {
   Film,
   Focus,
   Gauge,
+  History,
   Keyboard,
   Layers as LayersIcon,
   Move3d,
@@ -19,7 +20,10 @@ import {
   Scissors,
   SkipBack,
   SkipForward,
+  Sparkles,
   SunMedium,
+  Video,
+  X,
   Trash2,
   Type,
   Undo2,
@@ -29,12 +33,12 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { pools } from "@/engine";
 import { tabFolder } from "@/engine/opfs";
-import { Composer, isNeutralLook, isNoMotion, layoutFor, type ComposeSpec } from "@/engine/videoCompose";
+import { Composer, fxLabel, isNeutralLook, isNoMotion, layoutFor, type ComposeSpec } from "@/engine/videoCompose";
 import { isFlatEq } from "@/engine/audioFx";
 import { ensureFonts } from "@/engine/fonts";
 import type { EditPlan } from "@/engine/workers/media.worker";
 import { bytes, download } from "@/lib/format";
-import { AUDIO_FORMATS, VIDEO_FORMATS, isEditableMedia, spanOf, useVideoStudio, type VideoTool } from "@/state/videoStudio";
+import { AUDIO_FORMATS, VIDEO_FORMATS, isEditableMedia, segId, spanOf, useVideoStudio, type VideoTool } from "@/state/videoStudio";
 import Segmented from "../ui/Segmented";
 import Select from "../ui/Select";
 import CropOverlay from "../image/CropOverlay";
@@ -46,6 +50,8 @@ import Timeline from "./Timeline";
 import { AudioPanel, ColourPanel, CutPanel, FramePanel, MotionPanel, ResizePanel, SpeedPanel, VideoLayersPanel, VideoTextPanel, type FrameMode } from "./VideoPanels";
 import { StylePanel, ZoomPanel } from "./SmartPanels";
 import ZoomOverlay from "./ZoomOverlay";
+import { EffectsPanel } from "./EffectsPanel";
+import RecordDialog, { type LiveLook } from "./RecordDialog";
 import { addZoom } from "./smart";
 import { clock, createClock, type Clock } from "./time";
 import NextSteps from "../NextSteps";
@@ -65,6 +71,7 @@ const RAIL: RailItem[] = [
   { id: "frame", label: "Frame", title: "Crop, rotate and shape", icon: Crop, video: true },
   { id: "resize", label: "Resize", title: "Resolution and frame rate", icon: Scaling, video: true },
   { id: "colour", label: "Colour", title: "Looks and colour", icon: SunMedium, video: true },
+  { id: "fx", label: "Effects", title: "Effects on a stretch", icon: Sparkles, video: true },
   { id: "text", label: "Text", title: "Titles and captions", icon: Type, video: true },
   { id: "layers", label: "Overlay", title: "Logos, shapes and overlays", icon: LayersIcon, video: true },
   { id: "motion", label: "Motion", title: "Camera move and transitions", icon: Move3d, video: true },
@@ -142,18 +149,71 @@ function Clockface({ playhead, total, toOut }: { playhead: Clock; total: number;
   );
 }
 
+const RATES = [1, 1.5, 2];
+
+/** Every edit under the playhead, named; a click opens it to change or remove it. */
+function ActiveEdits({ playhead }: { playhead: Clock }) {
+  const now = useSyncExternalStore(playhead.subscribe, playhead.get, playhead.get);
+  const s = useVideoStudio((st) => st.s);
+  const selected = useVideoStudio((st) => st.selected);
+  const select = useVideoStudio((st) => st.select);
+  const setTool = useVideoStudio((st) => st.setTool);
+  const set = useVideoStudio((st) => st.set);
+  const inside = <T extends { from: number; to: number }>(x: T) => now >= x.from && now < x.to;
+  const items: { id: string; label: string; tool: VideoTool; remove(): void }[] = [
+    ...s.effects.filter(inside).map((e) => ({ id: e.id, label: fxLabel(e), tool: "fx" as const, remove: () => set((st) => ({ effects: st.effects.filter((x) => x.id !== e.id) })) })),
+    ...s.zooms.filter(inside).map((z) => ({ id: z.id, label: `Zoom ${z.scale}×`, tool: "zoom" as const, remove: () => set((st) => ({ zooms: st.zooms.filter((x) => x.id !== z.id) })) })),
+    ...s.texts.filter(inside).map((t) => ({ id: t.id, label: `“${(t.text || "Text").slice(0, 18)}${t.text.length > 18 ? "…" : ""}”`, tool: "text" as const, remove: () => set((st) => ({ texts: st.texts.filter((x) => x.id !== t.id) })) })),
+    ...s.layers.filter(inside).map((l) => ({ id: l.id, label: l.name, tool: "layers" as const, remove: () => set((st) => ({ layers: st.layers.filter((x) => x.id !== l.id) })) })),
+  ];
+  const clip = s.segments.find((g) => now >= g.start && now < g.end && g.speed && g.speed !== 1);
+  if (!items.length && !clip) return null;
+  return (
+    <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex flex-wrap gap-1.5" aria-label="Edits at the playhead">
+      {clip && (
+        <button type="button" onClick={() => (select(clip.id), setTool("speed"))} className="press pointer-events-auto rounded-full bg-black/65 px-2.5 py-1 text-[0.72rem] font-semibold text-white backdrop-blur hover:bg-black/80">
+          Speed {clip.speed}×
+        </button>
+      )}
+      {items.map((it) => (
+        <span key={it.id} className={`pointer-events-auto flex items-center overflow-hidden rounded-full text-[0.72rem] font-semibold backdrop-blur ${selected === it.id ? "bg-accent text-accent-ink" : "bg-black/65 text-white"}`}>
+          <button type="button" onClick={() => (select(it.id), setTool(it.tool))} title="Open it to change it" className="press max-w-48 truncate py-1 pr-1.5 pl-2.5 hover:underline">
+            {it.label}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              it.remove();
+              if (selected === it.id) select(null);
+            }}
+            aria-label={`Remove ${it.label}`}
+            title="Remove"
+            className="press flex h-6 w-6 items-center justify-center opacity-70 hover:opacity-100"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 const KEYS: [string, string][] = [
   ["Space", "Play or pause"],
+  ["R", "Review 2 s either side, or double-click play"],
+  ["< >", "Slower or faster preview"],
   ["J  K  L", "Back 2 s, pause, play"],
   ["← →", "One frame, with Shift one second"],
-  ["↑ ↓", "Previous or next cut"],
+  ["↑ ↓", "Previous or next edit"],
   ["S", "Split at the playhead"],
   ["I  O", "Clip starts or ends here"],
   ["Z", "Zoom in at the playhead"],
   ["Delete", "Remove the selection"],
+  ["Ctrl C  V", "Copy and paste at the playhead"],
   ["Ctrl Z", "Undo, with Shift redo"],
   ["1 – 0", "Switch tools"],
-  ["Ctrl scroll", "Zoom the timeline"],
+  ["N", "Snapping on or off"],
+  ["+ −", "Zoom the timeline, or Ctrl scroll"],
 ];
 
 function Shortcuts({ onClose }: { onClose(): void }) {
@@ -197,7 +257,14 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const view = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
-  const audioGraph = useRef<{ ctx: AudioContext; gain: GainNode } | null>(null);
+  const audioGraph = useRef<{ ctx: AudioContext; gain: GainNode; low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode } | null>(null);
+  /** a review of the moments around a point: where to stop, on the edited timeline, and where to come back to */
+  const review = useRef<{ stopOut: number; back: number } | null>(null);
+  const pendingLook = useRef<{ look: LiveLook; from: number } | null>(null);
+  const [rate, setRate] = useState(1);
+  const rateRef = useRef(rate);
+  rateRef.current = rate;
+  const [recording, setRecording] = useState(false);
   const dirty = useRef(true);
   const [url, setUrl] = useState<string | null>(null);
   const [frames, setFrames] = useState<string[]>([]);
@@ -234,6 +301,11 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
         if (!live) return;
         if (!i.hasVideo && !i.hasAudio) throw new Error("no tracks");
         setInfo(i);
+        const pending = pendingLook.current;
+        pendingLook.current = null;
+        if (pending && i.hasVideo && pending.from < i.duration - 0.1) {
+          useVideoStudio.getState().set((st) => ({ effects: [...st.effects, { id: segId(), from: pending.from, to: i.duration, ...pending.look }] }));
+        }
         const [blobs, p] = await Promise.all([
           i.hasVideo ? pools.media.run((api) => api.frames(file, 32, 96)) : Promise.resolve([] as Blob[]),
           i.hasAudio ? pools.media.run((api) => api.peaks(file, 600)) : Promise.resolve(null),
@@ -295,6 +367,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       motion: tool === "frame" ? undefined : s.motion,
       key: s.key,
       dip: s.dip,
+      effects: uncropped ? [] : s.effects,
       cuts: spanOf(s).map.offsets.slice(1),
       total: spanOf(s).duration,
       fadeIn: s.vfadeIn || undefined,
@@ -306,7 +379,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       track,
       highlight: uncropped ? undefined : s.highlight,
     }),
-    [s.rotate, s.flipH, s.flipV, s.crop, s.aspect, s.fill, s.shader, s.look, s.texts, s.layers, assetBitmaps, s.motion, s.key, s.dip, s.segments, s.speed, s.vfadeIn, s.vfadeOut, s.style, s.zooms, s.zoomEase, s.zoomBlur, s.highlight, track, placing, uncropped, tool],
+    [s.rotate, s.flipH, s.flipV, s.crop, s.aspect, s.fill, s.shader, s.look, s.texts, s.layers, assetBitmaps, s.motion, s.key, s.dip, s.effects, s.segments, s.speed, s.vfadeIn, s.vfadeOut, s.style, s.zooms, s.zoomEase, s.zoomBlur, s.highlight, track, placing, uncropped, tool],
   );
   const pk = Math.min(1, PREVIEW_SIDE / Math.max(vw, vh));
   const pw = Math.max(2, Math.round(vw * pk));
@@ -343,10 +416,23 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
           }
         }
       }
+      const r = review.current;
+      if (r && !el.paused && (m.toOut(el.currentTime) ?? Infinity) >= r.stopOut - 0.01) {
+        review.current = null;
+        el.pause();
+        el.currentTime = r.back;
+      }
       playhead.set(el.currentTime);
-      el.playbackRate = Math.min(16, Math.max(0.0625, m.speedAt(el.currentTime)));
+      el.playbackRate = Math.min(16, Math.max(0.0625, m.speedAt(el.currentTime) * rateRef.current));
+      // a quicker review is easier on the ear at its own pitch; at 1× the pitch follows the export's speed
+      const keepPitch = rateRef.current !== 1;
+      const pe = el as HTMLVideoElement & { preservesPitch: boolean };
+      if (pe.preservesPitch !== keepPitch) pe.preservesPitch = keepPitch;
       const g = audioGraph.current;
       if (g) {
+        if (g.low.gain.value !== st.eq.low) g.low.gain.value = st.eq.low;
+        if (g.mid.gain.value !== st.eq.mid) g.mid.gain.value = st.eq.mid;
+        if (g.high.gain.value !== st.eq.high) g.high.gain.value = st.eq.high;
         const o = m.toOut(el.currentTime) ?? 0;
         let v = st.mute ? 0 : Math.pow(10, st.volume / 20);
         if (st.fadeIn > 0 && o < st.fadeIn) v *= Math.pow(Math.max(0, o) / st.fadeIn, 2);
@@ -395,30 +481,55 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     c.getContext("2d")!.drawImage(frame, 0, 0);
   }
 
-  const play = async () => {
+  /** Starts playback from where the playhead is; it never pauses. */
+  const start = async () => {
     const el = media.current;
     if (!el) return;
-    if (!el.paused) return el.pause();
-    // the level preview needs the sound routed through a gain the page controls
+    // the level and equaliser preview need the sound routed through nodes the page controls
     if (!audioGraph.current) {
       try {
         const ctx = new AudioContext();
         const src = ctx.createMediaElementSource(el);
+        // the same bands as the export's equaliser
+        const low = new BiquadFilterNode(ctx, { type: "lowshelf", frequency: 120 });
+        const mid = new BiquadFilterNode(ctx, { type: "peaking", frequency: 1800, Q: 0.7 });
+        const high = new BiquadFilterNode(ctx, { type: "highshelf", frequency: 6500 });
         const gain = ctx.createGain();
-        src.connect(gain).connect(ctx.destination);
-        audioGraph.current = { ctx, gain };
+        src.connect(low).connect(mid).connect(high).connect(gain).connect(ctx.destination);
+        audioGraph.current = { ctx, gain, low, mid, high };
       } catch {
         audioGraph.current = null;
       }
     }
     await audioGraph.current?.ctx.resume();
-    // the export changes pitch with speed, so the preview does too
-    (el as HTMLVideoElement & { preservesPitch: boolean }).preservesPitch = false;
-    const segs = span.map.segments;
+    const segs = spanOf(settingsRef.current).map.segments;
     const t = el.currentTime;
     const inside = segs.some((g) => t >= g.start && t < g.end - 0.05);
     if (!inside) el.currentTime = (segs.find((g) => g.start > t) ?? segs[0])?.start ?? 0;
-    await el.play().catch(() => {});
+    if (el.paused) await el.play().catch(() => {});
+  };
+
+  const play = async () => {
+    const el = media.current;
+    if (!el) return;
+    review.current = null;
+    if (!el.paused) return el.pause();
+    await start();
+  };
+
+  /** Plays the two seconds before the playhead and the two after it, then comes back, to judge a cut or a transition. */
+  const reviewAround = (around = playhead.get()) => {
+    const el = media.current;
+    if (!el) return;
+    const m = spanOf(settingsRef.current).map;
+    const kept = m.segments;
+    if (!kept.length) return;
+    // a point that was cut away is judged from the next kept moment
+    const anchor = m.toOut(around) ?? m.toOut((kept.find((g) => g.start > around) ?? kept[0]!).start) ?? 0;
+    review.current = { stopOut: Math.min(m.duration, anchor + 2), back: around };
+    el.currentTime = m.toSrc(Math.max(0, anchor - 2));
+    playhead.set(el.currentTime);
+    void start();
   };
 
   const seek = (t: number) => {
@@ -429,7 +540,11 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
 
   /** The clip under the playhead, or the selected one. */
   const clipAt = (t: number) => s.segments.find((g) => g.id === selected) ?? s.segments.find((g) => t >= g.start && t <= g.end);
-  const edges = () => [...new Set(span.map.segments.flatMap((g) => [g.start, g.end]))].sort((a, b) => a - b);
+  /** where anything changes: the clips' ends and the start and end of every text, overlay, zoom and effect */
+  const edges = () => {
+    const timed = [...s.texts, ...s.layers, ...s.zooms, ...s.effects].flatMap((x) => [x.from, x.to]).filter((t) => t >= span.start - 1e-3 && t <= span.end + 1e-3);
+    return [...new Set([...span.map.segments.flatMap((g) => [g.start, g.end]), ...timed].map((t) => Math.round(t * 1000) / 1000))].sort((a, b) => a - b);
+  };
 
   const setEdge = (k: "start" | "end") => {
     const t = playhead.get();
@@ -446,13 +561,14 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     if (s.texts.some((t) => t.id === selected)) set((st) => ({ texts: st.texts.filter((t) => t.id !== selected) }));
     else if (s.layers.some((l) => l.id === selected)) set((st) => ({ layers: st.layers.filter((l) => l.id !== selected) }));
     else if (s.zooms.some((z) => z.id === selected)) set((st) => ({ zooms: st.zooms.filter((z) => z.id !== selected) }));
+    else if (s.effects.some((e) => e.id === selected)) set((st) => ({ effects: st.effects.filter((e) => e.id !== selected) }));
     else return removeSegment(selected);
     select(null);
   };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!file || !info || typing(e.target)) return;
+      if (!file || !info || typing(e.target) || document.querySelector("dialog[open]")) return;
       if (isRange(e.target) && /^(Arrow|Home|End|Page)/.test(e.key)) return;
       const k = e.key.toLowerCase();
       const mod = e.metaKey || e.ctrlKey;
@@ -472,6 +588,18 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
         split(playhead.get());
         return;
       }
+      if (mod && k === "c" && !window.getSelection()?.toString()) {
+        if (useVideoStudio.getState().copy()) e.preventDefault();
+        return;
+      }
+      if (mod && k === "v") {
+        const clip = useVideoStudio.getState().clipboard;
+        if (clip && useVideoStudio.getState().paste(playhead.get(), info.duration)) {
+          e.preventDefault();
+          setTool(clip.kind === "texts" ? "text" : clip.kind === "effects" ? "fx" : clip.kind === "zooms" ? "zoom" : "layers");
+        }
+        return;
+      }
       if (mod || e.altKey) return;
       const inButton = (e.target as HTMLElement).closest("button");
       if (e.key === " " && !inButton) {
@@ -481,6 +609,10 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       else if (k === "l") void play();
       else if (k === "j") seek(Math.max(0, playhead.get() - 2));
       else if (k === "s") split(playhead.get());
+      else if (k === "r") reviewAround();
+      else if (k === "n") useVideoStudio.getState().setSnap(!useVideoStudio.getState().snap);
+      else if (e.key === "<" || e.key === ">") setRate((r) => RATES[Math.max(0, Math.min(RATES.length - 1, RATES.indexOf(r) + (e.key === ">" ? 1 : -1)))]!);
+      else if (e.key === "+" || e.key === "=" || e.key === "-") window.dispatchEvent(new CustomEvent("ac-timeline-zoom", { detail: e.key === "-" ? 0.5 : 2 }));
       else if (k === "z" && isVideo) addZoom(playhead.get(), info.duration);
       else if (e.key === "?") setKeys((v) => !v);
       else if (k === "i") setEdge("start");
@@ -553,15 +685,15 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const composeFor = (): ComposeSpec | null => {
     const layers = s.layers.filter((l) => l.visible);
     const smart = s.zooms.length > 0 || s.style.padding > 0 || (s.highlight.kind !== "none" && Boolean(track));
-    const moved = smart || s.rotate || s.flipH || s.flipV || s.crop || s.aspect || !isNeutralLook(s.look) || s.texts.length || layers.length || !isNoMotion(s.motion) || s.key.enabled || s.dip.kind !== "none" || s.vfadeIn || s.vfadeOut;
+    const moved = smart || s.rotate || s.flipH || s.flipV || s.crop || s.aspect || !isNeutralLook(s.look) || s.texts.length || layers.length || !isNoMotion(s.motion) || s.key.enabled || s.dip.kind !== "none" || s.effects.length || s.vfadeIn || s.vfadeOut;
     return moved
-      ? { rotate: s.rotate, flipH: s.flipH, flipV: s.flipV, crop: s.crop, aspect: s.aspect, fill: s.fill, shader: s.shader, look: s.look, texts: s.texts, layers, motion: s.motion, key: s.key, dip: s.dip, style: s.style, zooms: s.zooms, zoomEase: s.zoomEase, zoomBlur: s.zoomBlur, track, highlight: s.highlight }
+      ? { rotate: s.rotate, flipH: s.flipH, flipV: s.flipV, crop: s.crop, aspect: s.aspect, fill: s.fill, shader: s.shader, look: s.look, texts: s.texts, layers, motion: s.motion, key: s.key, dip: s.dip, effects: s.effects, style: s.style, zooms: s.zooms, zoomEase: s.zoomEase, zoomBlur: s.zoomBlur, track, highlight: s.highlight }
       : null;
   };
 
   const joinInput = useRef<HTMLInputElement>(null);
   /** Appends more clips after this one, then carries on editing the joined video. */
-  const join = async (extra: File[]) => {
+  const join = async (extra: File[], look: LiveLook | null = null) => {
     if (!file || !extra.length) return;
     setBusy(true);
     setProgress(0);
@@ -570,6 +702,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     const fmt = VIDEO_FORMATS.includes(s.format) && s.format !== "gif" ? s.format : "mp4";
     try {
       const r = await pools.media.run((api) => api.join([file, ...extra], fmt, Comlink.proxy((p: number) => setProgress(p)), tabFolder()));
+      if (look && info) pendingLook.current = { look, from: info.duration };
       load(new File([r.blob], `${stem}-joined.${r.ext}`, { type: r.blob.type }));
     } catch (e) {
       const msg = (e as Error).message || "";
@@ -633,6 +766,14 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     download(blob, `${stem}-${clock(el.currentTime).replace(/[:.]/g, "-")}.png`);
   };
 
+  const recorded = (rec: File, append: boolean, look: LiveLook | null) => {
+    setRecording(false);
+    if (append && file) return void join([rec], look);
+    if (look) pendingLook.current = { look, from: 0 };
+    load(rec);
+  };
+  const recorder = <RecordDialog open={recording} canAppend={Boolean(file && isVideo)} onClose={() => setRecording(false)} onDone={recorded} />;
+
   const joinPicker = <input ref={joinInput} type="file" multiple accept="video/*,.mkv,.mov" hidden onChange={(e) => (e.target.files && void join([...e.target.files].filter((f) => isEditableMedia(f.name))), (e.target.value = ""))} />;
 
   const pickFiles = (
@@ -643,7 +784,14 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     return (
       <>
         {pickFiles}
-        <StudioDropZone icon={Film} title="Drop a video or a recording" note="Everything stays on your device. Long videos are fine." dragging={dragging} onPick={() => fileInput.current?.click()} />
+        {recorder}
+        <StudioDropZone icon={Film} title="Drop a video or a recording" note="Everything stays on your device. Long videos are fine." dragging={dragging} onPick={() => fileInput.current?.click()}>
+          <div className="mt-3 flex justify-center">
+            <button type="button" onClick={() => setRecording(true)} className="press flex h-10 items-center gap-2 rounded-xl bg-sunken px-4 text-[0.84rem] font-medium text-ink-2 hover:text-ink">
+              <Video className="h-4 w-4" /> Record with your camera
+            </button>
+          </div>
+        </StudioDropZone>
       </>
     );
 
@@ -670,6 +818,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     >
       {pickFiles}
       {joinPicker}
+      {recorder}
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2 sm:px-4">
         <p className="min-w-0 flex-1 truncate text-[0.82rem] font-medium text-ink">
           {file.name}
@@ -688,6 +837,9 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
             <Redo2 className="h-4 w-4" />
           </button>
           <span className="mx-1.5 h-5 w-px bg-line" />
+          <button type="button" onClick={() => setRecording(true)} disabled={busy} title="Record a clip with your camera" className={`${barBtn} px-2.5`}>
+            <Video className="h-4 w-4" /> <span className="hidden sm:inline">Record</span>
+          </button>
           <button type="button" onClick={() => fileInput.current?.click()} className={`${barBtn} px-2.5`}>
             Replace
           </button>
@@ -763,20 +915,33 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                 <Clockface playhead={playhead} total={span.duration} toOut={span.map.toOut} />
               </div>
             )}
+            {info && <ActiveEdits playhead={playhead} />}
             {error && !info && <p className="absolute inset-x-6 text-center text-[0.88rem] text-ink-2">{error}</p>}
           </div>
 
           {info && (
             <div className="border-t border-line pt-2 pb-3">
               <div className="mb-1.5 flex flex-wrap items-center gap-1 px-4">
-                <button type="button" onClick={() => seek(edges().reverse().find((x) => x < playhead.get() - 0.01) ?? 0)} aria-label="Previous cut" title="Previous cut (Up)" className={`${barBtn} w-8`}>
+                <button type="button" onClick={() => seek(edges().reverse().find((x) => x < playhead.get() - 0.01) ?? 0)} aria-label="Previous edit" title="Previous edit: a cut, or where a text, overlay, zoom or effect starts or ends (Up)" className={`${barBtn} w-8`}>
                   <SkipBack className="h-4 w-4" />
                 </button>
-                <button type="button" onClick={() => void play()} aria-label={playing ? "Pause" : "Play"} title="Play or pause (Space)" className="press flex h-9 w-9 items-center justify-center rounded-full bg-ink text-canvas hover:opacity-90">
+                <button type="button" onClick={(e) => (e.detail === 2 ? reviewAround() : e.detail < 2 && void play())} aria-label={playing ? "Pause" : "Play"} title="Play or pause (Space); double-click to review 2 s either side (R)" className="press flex h-9 w-9 items-center justify-center rounded-full bg-ink text-canvas hover:opacity-90">
                   {playing ? <Pause className="h-4 w-4" fill="currentColor" /> : <Play className="ml-0.5 h-4 w-4" fill="currentColor" />}
                 </button>
-                <button type="button" onClick={() => seek(edges().find((x) => x > playhead.get() + 0.01) ?? span.end)} aria-label="Next cut" title="Next cut (Down)" className={`${barBtn} w-8`}>
+                <button type="button" onClick={() => seek(edges().find((x) => x > playhead.get() + 0.01) ?? span.end)} aria-label="Next edit" title="Next edit (Down)" className={`${barBtn} w-8`}>
                   <SkipForward className="h-4 w-4" />
+                </button>
+                <button type="button" onClick={() => reviewAround()} aria-label="Review around the playhead" title="Play 2 s before and 2 s after the playhead, then come back (R)" className={`${barBtn} w-8`}>
+                  <History className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRate((r) => RATES[(RATES.indexOf(r) + 1) % RATES.length]!)}
+                  aria-label={`Preview speed ${rate}×`}
+                  title="Preview speed while editing; the saved video is not affected (< >)"
+                  className={`${barBtn} tabular w-11 ${rate !== 1 ? "bg-accent-soft text-accent!" : ""}`}
+                >
+                  {rate}×
                 </button>
                 <span className="ml-2">
                   <Clockface playhead={playhead} total={span.duration} toOut={span.map.toOut} />
@@ -812,12 +977,13 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
               <p className="animate-pulse pt-2 text-[0.84rem] text-mute">{error ? "" : "Reading the file…"}</p>
             ) : (
               <>
-                {railItem.id === "cut" && <CutPanel now={now} duration={info.duration} isVideo={isVideo} hasAudio={info.hasAudio} onJoin={() => joinInput.current?.click()} busy={busy} />}
+                {railItem.id === "cut" && <CutPanel now={now} duration={info.duration} isVideo={isVideo} hasAudio={info.hasAudio} onJoin={() => joinInput.current?.click()} onRecord={() => setRecording(true)} busy={busy} />}
                 {railItem.id === "zoom" && <ZoomPanel now={now} duration={info.duration} source={{ w: vw, h: vh }} />}
                 {railItem.id === "style" && <StylePanel />}
                 {railItem.id === "frame" && <FramePanel ratio={s.aspect ?? ratio} setRatio={setRatio} mode={s.aspect ? "fit" : frameMode} setMode={setFrameMode} turnedRatio={turnedRatio} />}
                 {railItem.id === "resize" && <ResizePanel outW={final.outW} outH={final.outH} fullH={layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, null).outH} />}
                 {railItem.id === "colour" && <ColourPanel frame={frames[Math.floor(frames.length / 3)]} />}
+                {railItem.id === "fx" && <EffectsPanel now={now} duration={info.duration} />}
                 {railItem.id === "text" && <VideoTextPanel now={now} duration={info.duration} />}
                 {railItem.id === "layers" && <VideoLayersPanel now={now} duration={info.duration} />}
                 {railItem.id === "motion" && <MotionPanel clips={s.segments.length} />}
