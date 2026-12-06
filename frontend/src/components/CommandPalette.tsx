@@ -2,7 +2,7 @@ import { CornerDownLeft, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { navigate } from "@/lib/router";
 import { CATS, POPULAR_KEYS, TOOLS, searchTools, type ToolEntry } from "@/seo/tools";
-import { CAT_COLOR, iconFor } from "./toolIcons";
+import { iconFor } from "./toolIcons";
 
 const CAT_LABEL = Object.fromEntries(CATS.map((c) => [c.id, c.label]));
 
@@ -82,7 +82,6 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
         <ul ref={list} id="palette-results" role="listbox" className="max-h-[min(52vh,26rem)] overflow-y-auto px-2 pb-2">
           {results.map((t, i) => {
             const Icon = iconFor(t.icon);
-            const color = CAT_COLOR[t.cat];
             return (
               <li
                 key={t.key}
@@ -94,14 +93,11 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
                 onClick={() => go(t)}
                 className={`flex cursor-pointer items-center gap-3 rounded-xl px-2 py-2 ${i === active ? "bg-sunken" : ""}`}
               >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px]" style={{ background: `color-mix(in srgb, ${color} 14%, transparent)`, color }}>
+                <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-ink-2 ${i === active ? "bg-surface" : "bg-sunken"}`}>
                   <Icon className="h-[17px] w-[17px]" strokeWidth={1.9} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-2">
-                    <span className="truncate text-[0.88rem] font-medium text-ink">{t.title}</span>
-                    {t.isNew && <span className="shrink-0 rounded px-1 text-[0.64rem] font-semibold" style={{ color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}>New</span>}
-                  </span>
+                  <span className="block truncate text-[0.88rem] font-medium text-ink">{t.title}</span>
                   <span className="block truncate text-[0.74rem] text-faint">{t.desc}</span>
                 </span>
                 <span className="hidden shrink-0 text-[0.72rem] text-faint sm:inline">{CAT_LABEL[t.cat]}</span>

@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   AudioLines,
   Crop,
   FileArchive,
@@ -7,6 +8,8 @@ import {
   FileSpreadsheet,
   FileText,
   FileVideo,
+  Film,
+  Images,
   MapPinOff,
   Minimize2,
   RotateCw,
@@ -14,6 +17,8 @@ import {
   ScanFace,
   Scissors,
   SlidersHorizontal,
+  Sparkles,
+  SunMedium,
   Stamp,
   Volume2,
   Wand2,
@@ -36,7 +41,7 @@ export const IMAGE_ICON: Record<ImageToolId, LucideIcon> = {
   metadata: MapPinOff,
 };
 
-export const VIDEO_ICON: Record<VideoToolId, LucideIcon> = { trim: Scissors, crop: Crop, rotate: RotateCw, resize: Scaling, audio: Volume2 };
+export const VIDEO_ICON: Record<VideoToolId, LucideIcon> = { trim: Scissors, crop: Crop, rotate: RotateCw, resize: Scaling, colour: SunMedium, audio: Volume2 };
 
 const FILE_ICON: Record<string, LucideIcon> = { image: FileImage, video: FileVideo, audio: FileAudio, document: FileText, data: FileSpreadsheet };
 
@@ -50,12 +55,11 @@ export function iconFor(id: string): LucideIcon {
   return FILE_ICON[categoryOf(rest)] ?? FileText;
 }
 
-/** one hue per family of tools, so the grid reads at a glance */
-export const CAT_COLOR: Record<ToolCat, string> = {
-  pdf: "#e5484d",
-  image: "#8b5cf6",
-  video: "#3b82f6",
-  ai: "#d946ef",
-  compress: "#16a34a",
-  convert: "var(--color-accent)",
+export const CAT_ICON: Record<ToolCat, LucideIcon> = {
+  pdf: FileText,
+  image: Images,
+  video: Film,
+  ai: Sparkles,
+  compress: Minimize2,
+  convert: ArrowLeftRight,
 };
