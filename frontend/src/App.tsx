@@ -91,6 +91,10 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const applyImagePreset = useImageStudio((s) => s.applyPreset);
   const loadVideo = useVideoStudio((s) => s.load);
   const applyVideoPreset = useVideoStudio((s) => s.applyPreset);
+  const imagesOpen = useImageStudio((s) => s.images.length > 0);
+  const videoOpen = useVideoStudio((s) => s.file !== null);
+  // with work open, the editor takes the screen; the heading stays for screen readers and search
+  const working = (mode === "image" && imagesOpen) || (mode === "video" && videoOpen);
   const hasItems = mode === "compress" ? hasJobs : mode === "ai" ? hasAiJobs : hasConvertItems;
 
   useLegacyHashRedirect();
@@ -142,8 +146,8 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
           Skip to content
         </a>
         <Header mode={mode} onToggleTheme={toggleTheme} onHome={() => mode === "convert" && clear()} />
-        <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-4 pt-12 sm:px-6 sm:pt-16">
-          <div className={`text-center transition-[margin] duration-300 ${hasItems && !studio ? "mb-8" : "mb-12"}`}>
+        <main id="main" className={`mx-auto w-full max-w-3xl flex-1 px-4 sm:px-6 ${working ? "pt-3" : "pt-12 sm:pt-16"}`}>
+          <div className={working ? "sr-only" : `text-center transition-[margin] duration-300 ${hasItems && !studio ? "mb-8" : "mb-12"}`}>
             <h1 className="display text-balance text-ink">{meta.h1}</h1>
             <p className="mx-auto mt-4 max-w-xl text-[1rem] text-balance text-mute">{meta.lede}</p>
           </div>

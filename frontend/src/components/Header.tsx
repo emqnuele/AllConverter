@@ -25,6 +25,7 @@ const MODES: { id: Mode; label: string; short: string; href: string }[] = [
   { id: "image", label: "Image", short: "Image", href: "/image" },
   { id: "video", label: "Video", short: "Video", href: "/video" },
   { id: "ai", label: "AI", short: "AI", href: "/ai" },
+  { id: "tools", label: "All tools", short: "All", href: "/tools" },
 ];
 
 const SPRING = { type: "spring", bounce: 0, duration: 0.35 } as const;

@@ -689,6 +689,16 @@ export function jsonLd(r: Route): object[] {
       ],
     });
   }
+  if (r.kind === "tools") {
+    // the whole directory as a list, so search engines see every tool and where it lives
+    graph.push({
+      "@context": "https://schema.org",
+      "@type": "ItemList",
+      name: "AllConverter tools",
+      numberOfItems: directory.length,
+      itemListElement: directory.map((t, i) => ({ "@type": "ListItem", position: i + 1, name: t.title, url: SITE_URL + t.href })),
+    });
+  }
   if (r.kind === "tools" || ((r.kind === "image" || r.kind === "video") && !r.page)) {
     graph.push({
       "@context": "https://schema.org",
@@ -718,6 +728,12 @@ export function jsonLd(r: Route): object[] {
     });
   }
   return graph;
+}
+
+// tools.ts builds its list from this module, so it hands the list back here instead of being imported
+let directory: { title: string; href: string }[] = [];
+export function registerDirectory(list: { title: string; href: string }[]) {
+  directory = list;
 }
 
 export const ALL_ROUTES: Route[] = [

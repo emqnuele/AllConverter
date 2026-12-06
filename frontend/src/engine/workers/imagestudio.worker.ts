@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 import * as Comlink from "comlink";
+import { ensureFonts } from "../fonts";
 import { renderEdit, type ImageEdit } from "../imageEdit";
 import { readMetadata, stripMetadata, type MetaReport } from "../metadata";
 import type { ProgressFn } from "../types";
@@ -18,14 +19,19 @@ export interface StudioOutput {
 }
 
 const api = {
-  async render(file: Blob, ext: string, edit: ImageEdit, logo: Blob | null, format: StudioFormat, quality: number, progress: ProgressFn): Promise<StudioOutput> {
+  async render(file: Blob, ext: string, edit: ImageEdit, logo: Blob | null, format: StudioFormat, quality: number, progress: ProgressFn, matte: Blob | null = null): Promise<StudioOutput> {
     progress(0.05, "decoding");
-    const bitmap = await decode(file, ext);
-    const logoBitmap = logo ? await createImageBitmap(logo) : null;
+    const [bitmap, logoBitmap, matteBitmap] = await Promise.all([
+      decode(file, ext),
+      logo ? createImageBitmap(logo) : null,
+      matte && edit.background.mode !== "keep" ? createImageBitmap(matte) : null,
+      edit.texts.length ? ensureFonts() : null,
+    ]);
     progress(0.25, "editing");
-    let out = renderEdit(bitmap, bitmap.width, bitmap.height, edit, { scale: 1, fullW: bitmap.width, fullH: bitmap.height, logo: logoBitmap });
+    let out = renderEdit(bitmap, bitmap.width, bitmap.height, edit, { scale: 1, fullW: bitmap.width, fullH: bitmap.height, logo: logoBitmap, matte: matteBitmap });
     bitmap.close();
     logoBitmap?.close();
+    matteBitmap?.close();
     progress(0.6, "encoding");
     if (format === "jpg") {
       // jpeg has no transparency; white reads better than the black a raw encoder would give
