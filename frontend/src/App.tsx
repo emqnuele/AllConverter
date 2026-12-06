@@ -5,7 +5,7 @@ import { fetchCapabilities } from "@/engine/server";
 import { Link, useLegacyHashRedirect, useHydrated, usePath } from "@/lib/router";
 import { useDropTarget } from "@/lib/useDropTarget";
 import { useLaunchedFiles } from "@/lib/useLaunchedFiles";
-import { metaFor, parseRoute, relatedPairs } from "@/seo/catalog";
+import { breadcrumbs, metaFor, parseRoute, relatedPairs } from "@/seo/catalog";
 import { relatedCompress } from "@/seo/compress";
 import { categoryOf } from "@/engine/formats";
 import { aiFor, relatedAi } from "@/seo/ai";
@@ -27,6 +27,7 @@ import { AiDirectory, RelatedAi } from "./components/ai/AiLinks";
 import AiStudio from "./components/ai/AiStudio";
 import PdfDropZone from "./components/pdf/PdfDropZone";
 import { PdfDirectory, RelatedPdfTools } from "./components/pdf/PdfLinks";
+import Breadcrumbs from "./components/Breadcrumbs";
 import Converter from "./components/Converter";
 import Faq from "./components/Faq";
 import Footer from "./components/Footer";
@@ -151,6 +152,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
         <Header mode={mode} onToggleTheme={toggleTheme} onHome={() => mode === "convert" && clear()} />
         <main id="main" className={`mx-auto w-full max-w-3xl flex-1 px-4 sm:px-6 ${working ? "pt-3" : "pt-12 sm:pt-16"}`}>
           <div className={working ? "sr-only" : `text-center transition-[margin] duration-300 ${hasItems && !studio ? "mb-8" : "mb-12"}`}>
+            <Breadcrumbs trail={breadcrumbs(route)} />
             <h1 className="display text-balance text-ink">{meta.h1}</h1>
             <p className="mx-auto mt-4 max-w-xl text-[1rem] text-balance text-mute">{meta.lede}</p>
           </div>

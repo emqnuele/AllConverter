@@ -614,6 +614,25 @@ function howTo(name: string, steps: [string, string][]) {
  * One connected graph per page: the site and its author, the page, the tool it offers, its trail, questions and steps,
  * each with an @id so search engines read them as one entity rather than loose snippets.
  */
+export interface Crumb {
+  name: string;
+  path: string;
+}
+
+/** The path from the home page down to this one; empty for the home page and the 404. */
+export function breadcrumbs(r: Route): Crumb[] {
+  if (r.kind === "home" || r.kind === "notfound") return [];
+  const trail: Crumb[] = [{ name: SITE_NAME, path: "/" }];
+  if (r.kind === "compress" && r.page) trail.push({ name: "Compress files", path: "/compress" });
+  if (r.kind === "pdf" && r.tool) trail.push({ name: "PDF tools", path: "/pdf" });
+  if (r.kind === "ai" && r.page) trail.push({ name: "AI tools", path: "/ai" });
+  if (r.kind === "image" && r.page) trail.push({ name: "Image tools", path: "/image" });
+  if (r.kind === "video" && r.page) trail.push({ name: "Video and audio tools", path: "/video" });
+  const m = metaFor(r);
+  trail.push({ name: m.h1, path: m.path });
+  return trail;
+}
+
 export function jsonLd(r: Route): object[] {
   const m = metaFor(r);
   const url = SITE_URL + (m.path === "/" ? "/" : m.path);
@@ -692,23 +711,44 @@ export function jsonLd(r: Route): object[] {
       ];
     }
     if (r.kind === "image" && !r.page) {
-      app.featureList = ["Crop, rotate, flip and straighten", "Resize to pixels, percent or social sizes", "Light, colour and detail adjustments with histogram", "Filters with intensity", "Text layers with bundled fonts", "Pen, highlighter, arrows and shapes", "Borders, rounded corners, shadows and generated patterns", "Text and logo watermarks", "AI background removal on the device", "Blur, pixelate and EXIF removal", "Batch editing with ZIP download"];
+      app.featureList = [
+        "Crop, rotate, flip and straighten",
+        "Resize to pixels, percent or social sizes, with borders or a blurred fill",
+        "Light, colour and detail sliders, tone curves, levels, colour mixer and colour grading",
+        "Filters with adjustable strength",
+        "Layers with blend modes, shadows and painted or gradient masks",
+        "Heal, clone, smudge, blur, dodge, burn and liquify brushes",
+        "Magic wand to recolour, lighten, darken, blur or remove a colour",
+        "Text with styles and seven fonts, pen, highlighter, arrows and shapes",
+        "Borders, rounded corners, shadows and animated backgrounds",
+        "Text and logo watermarks",
+        "Blur, pixelate and EXIF removal",
+        "Batch editing with ZIP download",
+      ];
     }
     if (r.kind === "video" && !r.page) {
-      app.featureList = ["Timeline with split, trim and delete", "Timed text overlays", "Colour looks and correction", "Speed from 0.25x to 8x", "Crop, rotate and vertical 9:16 canvas", "Card on animated or gradient backgrounds", "Resolution and frame rate", "Volume, fades and AI noise removal", "Export to MP4, WebM, MOV, MKV, GIF and audio formats", "Save a frame as PNG"];
+      app.featureList = [
+        "Timeline with split, trim, delete and joining several clips",
+        "Automatic zoom that follows the action in screen recordings",
+        "Silence and pause removal",
+        "Timed text and captions, with SRT and WebVTT import and SRT export",
+        "Image and shape overlays with entrance and exit animations",
+        "Transitions, camera moves and fades",
+        "Colour looks, correction and green screen removal",
+        "Speed from 0.25x to 8x, per clip",
+        "Crop, rotate and vertical 9:16 canvas",
+        "Gradient, animated, blurred or picture backgrounds",
+        "Volume, fades, equaliser and AI noise removal",
+        "Export to MP4, WebM, MOV, MKV, GIF and audio formats",
+        "Save a frame as PNG",
+      ];
     }
     graph.push(app);
   }
 
-  if (r.kind !== "home") {
-    const trail = [{ name: SITE_NAME, item: SITE_URL + "/" }];
-    if (r.kind === "compress" && r.page) trail.push({ name: "Compress files", item: SITE_URL + "/compress" });
-    if (r.kind === "pdf" && r.tool) trail.push({ name: "PDF tools", item: SITE_URL + "/pdf" });
-    if (r.kind === "ai" && r.page) trail.push({ name: "AI tools", item: SITE_URL + "/ai" });
-    if (r.kind === "image" && r.page) trail.push({ name: "Image tools", item: SITE_URL + "/image" });
-    if (r.kind === "video" && r.page) trail.push({ name: "Video and audio tools", item: SITE_URL + "/video" });
-    trail.push({ name: m.h1, item: url });
-    graph.push({ "@type": "BreadcrumbList", "@id": `${url}#breadcrumb`, itemListElement: trail.map((t, i) => ({ "@type": "ListItem", position: i + 1, ...t })) });
+  const trail = breadcrumbs(r);
+  if (trail.length) {
+    graph.push({ "@type": "BreadcrumbList", "@id": `${url}#breadcrumb`, itemListElement: trail.map((t, i) => ({ "@type": "ListItem", position: i + 1, name: t.name, item: SITE_URL + t.path })) });
     page.breadcrumb = { "@id": `${url}#breadcrumb` };
   }
 

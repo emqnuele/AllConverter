@@ -24,6 +24,8 @@ const page = (route, path, body) =>
 // the page's own words as markdown, without the controls that only make sense in a browser
 const turndown = new TurndownService({ headingStyle: "atx", bulletListMarker: "-", codeBlockStyle: "fenced", emDelimiter: "*" });
 turndown.remove(["button", "svg", "script", "style", "form", "input", "select", "textarea", "noscript", "template", "dialog"]);
+// the front matter already carries the url, so the trail would only push the title down
+turndown.remove((node) => node.nodeName === "NAV" && node.getAttribute("aria-label") === "Breadcrumb");
 turndown.addRule("question", { filter: "summary", replacement: (content) => `\n\n### ${content.trim()}\n\n` });
 turndown.addRule("absolute links", {
   filter: (node) => node.nodeName === "A" && node.getAttribute("href"),
@@ -60,12 +62,12 @@ for (const route of ALL_ROUTES) {
 }
 await writeFile(join(dist, "404.html"), page(parseRoute("/404"), "/404", render("/404")));
 
-const today = new Date().toISOString().slice(0, 10);
+// no lastmod: the build date would claim every page changed on every deploy, and google stops trusting it
 const urls = ALL_ROUTES.map((r) => routePath(r));
 await writeFile(
   join(dist, "sitemap.xml"),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
-    .map((u) => `  <url><loc>${SITE_URL}${u}</loc><lastmod>${today}</lastmod></url>`)
+    .map((u) => `  <url><loc>${SITE_URL}${u}</loc></url>`)
     .join("\n")}\n</urlset>\n`,
 );
 
@@ -156,7 +158,7 @@ await writeFile(
       name: "AllConverter",
       url: SITE_URL + "/",
       description: home.description,
-      generated: today,
+      generated: new Date().toISOString().slice(0, 10),
       tools: docs
         .filter((d) => d.route.kind !== "tools")
         .map((d) => {
