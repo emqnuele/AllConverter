@@ -27,7 +27,8 @@ export async function closePdf(doc: PDFDocumentProxy): Promise<void> {
   await tasks.get(doc)?.destroy();
 }
 
-export async function openPdf(data: Blob | ArrayBuffer, password?: string): Promise<PDFDocumentProxy> {
+/** `fontExtraProperties` keeps each font's file after drawing, for callers that need to read it. */
+export async function openPdf(data: Blob | ArrayBuffer, password?: string, opts: { fontExtraProperties?: boolean } = {}): Promise<PDFDocumentProxy> {
   const lib = await pdfjs();
   const bytes = data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : new Uint8Array(data);
   const task = lib.getDocument({
@@ -38,6 +39,7 @@ export async function openPdf(data: Blob | ArrayBuffer, password?: string): Prom
     standardFontDataUrl: "/pdfjs/standard_fonts/",
     wasmUrl: "/pdfjs/wasm/",
     iccUrl: "/pdfjs/iccs/",
+    fontExtraProperties: opts.fontExtraProperties ?? false,
   });
   try {
     const doc = await task.promise;
