@@ -44,6 +44,38 @@ const SHAPES: { id: ShapeKind; label: string; icon: LucideIcon }[] = [
   { id: "heart", label: "Heart", icon: Heart },
 ];
 
+/** Shadow, glow and a flat colour over the layer's shape; shared by the photo and video editors. */
+export function Effects({ cur, update }: { cur: Layer; update: (patch: Partial<Layer>, key?: string) => void }) {
+  return (
+    <>
+      <Switch label="Drop shadow" checked={cur.shadow} onChange={(v) => update({ shadow: v })} />
+      {cur.shadow && (
+        <>
+          <Dial label="Shadow blur" min={0} max={100} value={cur.shadowBlur ?? 50} reset={50} onChange={(v) => update({ shadowBlur: v }, "sh-b")} />
+          <Dial label="Distance" min={0} max={100} value={cur.shadowDistance ?? 50} reset={50} onChange={(v) => update({ shadowDistance: v }, "sh-d")} />
+          <Dial label="Light angle" min={0} max={360} value={cur.shadowAngle ?? 90} reset={90} unit="°" onChange={(v) => update({ shadowAngle: v }, "sh-a")} />
+          <Dial label="Shadow strength" min={0} max={100} value={cur.shadowOpacity ?? 50} reset={50} unit="%" onChange={(v) => update({ shadowOpacity: v }, "sh-o")} />
+        </>
+      )}
+      <Switch label="Glow" checked={Boolean(cur.glow)} onChange={(on) => update({ glow: on ? "#fde68a" : null })} />
+      {cur.glow && (
+        <>
+          <Row label="Glow colour">
+            <ColorField label="Glow" value={cur.glow} onChange={(c) => update({ glow: c })} />
+          </Row>
+          <Dial label="Glow size" min={5} max={100} value={cur.glowSize ?? 50} reset={50} onChange={(v) => update({ glowSize: v }, "gl-s")} />
+        </>
+      )}
+      <Switch label="Flat colour" checked={Boolean(cur.tint)} onChange={(on) => update({ tint: on ? "#ffffff" : null })} />
+      {cur.tint && (
+        <Row label="Colour">
+          <ColorField label="Flat colour" value={cur.tint} onChange={(c) => update({ tint: c })} />
+        </Row>
+      )}
+    </>
+  );
+}
+
 const btn = "press flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sunken text-[0.78rem] font-medium text-ink-2 hover:text-ink";
 
 export function LayersPanel() {
@@ -199,7 +231,7 @@ export function LayersPanel() {
             </>
           )}
           {cur.kind === "image" && <Switch label="Flip horizontally" checked={cur.flipH} onChange={(v) => update({ flipH: v })} />}
-          <Switch label="Drop shadow" checked={cur.shadow} onChange={(v) => update({ shadow: v })} />
+          <Effects cur={cur} update={update} />
           <div className="mt-2 flex gap-2">
             <button type="button" className={btn} onClick={() => duplicate(cur)}>
               <Copy className="h-4 w-4" /> Duplicate

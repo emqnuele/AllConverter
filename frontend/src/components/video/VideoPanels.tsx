@@ -2,17 +2,51 @@ import { Blend, Copy, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Heart, ImageP
 import { useEffect, useRef, useState } from "react";
 import { EQ_PRESETS } from "@/engine/audioFx";
 import { BLEND_MODES, type BlendMode, type ShapeKind } from "@/engine/imageEdit";
-import { Composer, LOOKS, NO_KEY, NO_LOOK, NO_MOTION, layoutFor, type DipKind, type Look, type Motion, type VideoLayer, type VideoText } from "@/engine/videoCompose";
+import { ANIMS, Composer, LOOKS, NO_KEY, NO_LOOK, NO_MOTION, layoutFor, type Anim, type AnimKind, type DipKind, type Look, type Motion, type VideoLayer, type VideoText } from "@/engine/videoCompose";
 import { spanOf, useVideoStudio } from "@/state/videoStudio";
 import { Dial, Section, TextEditor, chip, newText } from "../image/ImagePanels";
 import { ColorField, Note, Row, Switch } from "../pdf/panels/ui";
 import Select from "../ui/Select";
-import { newLayer } from "../image/LayersPanel";
+import { Effects, newLayer } from "../image/LayersPanel";
 import { clock } from "./time";
 
 const iconBtn = "press flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sunken text-[0.78rem] font-medium text-ink-2 hover:text-ink";
 const linkBtn = "press text-[0.76rem] font-medium text-accent hover:underline";
 const kbd = "rounded bg-sunken px-1 text-[0.66rem] font-semibold text-faint";
+
+/** Entrance, exit and a glide to a second position, for a text or a layer. */
+function AnimSection({ anim, x, y, rotate, onChange }: { anim: Anim | undefined; x: number; y: number; rotate: number; onChange(a: Anim): void }) {
+  const a = anim ?? {};
+  const pick = (value: AnimKind | undefined, set: (k: AnimKind) => void, label: string) => (
+    <Row label={label}>
+      <Select value={value ?? "none"} onChange={(e) => set(e.target.value as AnimKind)} aria-label={label} className="w-44">
+        {ANIMS.map((k) => (
+          <option key={k.id} value={k.id}>
+            {k.label}
+          </option>
+        ))}
+      </Select>
+    </Row>
+  );
+  const end = a.end;
+  return (
+    <Section title="Animation">
+      {pick(a.in, (k) => onChange({ ...a, in: k }), "Enter")}
+      {pick(a.out, (k) => onChange({ ...a, out: k }), "Exit")}
+      <Dial label="Duration" min={0.1} max={2} step={0.1} value={a.len ?? 0.6} reset={0.6} unit="s" onChange={(v) => onChange({ ...a, len: v })} />
+      <Switch label="Glide to another spot" checked={Boolean(end)} onChange={(on) => onChange({ ...a, end: on ? { x: Math.min(0.9, x + 0.15), y, scale: 1, rotate } : null })} />
+      {end && (
+        <>
+          <Dial label="End across" min={0} max={100} value={Math.round(end.x * 100)} reset={50} unit="%" onChange={(v) => onChange({ ...a, end: { ...end, x: v / 100 } })} />
+          <Dial label="End down" min={0} max={100} value={Math.round(end.y * 100)} reset={50} unit="%" onChange={(v) => onChange({ ...a, end: { ...end, y: v / 100 } })} />
+          <Dial label="End size" min={10} max={300} value={Math.round(end.scale * 100)} reset={100} unit="%" onChange={(v) => onChange({ ...a, end: { ...end, scale: v / 100 } })} />
+          <Dial label="End turn" min={-360} max={360} signed value={Math.round(end.rotate)} reset={0} unit="°" onChange={(v) => onChange({ ...a, end: { ...end, rotate: v } })} />
+          <Note>The overlay travels from where you placed it to here over its whole time on screen.</Note>
+        </>
+      )}
+    </Section>
+  );
+}
 
 /* ------------------------------------------------------------------ cut */
 
@@ -304,6 +338,8 @@ export function VideoTextPanel({ now, duration }: { now: number; duration: numbe
       make={(patch) => ({ ...newText(0.5, 0.82, { size: 0.07, ...patch }), from: now, to: Math.min(duration, now + 3) })}
       hint="Click the video to add text at the playhead. Its bar on the timeline sets when it shows; drag the bar or its edges."
       extra={(t, setT) => (
+        <>
+        <AnimSection anim={t.anim} x={t.x} y={t.y} rotate={t.rotate} onChange={(anim) => setT({ anim }, "text-anim")} />
         <Section title="Timing">
           <div className="tabular flex items-center gap-2 text-[0.78rem] text-ink-2">
             <button type="button" onClick={() => setT({ from: Math.min(now, t.to - 0.1) }, "text-from")} className={`${chip(false)} flex-1`} title="Start at the playhead">
@@ -318,6 +354,7 @@ export function VideoTextPanel({ now, duration }: { now: number; duration: numbe
             Show for the whole video
           </button>
         </Section>
+        </>
       )}
     />
   );
@@ -555,7 +592,8 @@ export function VideoLayersPanel({ now, duration }: { now: number; duration: num
               <Dial label="Angle" min={0} max={360} value={cur.angle} reset={45} unit="°" onChange={(v) => update({ angle: v }, "angle")} />
             </>
           )}
-          <Switch label="Drop shadow" checked={cur.shadow} onChange={(shadow) => update({ shadow })} />
+          <Effects cur={cur} update={update} />
+          <AnimSection anim={cur.anim} x={cur.x} y={cur.y} rotate={cur.rotate} onChange={(anim) => update({ anim }, "anim")} />
           <div className="mt-2 flex gap-2">
             <button type="button" className={btn} onClick={() => add({ ...cur, id: newLayer().id, name: `${cur.name} copy`, x: Math.min(1, cur.x + 0.04), y: Math.min(1, cur.y + 0.04) })}>
               <Copy className="h-4 w-4" /> Duplicate

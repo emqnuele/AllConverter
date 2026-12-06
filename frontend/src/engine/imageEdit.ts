@@ -220,6 +220,16 @@ export interface Layer {
   /** soft edges, 0 to 100 */
   feather: number;
   shadow: boolean;
+  /** shadow look; the defaults are the quiet shadow a plain switch gives */
+  shadowBlur?: number;
+  shadowDistance?: number;
+  shadowAngle?: number;
+  shadowOpacity?: number;
+  /** a soft light around the layer, or none */
+  glow?: string | null;
+  glowSize?: number;
+  /** the layer's visible shape painted in one flat colour, or none */
+  tint?: string | null;
   /** an outline, or none */
   stroke: string | null;
   strokeWidth: number;
@@ -862,10 +872,32 @@ export function applyLayers(c: Canvas, layers: Layer[], assets: Record<string, C
     x.globalAlpha = Math.max(0, Math.min(1, l.opacity / 100));
     x.translate(l.x * W, l.y * H);
     x.rotate(rad(l.rotate));
+    if (l.tint) {
+      const t = canvas(src.width, src.height);
+      const tx = ctx2d(t);
+      tx.drawImage(src, 0, 0);
+      tx.globalCompositeOperation = "source-in";
+      tx.fillStyle = l.tint;
+      tx.fillRect(0, 0, t.width, t.height);
+      src = t;
+    }
+    const short = Math.min(W, H);
+    if (l.glow) {
+      // a glow is a shadow with no offset, laid down a few times so it reads as light and not as a haze
+      x.shadowColor = l.glow;
+      x.shadowBlur = short * 0.06 * ((l.glowSize ?? 50) / 50);
+      for (let i = 0; i < 3; i++) x.drawImage(src, -src.width / 2, -src.height / 2, src.width, src.height);
+    }
     if (l.shadow) {
-      x.shadowColor = "rgb(0 0 0 / 0.5)";
-      x.shadowBlur = Math.min(W, H) * 0.02;
-      x.shadowOffsetY = Math.min(W, H) * 0.008;
+      const dist = short * 0.012 * ((l.shadowDistance ?? 50) / 50);
+      const ang = rad(l.shadowAngle ?? 90);
+      x.shadowColor = `rgb(0 0 0 / ${(l.shadowOpacity ?? 50) / 100})`;
+      x.shadowBlur = short * 0.02 * ((l.shadowBlur ?? 50) / 50);
+      // the offset is drawn in the frame's axes, not the layer's, so a rotated layer keeps its light direction
+      x.shadowOffsetX = Math.cos(ang) * dist * Math.cos(rad(l.rotate)) + Math.sin(ang) * dist * Math.sin(rad(l.rotate));
+      x.shadowOffsetY = Math.sin(ang) * dist * Math.cos(rad(l.rotate)) - Math.cos(ang) * dist * Math.sin(rad(l.rotate));
+    } else if (l.glow) {
+      x.shadowColor = "transparent";
     }
     x.drawImage(src, -src.width / 2, -src.height / 2, src.width, src.height);
     x.restore();
