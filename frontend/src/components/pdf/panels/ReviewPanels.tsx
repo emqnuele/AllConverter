@@ -7,9 +7,7 @@ import {
   openSummarizer,
   summarize,
   summarizerAvailability,
-  openTranslator,
   translate,
-  translatorAvailability,
   type AiAvailability,
   type SummaryLength,
   type SummaryType,
@@ -369,19 +367,9 @@ export function TranslatePanel() {
   const read = useText();
   const [from, setFrom] = useState<string>("auto");
   const [to, setTo] = useState<string>(() => (typeof navigator !== "undefined" ? (navigator.language || "en").split("-")[0]! : "en"));
-  const [state, setState] = useState<AiAvailability | null>(null);
   const [side, setSide] = useState(true);
   const [result, setResult] = useState<{ from: string; src: string[]; out: string[] } | null>(null);
 
-  useEffect(() => {
-    let live = true;
-    const probe = from === "auto" ? (to === "en" ? "it" : "en") : from;
-    void translatorAvailability(probe, to).then((a) => live && setState(a));
-    return () => void (live = false);
-  }, [from, to]);
-
-  // with detect the real pair is only known after reading, so it may still work
-  const usable = state !== null && state !== "unsupported" && (state !== "unavailable" || from === "auto");
   return (
     <>
       <Row label="From">
@@ -404,54 +392,26 @@ export function TranslatePanel() {
         </Select>
       </Row>
       <Switch label="Side by side with the original" checked={side} onChange={setSide} />
-      <AiState state={state === "unavailable" && from === "auto" ? "downloadable" : state} what="translator" />
+      <Note>Translated on your device. The first time, each language downloads once, about 25 MB, and is kept for next time. Languages other than English go by way of English.</Note>
       <Apply
-        disabled={!usable}
+        disabled={from === to}
         onClick={() =>
           s.run("Translating", async ({ progress, say }) => {
             setResult(null);
-            const onDownload = (p: number) => {
-              say("Downloading the translation model");
-              progress(0.25 + p * 0.1);
-            };
-            // asked for before anything is awaited, while the click still lets the browser download the model
-            let translator = from !== "auto" && from !== to ? openTranslator(from, to, { onDownload }) : null;
-            translator?.catch(() => {});
-            try {
-              const paragraphs = await read(progress);
-              const lang = from === "auto" ? await detectLanguage(paragraphs.slice(0, 30).join("\n")) : from;
-              if (!lang) throw new Error("The language of this PDF could not be detected. Pick it under From.");
-              if (lang.split("-")[0] === to.split("-")[0]) throw new Error(`This PDF is already in ${languageName(to)}.`);
-              if (!translator) {
-                const a = await translatorAvailability(lang, to);
-                if (a === "unavailable") throw new Error(`Your browser can't translate from ${languageName(lang)} to ${languageName(to)} yet.`);
-                // the click has long passed by now; with the language filled in, the next one downloads straight away
-                if (a !== "available" && !navigator.userActivation?.isActive) {
-                  setFrom(lang);
-                  throw new Error(`This PDF is in ${languageName(lang)}. Press Translate again to download the ${languageName(lang)} to ${languageName(to)} model, once.`);
-                }
-                translator = openTranslator(lang, to, { onDownload });
-              }
-              const ready = translator;
-              translator = null;
-              say("Getting the translation model ready");
-              const out = await translate(
-                paragraphs,
-                ready.then((t) => (say("Translating"), t)),
-                {
-                  onParagraph: (i) => progress(0.35 + ((i + 1) / paragraphs.length) * 0.6),
-                },
-              );
-              setResult({ from: lang, src: paragraphs, out });
-              const html = translationPage(s.baseName, lang, to, paragraphs, out, side);
-              return { kind: "file", blob: new Blob([html], { type: "text/html" }), name: `${s.baseName}-${to}.html`, note: `Translated from ${languageName(lang)}` };
-            } finally {
-              // a translator opened for a job that stopped early is let go
-              void translator?.then(
-                (t) => t.destroy(),
-                () => {},
-              );
-            }
+            const paragraphs = await read(progress);
+            const lang = from === "auto" ? await detectLanguage(paragraphs.slice(0, 30).join("\n")) : from;
+            if (!lang) throw new Error("The language of this PDF could not be detected. Pick it under From.");
+            if (lang.split("-")[0] === to.split("-")[0]) throw new Error(`This PDF is already in ${languageName(to)}.`);
+            const out = await translate(paragraphs, lang, to, {
+              onStage: (stage, p) => {
+                if (stage === "downloading") (say("Downloading the language model"), progress(0.2 + p * 0.15));
+                else if (stage === "starting") say("Getting the translator ready");
+                else (say("Translating"), progress(0.35 + p * 0.6));
+              },
+            });
+            setResult({ from: lang, src: paragraphs, out });
+            const html = translationPage(s.baseName, lang, to, paragraphs, out, side);
+            return { kind: "file", blob: new Blob([html], { type: "text/html" }), name: `${s.baseName}-${to}.html`, note: `Translated from ${languageName(lang)}` };
           })
         }
       >
@@ -481,7 +441,7 @@ export function TranslatePanel() {
           </button>
         </div>
       )}
-      <Note>The translation model runs in your browser and works offline once downloaded. The layout of the PDF is not kept, only its text.</Note>
+      <Note>The layout of the PDF is not kept, only its text.</Note>
     </>
   );
 }

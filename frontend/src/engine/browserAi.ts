@@ -1,4 +1,7 @@
-// the language models some browsers ship and run on the device; nothing here talks to a server
+// the language models some browsers ship, and firefox's translator as a fallback; documents never leave the device
+import * as Comlink from "comlink";
+import { WorkerPool } from "./pool";
+import type { TranslateWorkerApi } from "./workers/translate.worker";
 
 export type AiAvailability = "unsupported" | "unavailable" | "downloadable" | "downloading" | "available";
 
@@ -13,7 +16,7 @@ interface SummarizerLike {
   destroy(): void;
 }
 
-export interface TranslatorLike {
+interface TranslatorLike {
   translate(text: string): Promise<string>;
   destroy(): void;
 }
@@ -30,11 +33,11 @@ type Factory<T> = {
 
 const g = globalThis as unknown as { Summarizer?: Factory<SummarizerLike>; Translator?: Factory<TranslatorLike>; LanguageDetector?: Factory<DetectorLike> };
 
-async function check<T>(f: Factory<T> | undefined, opts?: object): Promise<AiAvailability> {
+async function check<T>(f: Factory<T> | undefined, opts?: object, wait = 8000): Promise<AiAvailability> {
   if (!f) return "unsupported";
   try {
     // some builds expose the api but never answer; after a while that is as good as unavailable
-    const late = new Promise<string>((ok) => setTimeout(() => ok("unavailable"), 8000));
+    const late = new Promise<string>((ok) => setTimeout(() => ok("unavailable"), wait));
     const a = await Promise.race([f.availability(opts), late]);
     return (["unavailable", "downloadable", "downloading", "available"].includes(a) ? a : "unavailable") as AiAvailability;
   } catch {
@@ -46,7 +49,6 @@ export type SummaryType = "key-points" | "tldr" | "teaser" | "headline";
 export type SummaryLength = "short" | "medium" | "long";
 
 export const summarizerAvailability = () => check(g.Summarizer, { type: "key-points", format: "markdown", length: "medium" });
-export const translatorAvailability = (sourceLanguage: string, targetLanguage: string) => check(g.Translator, { sourceLanguage, targetLanguage });
 export const detectorAvailability = () => check(g.LanguageDetector);
 
 const monitor = (onDownload?: (p: number) => void) => (m: Monitor) => m.addEventListener("downloadprogress", (e) => onDownload?.(e.loaded));
@@ -115,63 +117,74 @@ export async function summarize(paragraphs: string[], summarizer: Promise<Summar
   }
 }
 
+/** franc names languages by ISO 639-3; these are the ones the translator offers. */
+const ISO3: Record<string, string> = {
+  eng: "en", ita: "it", spa: "es", fra: "fr", deu: "de", por: "pt", nld: "nl", pol: "pl", swe: "sv", dan: "da", nob: "no", nno: "no",
+  fin: "fi", ces: "cs", slk: "sk", ron: "ro", hun: "hu", ell: "el", bul: "bg", hrv: "hr", slv: "sl", lit: "lt", lvs: "lv", ekk: "et",
+  ukr: "uk", rus: "ru", tur: "tr", arb: "ar", heb: "he", hin: "hi", ben: "bn", tam: "ta", tel: "te", mar: "mr", kan: "kn", tha: "th",
+  vie: "vi", ind: "id", jpn: "ja", kor: "ko", cmn: "zh",
+};
+
 export async function detectLanguage(sample: string): Promise<string | null> {
-  if (!g.LanguageDetector) return null;
-  try {
-    const d = await g.LanguageDetector.create();
+  const text = sample.slice(0, 4000);
+  if (g.LanguageDetector) {
     try {
-      const r = await d.detect(sample.slice(0, 4000));
-      const top = r[0];
-      return top && top.confidence > 0.4 && top.detectedLanguage !== "und" ? top.detectedLanguage : null;
-    } finally {
-      d.destroy();
+      const d = await g.LanguageDetector.create();
+      try {
+        const top = (await d.detect(text))[0];
+        if (top && top.confidence > 0.4 && top.detectedLanguage !== "und") return top.detectedLanguage;
+      } finally {
+        d.destroy();
+      }
+    } catch {
+      // the browser's detector may need a download it can't start; the bundled one needs none
     }
-  } catch {
-    return null;
   }
+  const { franc } = await import("franc");
+  // only languages the translator offers, or short english reads as scots and italian as corsican
+  return ISO3[franc(text, { minLength: 20, only: Object.keys(ISO3) })] ?? null;
 }
+
+let pool: WorkerPool<TranslateWorkerApi> | null = null;
+const translatorPool = () => (pool ??= new WorkerPool<TranslateWorkerApi>(() => new Worker(new URL("./workers/translate.worker.ts", import.meta.url), { type: "module" }), 1));
+
+export type TranslateStage = "downloading" | "starting" | "translating";
 
 /**
- * Opens a translator for a language pair. Call it straight from a click: a model that still has to be
- * downloaded may only start then, and a create call made later waits without ever starting it.
+ * Translates paragraph by paragraph on the device. The browser's own model is used when it is already
+ * downloaded, since it is the quickest; otherwise firefox's translator, which works in every browser.
  */
-export function openTranslator(from: string, to: string, opts: { onDownload?: (p: number) => void; stallMs?: number } = {}): Promise<TranslatorLike> {
-  if (!g.Translator) return Promise.reject(new Error("This browser has no built-in translator."));
-  const pair = `${languageName(from)} to ${languageName(to)}`;
-  const stop = new AbortController();
-  const ms = opts.stallMs ?? 45_000;
-  // a download that makes no progress for this long is not coming
-  let timer = setTimeout(() => stop.abort(), ms);
-  const onProgress = (p: number) => {
-    clearTimeout(timer);
-    timer = setTimeout(() => stop.abort(), ms);
-    opts.onDownload?.(p);
-  };
-  return g.Translator.create({ sourceLanguage: from, targetLanguage: to, signal: stop.signal, monitor: monitor(onProgress) })
-    .catch((e: Error) => {
-      if (stop.signal.aborted) throw new Error(`The ${pair} model didn't download. Check your connection and free disk space, then try again.`);
-      if (e?.name === "NotAllowedError") throw new Error(`Press Translate again to download the ${pair} model. It's needed once.`);
-      if (e?.name === "NotSupportedError") throw new Error(`Your browser can't translate from ${pair} yet.`);
-      throw e;
-    })
-    .finally(() => clearTimeout(timer));
-}
-
-/** Translates paragraph by paragraph, handing each one back as soon as it is done, and closes the translator. */
-export async function translate(paragraphs: string[], translator: Promise<TranslatorLike>, opts: { onParagraph?: (i: number, text: string) => void; signal?: AbortSignal } = {}): Promise<string[]> {
-  const t = await translator;
-  try {
-    const out: string[] = [];
-    for (const [i, p] of paragraphs.entries()) {
-      if (opts.signal?.aborted) throw new DOMException("cancelled", "AbortError");
-      const text = p.trim() ? await t.translate(p) : "";
-      out.push(text);
-      opts.onParagraph?.(i, text);
+export async function translate(
+  paragraphs: string[],
+  from: string,
+  to: string,
+  opts: { onStage?: (stage: TranslateStage, p: number) => void; onParagraph?: (i: number, text: string) => void; signal?: AbortSignal } = {},
+): Promise<string[]> {
+  // a browser that is slow to say so has no model ready, and the fallback is quick to start
+  if ((await check(g.Translator, { sourceLanguage: from, targetLanguage: to }, 1500)) === "available") {
+    try {
+      const t = await g.Translator!.create({ sourceLanguage: from, targetLanguage: to });
+      try {
+        const out: string[] = [];
+        for (const [i, p] of paragraphs.entries()) {
+          if (opts.signal?.aborted) throw new DOMException("cancelled", "AbortError");
+          const text = p.trim() ? await t.translate(p) : "";
+          out.push(text);
+          opts.onParagraph?.(i, text);
+          opts.onStage?.("translating", (i + 1) / paragraphs.length);
+        }
+        return out;
+      } finally {
+        t.destroy();
+      }
+    } catch (e) {
+      if ((e as Error).name === "AbortError") throw e;
+      // a browser model that fails is no reason to give up: the bundled translator takes over
     }
-    return out;
-  } finally {
-    t.destroy();
   }
+  const stage = Comlink.proxy((s: TranslateStage, p: number) => opts.onStage?.(s, p));
+  const each = opts.onParagraph && Comlink.proxy(opts.onParagraph);
+  return translatorPool().run((api) => api.translate(from, to, paragraphs, stage, each), opts.signal);
 }
 
 export const LANGUAGES: { code: string; name: string }[] = [

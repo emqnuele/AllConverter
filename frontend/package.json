@@ -29,6 +29,8 @@
     "comlink": "^4.4.2",
     "dompurify": "^3.5.1",
     "fflate": "^0.8.3",
+    "franc": "^6.2.0",
+    "fzstd": "^0.1.1",
     "gifenc": "^1.0.3",
     "heic-to": "^1.6.7",
     "lucide-react": "^1.87.0",
