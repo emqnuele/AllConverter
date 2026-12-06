@@ -93,6 +93,11 @@ interface State {
   brush: Brush;
   /** where the clone brush copies from, set with Alt-click */
   cloneFrom: [number, number] | null;
+  /** painting on the selected layer's mask instead of moving the layer */
+  maskPaint: boolean;
+  maskBrush: { mode: "hide" | "reveal"; size: number; hardness: number };
+  setMaskPaint(on: boolean): void;
+  setMaskBrush(b: Partial<{ mode: "hide" | "reveal"; size: number; hardness: number }>): void;
   wand: Wand;
   setWand(w: Partial<Wand>): void;
   setBrush(b: Partial<Brush>): void;
@@ -189,6 +194,10 @@ export const useImageStudio = create<State>((set, get) => {
     selected: null,
     brush: { kind: "heal", size: 0.05, hardness: 40, strength: 100 },
     cloneFrom: null,
+    maskPaint: false,
+    maskBrush: { mode: "hide", size: 0.2, hardness: 30 },
+    setMaskPaint: (maskPaint) => set({ maskPaint }),
+    setMaskBrush: (b) => set((s) => ({ maskBrush: { ...s.maskBrush, ...b } })),
     wand: { tolerance: 28, contiguous: true, grow: 0, feather: 4, invert: false, action: "delete", color: "#ffffff", amount: 60 },
     setWand: (w) => set((s) => ({ wand: { ...s.wand, ...w } })),
     setBrush: (b) => set((s) => ({ brush: { ...s.brush, ...b } })),
