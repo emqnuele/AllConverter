@@ -8,6 +8,7 @@ import { Dial, Section, TextEditor, chip, newText } from "../image/ImagePanels";
 import { ColorField, Note, Row, Switch } from "../pdf/panels/ui";
 import Select from "../ui/Select";
 import { Effects, newLayer } from "../image/LayersPanel";
+import { parseCaptions, toSrt } from "@/engine/captions";
 import { clock } from "./time";
 
 const iconBtn = "press flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sunken text-[0.78rem] font-medium text-ink-2 hover:text-ink";
@@ -329,7 +330,48 @@ export function VideoTextPanel({ now, duration }: { now: number; duration: numbe
   const set = useVideoStudio((st) => st.set);
   const selected = useVideoStudio((st) => st.selected);
   const select = useVideoStudio((st) => st.select);
+  const picker = useRef<HTMLInputElement>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const importCaptions = async (file: File) => {
+    const cues = parseCaptions(await file.text()).filter((c) => c.start < duration);
+    if (!cues.length) {
+      setNote("No captions found in that file. SRT and WebVTT work.");
+      return;
+    }
+    set((st) => ({
+      texts: [
+        ...st.texts,
+        ...cues.map((c) => ({
+          ...newText(0.5, 0.86, { size: 0.055, text: c.text, box: "#000000b3", shadow: false, weight: 400 }),
+          from: c.start,
+          to: Math.min(duration, c.end),
+        })),
+      ],
+    }));
+    setNote(`Added ${cues.length} caption${cues.length > 1 ? "s" : ""}. Each is a text you can restyle or move on the timeline.`);
+  };
+  const exportCaptions = () => {
+    const url = URL.createObjectURL(new Blob([toSrt(texts.map((t) => ({ start: t.from, end: t.to, text: t.text })))], { type: "application/x-subrip" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "captions.srt";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
   return (
+    <>
+    <Section title="Captions">
+      <div className="flex gap-2">
+        <button type="button" className={iconBtn} onClick={() => picker.current?.click()}>
+          Import .srt / .vtt
+        </button>
+        <button type="button" className={`${iconBtn} disabled:opacity-40`} disabled={!texts.length} onClick={exportCaptions}>
+          Export .srt
+        </button>
+      </div>
+      <input ref={picker} type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void importCaptions(f); }} />
+      {note && <Note>{note}</Note>}
+    </Section>
     <TextEditor<VideoText>
       texts={texts}
       selected={selected}
@@ -357,6 +399,7 @@ export function VideoTextPanel({ now, duration }: { now: number; duration: numbe
         </>
       )}
     />
+    </>
   );
 }
 
