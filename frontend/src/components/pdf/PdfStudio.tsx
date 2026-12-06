@@ -165,7 +165,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
     setBusy(label);
     meter.set(0);
     const progress = (pct: number) => meter.set(Math.max(meter.get(), Math.min(1, pct)));
-    const helpers: RunHelpers = { progress, remote: Comlink.proxy(progress) };
+    const helpers: RunHelpers = { progress, remote: Comlink.proxy(progress), say: setBusy };
     try {
       const out = await fn(helpers);
       if (out?.kind === "pdf") {
