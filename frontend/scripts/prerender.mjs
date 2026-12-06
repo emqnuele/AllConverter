@@ -7,7 +7,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const ssr = join(root, "dist-ssr");
 const mod = await import(pathToFileURL(join(ssr, "entry-server.js")).href);
-const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, PAIRS, metaFor, name, pairPath, COMPRESS_PAGES, compressPath, compressTitle, PDF_PAGES, pdfToolPath, AI_PAGES, aiPath } = mod;
+const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, PAIRS, metaFor, name, pairPath, COMPRESS_PAGES, compressPath, compressTitle, PDF_PAGES, pdfToolPath, AI_PAGES, aiPath, IMAGE_PAGES, imagePath, VIDEO_PAGES, videoPath } = mod;
 
 const template = await readFile(join(dist, "index.html"), "utf8");
 if (!template.includes("<!--app-head-->") || !template.includes("<!--app-html-->")) throw new Error("index.html lost its placeholders");
@@ -43,6 +43,9 @@ const home = metaFor({ kind: "home" });
 const pdf = metaFor({ kind: "pdf" });
 const squeeze = metaFor({ kind: "compress", page: null });
 const ai = metaFor({ kind: "ai", page: null });
+const image = metaFor({ kind: "image", page: null });
+const video = metaFor({ kind: "video", page: null });
+const tools = metaFor({ kind: "tools" });
 await writeFile(
   join(dist, "llms.txt"),
   `# AllConverter
@@ -58,7 +61,9 @@ AllConverter is a free web app that converts and compresses files. Most conversi
 - Spreadsheets and data: XLSX, XLS, ODS, Numbers, CSV, TSV, JSON, XML
 - Compression: images (JPG, PNG, WebP, GIF, HEIC), PDF, video, audio, Word and PowerPoint, by quality level or to an exact size such as 100 KB, all on the device
 - AI tools, running in the browser: remove the background from photos (transparent, a solid colour or blurred) and remove background noise from audio and video recordings
-- PDF tools: merge, split, organize, rotate, delete and extract pages, edit, sign, redact, fill forms, watermark, page numbers, crop, page size, pages per sheet, metadata, repair, flatten, extract images, compress, password protect and unlock
+- PDF tools: merge, split, organize, rotate, delete and extract pages, edit, sign, redact, fill forms, watermark, page numbers, crop, page size, pages per sheet, metadata, repair, flatten, extract images, compress, password protect and unlock, PDF to PowerPoint, PDF to Excel, scan to PDF with the camera, compare two versions, OCR, and summarize or translate with the AI model built into the browser
+- Image editor, in the browser: resize, crop, rotate and flip, straighten, filters and colour adjustments, watermark, blur or pixelate faces and plates, remove EXIF and GPS data, for one photo or a whole batch
+- Video and audio editor, in the browser: trim, crop, rotate, resize, mute, change volume, fade in and out, extract audio
 
 ## Pages
 
@@ -66,6 +71,9 @@ AllConverter is a free web app that converts and compresses files. Most conversi
 - [Compress files](${SITE_URL}/compress): ${squeeze.lede}
 - [PDF tools](${SITE_URL}/pdf): ${pdf.lede}
 - [AI tools](${SITE_URL}/ai): ${ai.lede}
+- [Image editor](${SITE_URL}/image): ${image.lede}
+- [Video and audio editor](${SITE_URL}/video): ${video.lede}
+- [All tools](${SITE_URL}/tools): ${tools.lede}
 
 ## Conversions
 
@@ -78,6 +86,14 @@ ${COMPRESS_PAGES.map((p) => `- [${compressTitle(p)}](${SITE_URL}${compressPath(p
 ## PDF tools
 
 ${PDF_PAGES.map((t) => `- [${t.title}](${SITE_URL}${pdfToolPath(t)}): ${t.why} ${t.how}`).join("\n")}
+
+## Image tools
+
+${IMAGE_PAGES.map((p) => `- [${p.title}](${SITE_URL}${imagePath(p)}): ${p.why} ${p.how}`).join("\n")}
+
+## Video and audio tools
+
+${VIDEO_PAGES.map((p) => `- [${p.title}](${SITE_URL}${videoPath(p)}): ${p.why} ${p.how}`).join("\n")}
 
 ## AI tools
 

@@ -1,0 +1,616 @@
+// one pipeline for the live preview on the page and the full size export in a worker, so what you see is what you save
+
+/** a rectangle in fractions of the straightened image, so it holds at any preview size */
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type RegionMode = "blur" | "pixelate" | "fill";
+
+export interface Region extends Rect {
+  id: string;
+  mode: RegionMode;
+}
+
+export interface Adjust {
+  exposure: number;
+  brightness: number;
+  contrast: number;
+  highlights: number;
+  shadows: number;
+  saturation: number;
+  vibrance: number;
+  warmth: number;
+  tint: number;
+  sharpen: number;
+  vignette: number;
+  blur: number;
+}
+
+export const NO_ADJUST: Adjust = {
+  exposure: 0,
+  brightness: 0,
+  contrast: 0,
+  highlights: 0,
+  shadows: 0,
+  saturation: 0,
+  vibrance: 0,
+  warmth: 0,
+  tint: 0,
+  sharpen: 0,
+  vignette: 0,
+  blur: 0,
+};
+
+export type FilterId = "none" | "vivid" | "warm" | "cool" | "matte" | "fade" | "mono" | "noir" | "sepia" | "vintage" | "chrome" | "dramatic";
+
+interface FilterDef {
+  label: string;
+  adjust: Partial<Adjust>;
+  /** colour conversion applied before the sliders */
+  tone?: "gray" | "sepia";
+  /** blacks lifted to this level, for washed-out looks */
+  lift?: number;
+}
+
+export const FILTERS: Record<FilterId, FilterDef> = {
+  none: { label: "Original", adjust: {} },
+  vivid: { label: "Vivid", adjust: { contrast: 14, saturation: 28, vibrance: 20 } },
+  warm: { label: "Warm", adjust: { warmth: 30, saturation: 6, highlights: -6 } },
+  cool: { label: "Cool", adjust: { warmth: -28, tint: -4, contrast: 6 } },
+  matte: { label: "Matte", adjust: { contrast: -14, saturation: -12, shadows: 14 }, lift: 28 },
+  fade: { label: "Fade", adjust: { contrast: -22, saturation: -30, brightness: 6 }, lift: 40 },
+  chrome: { label: "Chrome", adjust: { contrast: 22, saturation: 12, highlights: -14, shadows: 10 } },
+  dramatic: { label: "Dramatic", adjust: { contrast: 34, highlights: -24, shadows: -10, saturation: -8, vignette: 35 } },
+  mono: { label: "Mono", adjust: { contrast: 4 }, tone: "gray" },
+  noir: { label: "Noir", adjust: { contrast: 38, shadows: -12, highlights: 8, vignette: 20 }, tone: "gray" },
+  sepia: { label: "Sepia", adjust: { contrast: 6 }, tone: "sepia" },
+  vintage: { label: "Vintage", adjust: { contrast: -8, warmth: 18, vignette: 40, saturation: -18 }, tone: "sepia", lift: 22 },
+};
+
+export type ResizeMode = "none" | "percent" | "fit" | "cover" | "pad" | "stretch";
+
+export interface Resize {
+  mode: ResizeMode;
+  width: number;
+  height: number;
+  percent: number;
+  /** a hex colour, or "blur" for an enlarged, blurred copy of the picture */
+  pad: string;
+  /** fit never enlarges unless this is on */
+  upscale: boolean;
+}
+
+export type Anchor = "tl" | "tc" | "tr" | "ml" | "mc" | "mr" | "bl" | "bc" | "br";
+
+export interface Watermark {
+  enabled: boolean;
+  kind: "text" | "image";
+  text: string;
+  color: string;
+  font: "sans" | "serif" | "mono" | "bold";
+  /** 1 to 100, relative to the picture, so a batch of mixed sizes gets the same look */
+  scale: number;
+  opacity: number;
+  angle: number;
+  anchor: Anchor;
+  tile: boolean;
+  shadow: boolean;
+}
+
+export interface ImageEdit {
+  rotate: 0 | 90 | 180 | 270;
+  flipH: boolean;
+  flipV: boolean;
+  /** -45 to 45 degrees, on top of the quarter turns */
+  straighten: number;
+  crop: Rect | null;
+  regions: Region[];
+  /** 1 to 100, for every blurred and pixelated region */
+  regionStrength: number;
+  resize: Resize;
+  adjust: Adjust;
+  filter: FilterId;
+  watermark: Watermark;
+}
+
+export const DEFAULT_EDIT: ImageEdit = {
+  rotate: 0,
+  flipH: false,
+  flipV: false,
+  straighten: 0,
+  crop: null,
+  regions: [],
+  regionStrength: 60,
+  resize: { mode: "none", width: 1080, height: 1080, percent: 50, pad: "blur", upscale: false },
+  adjust: NO_ADJUST,
+  filter: "none",
+  watermark: {
+    enabled: false,
+    kind: "text",
+    text: "© Your name",
+    color: "#ffffff",
+    font: "sans",
+    scale: 22,
+    opacity: 70,
+    angle: 0,
+    anchor: "br",
+    tile: false,
+    shadow: true,
+  },
+};
+
+type Canvas = OffscreenCanvas;
+type Ctx = OffscreenCanvasRenderingContext2D;
+
+function canvas(w: number, h: number): Canvas {
+  return new OffscreenCanvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+}
+
+function ctx2d(c: Canvas): Ctx {
+  const x = c.getContext("2d", { willReadFrequently: false }) as Ctx;
+  x.imageSmoothingEnabled = true;
+  x.imageSmoothingQuality = "high";
+  return x;
+}
+
+const rad = (d: number) => (d * Math.PI) / 180;
+
+/** The size of the picture after quarter turns, before any crop. */
+export function orientedSize(w: number, h: number, e: Pick<ImageEdit, "rotate">): [number, number] {
+  return e.rotate === 90 || e.rotate === 270 ? [h, w] : [w, h];
+}
+
+/** How much a straightened picture is enlarged so no empty corners show. */
+function straightenScale(w: number, h: number, deg: number): number {
+  const t = Math.abs(rad(deg));
+  const c = Math.cos(t);
+  const s = Math.sin(t);
+  return Math.max((w * c + h * s) / w, (w * s + h * c) / h);
+}
+
+/** Quarter turns, flips and straightening, in one draw. */
+export function orient(src: CanvasImageSource, sw: number, sh: number, e: ImageEdit): Canvas {
+  const [w, h] = orientedSize(sw, sh, e);
+  const out = canvas(w, h);
+  const x = ctx2d(out);
+  x.translate(w / 2, h / 2);
+  if (e.straighten) {
+    x.rotate(rad(e.straighten));
+    const k = straightenScale(w, h, e.straighten);
+    x.scale(k, k);
+  }
+  // called before the turn, so the flip happens on screen: horizontal stays horizontal whatever the rotation
+  x.scale(e.flipH ? -1 : 1, e.flipV ? -1 : 1);
+  x.rotate(rad(e.rotate));
+  x.drawImage(src, -sw / 2, -sh / 2, sw, sh);
+  return out;
+}
+
+/** Three box blurs approximate a gaussian; done on a small copy, it costs almost nothing. */
+function boxBlur(data: Uint8ClampedArray, w: number, h: number, r: number) {
+  if (r < 1) return;
+  const tmp = new Uint8ClampedArray(data.length);
+  for (let pass = 0; pass < 3; pass++) {
+    for (let y = 0; y < h; y++) {
+      for (let c = 0; c < 4; c++) {
+        let acc = 0;
+        for (let i = -r; i <= r; i++) acc += data[(y * w + Math.min(w - 1, Math.max(0, i))) * 4 + c]!;
+        for (let xx = 0; xx < w; xx++) {
+          tmp[(y * w + xx) * 4 + c] = acc / (2 * r + 1);
+          const add = Math.min(w - 1, xx + r + 1);
+          const sub = Math.max(0, xx - r);
+          acc += data[(y * w + add) * 4 + c]! - data[(y * w + sub) * 4 + c]!;
+        }
+      }
+    }
+    for (let xx = 0; xx < w; xx++) {
+      for (let c = 0; c < 4; c++) {
+        let acc = 0;
+        for (let i = -r; i <= r; i++) acc += tmp[(Math.min(h - 1, Math.max(0, i)) * w + xx) * 4 + c]!;
+        for (let y = 0; y < h; y++) {
+          data[(y * w + xx) * 4 + c] = acc / (2 * r + 1);
+          const add = Math.min(h - 1, y + r + 1);
+          const sub = Math.max(0, y - r);
+          acc += tmp[(add * w + xx) * 4 + c]! - tmp[(sub * w + xx) * 4 + c]!;
+        }
+      }
+    }
+  }
+}
+
+/** A blurred copy of an area: shrunk until the blur radius is a few pixels, blurred there, then scaled back up. */
+function blurredCopy(src: Canvas, sx: number, sy: number, sw: number, sh: number, radius: number): Canvas {
+  const k = Math.max(1, radius / 3);
+  const small = canvas(Math.max(2, sw / k), Math.max(2, sh / k));
+  const sx2 = ctx2d(small);
+  sx2.drawImage(src, sx, sy, sw, sh, 0, 0, small.width, small.height);
+  const img = sx2.getImageData(0, 0, small.width, small.height);
+  boxBlur(img.data, small.width, small.height, 3);
+  sx2.putImageData(img, 0, 0);
+  const out = canvas(sw, sh);
+  ctx2d(out).drawImage(small, 0, 0, out.width, out.height);
+  return out;
+}
+
+/** Replaces the pixels under each region, so the saved file holds nothing of what was there. */
+export function applyRegions(c: Canvas, regions: Region[], strength: number) {
+  if (!regions.length) return;
+  const x = ctx2d(c);
+  const side = Math.min(c.width, c.height);
+  for (const r of regions) {
+    const rx = Math.round(r.x * c.width);
+    const ry = Math.round(r.y * c.height);
+    const rw = Math.max(1, Math.round(r.w * c.width));
+    const rh = Math.max(1, Math.round(r.h * c.height));
+    if (r.mode === "fill") {
+      x.fillStyle = "#000";
+      x.fillRect(rx, ry, rw, rh);
+    } else if (r.mode === "pixelate") {
+      const block = Math.max(3, Math.round(side * (0.008 + (strength / 100) * 0.045)));
+      const small = canvas(Math.ceil(rw / block), Math.ceil(rh / block));
+      ctx2d(small).drawImage(c, rx, ry, rw, rh, 0, 0, small.width, small.height);
+      x.save();
+      x.imageSmoothingEnabled = false;
+      x.drawImage(small, 0, 0, small.width, small.height, rx, ry, small.width * block, small.height * block);
+      x.restore();
+    } else {
+      const radius = Math.max(4, side * (0.012 + (strength / 100) * 0.05));
+      // blurred twice from a copy, so nothing of the sharp original can leak back in at the edges
+      const once = blurredCopy(c, rx, ry, rw, rh, radius);
+      const twice = blurredCopy(once, 0, 0, rw, rh, radius);
+      x.drawImage(twice, rx, ry);
+    }
+  }
+}
+
+export function cropTo(c: Canvas, r: Rect | null): Canvas {
+  if (!r) return c;
+  const sx = Math.round(r.x * c.width);
+  const sy = Math.round(r.y * c.height);
+  const sw = Math.max(1, Math.round(r.w * c.width));
+  const sh = Math.max(1, Math.round(r.h * c.height));
+  if (sx === 0 && sy === 0 && sw === c.width && sh === c.height) return c;
+  const out = canvas(sw, sh);
+  ctx2d(out).drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh);
+  return out;
+}
+
+/** Size after crop and resize, in pixels of the full image. */
+export function outputSize(cw: number, ch: number, rs: Resize): [number, number] {
+  const ratio = cw / ch;
+  const W = Math.max(1, Math.round(rs.width || 0));
+  const H = Math.max(1, Math.round(rs.height || 0));
+  switch (rs.mode) {
+    case "percent": {
+      const k = Math.max(1, rs.percent) / 100;
+      return [Math.max(1, Math.round(cw * k)), Math.max(1, Math.round(ch * k))];
+    }
+    case "fit": {
+      const bw = rs.width ? W : Infinity;
+      const bh = rs.height ? H : Infinity;
+      let k = Math.min(bw / cw, bh / ch);
+      if (!Number.isFinite(k)) return [cw, ch];
+      if (!rs.upscale) k = Math.min(1, k);
+      return [Math.max(1, Math.round(cw * k)), Math.max(1, Math.round(cw * k / ratio))];
+    }
+    case "cover":
+    case "pad":
+    case "stretch":
+      return [W, H];
+    default:
+      return [cw, ch];
+  }
+}
+
+/** Halving steps before the last draw keep downscales sharp without moiré. */
+function scaleTo(src: Canvas, w: number, h: number): Canvas {
+  let cur = src;
+  while (cur.width / 2 >= w && cur.height / 2 >= h) {
+    const half = canvas(cur.width / 2, cur.height / 2);
+    ctx2d(half).drawImage(cur, 0, 0, half.width, half.height);
+    cur = half;
+  }
+  if (cur.width === Math.round(w) && cur.height === Math.round(h)) return cur;
+  const out = canvas(w, h);
+  ctx2d(out).drawImage(cur, 0, 0, out.width, out.height);
+  return out;
+}
+
+/** Resize as the export would, with every target size multiplied by scale for a smaller preview. */
+export function resizeTo(c: Canvas, rs: Resize, fullW: number, fullH: number, scale: number): Canvas {
+  if (rs.mode === "none") return c;
+  const [tw, th] = outputSize(fullW, fullH, rs).map((v) => Math.max(1, v * scale)) as [number, number];
+  if (rs.mode === "percent" || rs.mode === "fit" || rs.mode === "stretch") return scaleTo(c, tw, th);
+  if (rs.mode === "cover") {
+    const k = Math.max(tw / c.width, th / c.height);
+    const sw = tw / k;
+    const sh = th / k;
+    const cut = canvas(sw, sh);
+    ctx2d(cut).drawImage(c, (c.width - sw) / 2, (c.height - sh) / 2, sw, sh, 0, 0, cut.width, cut.height);
+    return scaleTo(cut, tw, th);
+  }
+  // pad: the picture fits inside, the rest is a colour or a soft, enlarged copy of itself
+  const k = Math.min(tw / c.width, th / c.height);
+  const iw = c.width * k;
+  const ih = c.height * k;
+  const out = canvas(tw, th);
+  const x = ctx2d(out);
+  if (rs.pad === "blur") {
+    const kc = Math.max(tw / c.width, th / c.height);
+    const bw = tw / kc;
+    const bh = th / kc;
+    const bg = blurredCopy(c, (c.width - bw) / 2, (c.height - bh) / 2, bw, bh, Math.max(bw, bh) / 14);
+    x.drawImage(bg, 0, 0, tw, th);
+    x.fillStyle = "rgb(0 0 0 / 0.12)";
+    x.fillRect(0, 0, tw, th);
+  } else {
+    x.fillStyle = rs.pad;
+    x.fillRect(0, 0, tw, th);
+  }
+  const fit = scaleTo(c, iw, ih);
+  x.drawImage(fit, Math.round((tw - fit.width) / 2), Math.round((th - fit.height) / 2));
+  return out;
+}
+
+export function isNeutral(a: Adjust, f: FilterId): boolean {
+  return f === "none" && (Object.keys(a) as (keyof Adjust)[]).every((k) => !a[k]);
+}
+
+/** Sliders plus the filter's own offsets, clamped to the slider range. */
+function combined(a: Adjust, f: FilterId): Adjust {
+  const base = FILTERS[f].adjust;
+  const out = { ...a };
+  for (const k of Object.keys(base) as (keyof Adjust)[]) out[k] = Math.max(-100, Math.min(100, a[k] + (base[k] ?? 0)));
+  return out;
+}
+
+/** Colour and tone in one pass over the pixels; sharpening and blur are separate passes. */
+export function adjustPixels(img: ImageData, user: Adjust, f: FilterId) {
+  const a = combined(user, f);
+  const def = FILTERS[f];
+  const d = img.data;
+  const { width: w, height: h } = img;
+
+  // tone curve shared by the three channels: exposure, brightness, contrast, lifted blacks
+  const lut = new Uint8ClampedArray(256);
+  const expo = Math.pow(2, (a.exposure / 100) * 1.6);
+  const cc = (a.contrast / 100) * 1.1;
+  const contrast = cc >= 0 ? 1 + cc * 1.6 : 1 + cc * 0.85;
+  const lift = def.lift ?? 0;
+  for (let v = 0; v < 256; v++) {
+    let x = v / 255;
+    x = x * expo;
+    x = x + (a.brightness / 100) * 0.35 * (1 - Math.abs(2 * x - 1) * 0.3);
+    // highlights and shadows pull only their own end of the range
+    const hl = Math.max(0, x - 0.5) * 2;
+    const sh = Math.max(0, 0.5 - x) * 2;
+    x += (a.highlights / 100) * 0.28 * hl * hl;
+    x += (a.shadows / 100) * 0.28 * sh * sh;
+    x = (x - 0.5) * contrast + 0.5;
+    x = lift / 255 + x * (1 - lift / 255);
+    lut[v] = Math.round(Math.max(0, Math.min(1, x)) * 255);
+  }
+
+  const sat = 1 + a.saturation / 100;
+  const vib = a.vibrance / 100;
+  const warm = (a.warmth / 100) * 28;
+  const tint = (a.tint / 100) * 22;
+  const vig = a.vignette / 100;
+  const cx = w / 2;
+  const cy = h / 2;
+  const maxR = Math.hypot(cx, cy);
+  const tone = def.tone;
+
+  for (let y = 0; y < h; y++) {
+    for (let xx = 0; xx < w; xx++) {
+      const i = (y * w + xx) * 4;
+      let r = d[i]!;
+      let g = d[i + 1]!;
+      let b = d[i + 2]!;
+      if (tone === "gray") {
+        r = g = b = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      } else if (tone === "sepia") {
+        const nr = 0.393 * r + 0.769 * g + 0.189 * b;
+        const ng = 0.349 * r + 0.686 * g + 0.168 * b;
+        const nb = 0.272 * r + 0.534 * g + 0.131 * b;
+        r = nr;
+        g = ng;
+        b = nb;
+      }
+      r = lut[Math.min(255, Math.max(0, r | 0))]!;
+      g = lut[Math.min(255, Math.max(0, g | 0))]!;
+      b = lut[Math.min(255, Math.max(0, b | 0))]!;
+      if (sat !== 1 || vib) {
+        const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        const curSat = mx ? (mx - mn) / mx : 0;
+        // vibrance favours dull colours, so skin and already vivid colours stay natural
+        const k = sat + vib * (1 - curSat) * 1.2;
+        r = l + (r - l) * k;
+        g = l + (g - l) * k;
+        b = l + (b - l) * k;
+      }
+      if (warm) {
+        r += warm;
+        b -= warm;
+      }
+      if (tint) g -= tint;
+      if (vig) {
+        const dist = Math.hypot(xx - cx, y - cy) / maxR;
+        const fall = 1 - vig * Math.pow(Math.max(0, dist - 0.35) / 0.65, 2) * 0.85;
+        r *= fall;
+        g *= fall;
+        b *= fall;
+      }
+      d[i] = r;
+      d[i + 1] = g;
+      d[i + 2] = b;
+    }
+  }
+}
+
+/** An unsharp mask with a 3x3 kernel; strong enough for web sizes, gentle on noise. */
+function sharpenPixels(img: ImageData, amount: number) {
+  const k = (amount / 100) * 1.2;
+  if (k <= 0) return;
+  const { width: w, height: h, data } = img;
+  const src = new Uint8ClampedArray(data);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = (y * w + x) * 4;
+      for (let c = 0; c < 3; c++) {
+        const v = src[i + c]!;
+        const blur = (src[i - 4 + c]! + src[i + 4 + c]! + src[i - w * 4 + c]! + src[i + w * 4 + c]!) / 4;
+        data[i + c] = v + (v - blur) * k;
+      }
+    }
+  }
+}
+
+export function applyAdjust(c: Canvas, a: Adjust, f: FilterId): Canvas {
+  if (a.blur > 0) {
+    const r = Math.min(c.width, c.height) * (a.blur / 100) * 0.03;
+    if (r >= 1) ctx2d(c).drawImage(blurredCopy(c, 0, 0, c.width, c.height, r), 0, 0);
+  }
+  const touched = !isNeutral({ ...a, blur: 0, sharpen: 0 }, f);
+  if (!touched && !a.sharpen) return c;
+  const x = ctx2d(c);
+  const img = x.getImageData(0, 0, c.width, c.height);
+  if (touched) adjustPixels(img, a, f);
+  if (a.sharpen) sharpenPixels(img, a.sharpen);
+  x.putImageData(img, 0, 0);
+  return c;
+}
+
+const FONT: Record<Watermark["font"], string> = {
+  // system faces only: the export runs in a worker, which can't see the page's web fonts
+  sans: `500 {px}px system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`,
+  bold: `800 {px}px system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`,
+  serif: `500 {px}px Georgia, "Times New Roman", Times, serif`,
+  mono: `500 {px}px ui-monospace, Menlo, Consolas, "Courier New", monospace`,
+};
+
+/** Stamps text or a logo, in a corner or repeated across the picture. */
+export function applyWatermark(c: Canvas, wm: Watermark, logo: ImageBitmap | null) {
+  if (!wm.enabled) return;
+  if (wm.kind === "text" && !wm.text.trim()) return;
+  if (wm.kind === "image" && !logo) return;
+  const x = ctx2d(c);
+  const W = c.width;
+  const H = c.height;
+  const side = Math.min(W, H);
+  let mw: number;
+  let mh: number;
+  let draw: (cx: number, cy: number) => void;
+  if (wm.kind === "text") {
+    const px = Math.max(6, side * (wm.scale / 100) * 0.32);
+    x.font = FONT[wm.font].replace("{px}", String(px));
+    const metrics = x.measureText(wm.text);
+    mw = metrics.width;
+    mh = px;
+    draw = (cx, cy) => {
+      x.textAlign = "center";
+      x.textBaseline = "middle";
+      if (wm.shadow) {
+        x.shadowColor = "rgb(0 0 0 / 0.45)";
+        x.shadowBlur = px * 0.18;
+        x.shadowOffsetY = px * 0.04;
+      }
+      x.fillStyle = wm.color;
+      x.fillText(wm.text, cx, cy);
+      x.shadowColor = "transparent";
+    };
+  } else {
+    const l = logo!;
+    mw = Math.max(4, W * (wm.scale / 100) * 0.7);
+    mh = (mw * l.height) / l.width;
+    if (mh > H * 0.9) {
+      mh = H * 0.9;
+      mw = (mh * l.width) / l.height;
+    }
+    draw = (cx, cy) => x.drawImage(l, cx - mw / 2, cy - mh / 2, mw, mh);
+  }
+  x.save();
+  x.globalAlpha = Math.max(0.02, wm.opacity / 100);
+  if (wm.tile) {
+    // a diagonal grid, larger than the picture so rotation never leaves bare corners
+    const gapX = mw * 1.6 + side * 0.06;
+    const gapY = mh * 3.2 + side * 0.06;
+    const reach = Math.hypot(W, H);
+    x.translate(W / 2, H / 2);
+    x.rotate(rad(wm.angle || -30));
+    let row = 0;
+    for (let yy = -reach / 2; yy <= reach / 2; yy += gapY, row++) {
+      for (let xx = -reach / 2 + (row % 2 ? gapX / 2 : 0); xx <= reach / 2; xx += gapX) draw(xx, yy);
+    }
+  } else {
+    const margin = side * 0.035;
+    // the corner a rotated stamp needs is its bounding box, so it never pokes out of the picture
+    const t = Math.abs(rad(wm.angle));
+    const bw = mw * Math.cos(t) + mh * Math.sin(t);
+    const bh = mw * Math.sin(t) + mh * Math.cos(t);
+    const col = wm.anchor[1];
+    const rowA = wm.anchor[0];
+    const cx = col === "l" ? margin + bw / 2 : col === "r" ? W - margin - bw / 2 : W / 2;
+    const cy = rowA === "t" ? margin + bh / 2 : rowA === "b" ? H - margin - bh / 2 : H / 2;
+    x.translate(cx, cy);
+    x.rotate(rad(wm.angle));
+    draw(0, 0);
+  }
+  x.restore();
+}
+
+export interface RenderOptions {
+  /** preview pixels per full image pixel */
+  scale: number;
+  /** full image size, for resize targets in pixels */
+  fullW: number;
+  fullH: number;
+  /** stop before crop, resize and watermark: the view the crop and blur tools draw on */
+  uncropped?: boolean;
+  logo: ImageBitmap | null;
+}
+
+/** Geometry first, then the private areas, crop and size; colour and stamps last, on the fewest pixels. */
+export function renderEdit(src: CanvasImageSource, sw: number, sh: number, e: ImageEdit, o: RenderOptions): Canvas {
+  let c = orient(src, sw, sh, e);
+  applyRegions(c, e.regions, e.regionStrength);
+  if (!o.uncropped) {
+    c = cropTo(c, e.crop);
+    const [fw, fh] = orientedSize(o.fullW, o.fullH, e);
+    const cw = e.crop ? Math.round(e.crop.w * fw) : fw;
+    const ch = e.crop ? Math.round(e.crop.h * fh) : fh;
+    c = resizeTo(c, e.resize, cw, ch, o.scale);
+  }
+  c = applyAdjust(c, e.adjust, e.filter);
+  if (!o.uncropped) applyWatermark(c, e.watermark, o.logo);
+  return c;
+}
+
+/** The pixel size the export will have. */
+export function finalSize(fullW: number, fullH: number, e: ImageEdit): [number, number] {
+  const [fw, fh] = orientedSize(fullW, fullH, e);
+  const cw = e.crop ? Math.max(1, Math.round(e.crop.w * fw)) : fw;
+  const ch = e.crop ? Math.max(1, Math.round(e.crop.h * fh)) : fh;
+  return outputSize(cw, ch, e.resize);
+}
+
+/** True when saving would only copy the picture, so metadata can be cut losslessly instead. */
+export function isIdentity(e: ImageEdit): boolean {
+  return (
+    !e.rotate &&
+    !e.flipH &&
+    !e.flipV &&
+    !e.straighten &&
+    !e.crop &&
+    !e.regions.length &&
+    e.resize.mode === "none" &&
+    isNeutral(e.adjust, e.filter) &&
+    !e.watermark.enabled
+  );
+}

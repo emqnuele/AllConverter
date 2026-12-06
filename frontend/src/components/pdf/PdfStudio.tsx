@@ -15,6 +15,7 @@ import PdfDropZone from "./PdfDropZone";
 import { CompressPanel, ExtractImagesPanel, FillPanel, FlattenPanel, ImagesPanel, MetadataPanel, ProtectPanel, RepairPanel, UnlockPanel } from "./panels/DocPanels";
 import { CropPanel, NupPanel, ResizePanel } from "./panels/LayoutPanels";
 import { ExtractPanel, MergePanel, OrganizePanel, RemovePanel, RotatePanel, SplitPanel } from "./panels/OrganizePanels";
+import { ComparePanel, ExcelPanel, OcrPanel, PptxPanel, ScanLauncher, ScanPanel, SummarizePanel, TranslatePanel } from "./panels/ReviewPanels";
 import { NumbersPanel, WatermarkPanel } from "./panels/StampPanels";
 import SelectionBar from "./SelectionBar";
 import { EDITOR_TOOLS, StudioContext, TOOL_ICON, type Outcome, type RunHelpers, type StudioApi } from "./studio";
@@ -23,7 +24,8 @@ import { usePdfSources, type PageItem } from "./usePdfSources";
 
 const spring = { type: "spring", bounce: 0, duration: 0.4 } as const;
 
-const PANELS: Record<PdfToolId, ComponentType> = {
+// tools that open a page of their own have no panel
+const PANELS: Partial<Record<PdfToolId, ComponentType>> = {
   merge: MergePanel,
   split: SplitPanel,
   organize: OrganizePanel,
@@ -47,6 +49,13 @@ const PANELS: Record<PdfToolId, ComponentType> = {
   flatten: FlattenPanel,
   images: ImagesPanel,
   "extract-images": ExtractImagesPanel,
+  pptx: PptxPanel,
+  excel: ExcelPanel,
+  scan: ScanPanel,
+  ocr: OcrPanel,
+  compare: ComparePanel,
+  summarize: SummarizePanel,
+  translate: TranslatePanel,
 };
 
 type Shown = Outcome & { name: string };
@@ -94,6 +103,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
   const [shown, setShown] = useState<Shown | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [unlockPw, setUnlockPw] = useState<Record<string, string>>({});
+  const [scanning, setScanning] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const anchor = useRef<string | null>(null);
 
@@ -240,7 +250,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
   const empty = files.length === 0;
   const usable = pages.length > 0;
   const restricted = files.filter((s) => s.encrypted && !s.locked);
-  const Panel = tool ? PANELS[tool] : null;
+  const Panel = tool ? (PANELS[tool] ?? null) : null;
   const meta = tool ? pdfTool(tool) : null;
   const Icon = tool ? TOOL_ICON[tool] : null;
   const wide = "min(76rem, calc(100vw - 2rem))";
@@ -250,7 +260,10 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
       <EditorContext.Provider value={editor}>
         <input ref={fileInput} type="file" multiple accept="application/pdf,image/*" hidden onChange={(e) => (e.target.files && void ws.add([...e.target.files]), (e.target.value = ""))} />
         {empty ? (
-          <PdfDropZone tool={tool} dragging={dragging} onPick={() => fileInput.current?.click()} />
+          <>
+            <PdfDropZone tool={tool} dragging={dragging} onPick={() => (tool === "scan" ? setScanning(true) : fileInput.current?.click())} />
+            <ScanLauncher open={scanning} onClose={() => setScanning(false)} />
+          </>
         ) : (
           <section
             className={`surface overflow-clip rounded-[1.6rem] ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}

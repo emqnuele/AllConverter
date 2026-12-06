@@ -59,6 +59,8 @@ export interface DocumentOptions {
   level?: "light" | "balanced" | "strong";
   sheet?: number;
   delimiter?: "," | ";" | "\t" | "|";
+  /** tesseract languages joined with +, for ocr */
+  lang?: string;
 }
 
 export type JobOptions = ImageOptions & MediaOptions & DocumentOptions;

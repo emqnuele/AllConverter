@@ -1,0 +1,132 @@
+// every tool across the site as one list, for the tools page, the home grid and the command palette
+import { AI_PAGES, aiPath } from "./ai";
+import { COMPRESS_PAGES, compressPath, compressTitle } from "./compress";
+import { IMAGE_PAGES, imagePath } from "./image";
+import { PDF_TOOLS, pdfToolPath, type PdfToolId } from "./pdf";
+import { VIDEO_PAGES, videoPath } from "./video";
+import { PAIRS, name, pairPath } from "./catalog";
+
+export type ToolCat = "pdf" | "image" | "video" | "ai" | "compress" | "convert";
+
+export const CATS: { id: ToolCat; label: string; href: string }[] = [
+  { id: "pdf", label: "PDF", href: "/pdf" },
+  { id: "image", label: "Image", href: "/image" },
+  { id: "video", label: "Video and audio", href: "/video" },
+  { id: "ai", label: "AI", href: "/ai" },
+  { id: "compress", label: "Compress", href: "/compress" },
+  { id: "convert", label: "Convert", href: "/" },
+];
+
+export interface ToolEntry {
+  key: string;
+  href: string;
+  title: string;
+  desc: string;
+  cat: ToolCat;
+  /** a pdf tool id, an image or video tool id, or a kind of file, for picking the icon */
+  icon: string;
+  server?: boolean;
+  isNew?: boolean;
+  /** extra words people type for it */
+  words?: string;
+}
+
+const NEW_PDF = new Set<PdfToolId>(["pptx", "excel", "scan", "compare", "summarize", "translate", "ocr"]);
+
+export const TOOLS: ToolEntry[] = [
+  ...PDF_TOOLS.map((t) => ({
+    key: `pdf-${t.id}`,
+    href: pdfToolPath(t),
+    title: t.title,
+    desc: t.why,
+    cat: "pdf" as const,
+    icon: `pdf:${t.id}`,
+    server: t.server,
+    isNew: NEW_PDF.has(t.id),
+    words: `${t.verb} pdf`,
+  })),
+  ...IMAGE_PAGES.map((p) => ({
+    key: `image-${p.slug}`,
+    href: imagePath(p),
+    title: p.title,
+    desc: p.why,
+    cat: "image" as const,
+    icon: `image:${p.tool}`,
+    isNew: true,
+    words: `${p.short} photo picture jpg png`,
+  })),
+  ...VIDEO_PAGES.map((p) => ({
+    key: `video-${p.slug}`,
+    href: videoPath(p),
+    title: p.title,
+    desc: p.why,
+    cat: "video" as const,
+    icon: `video:${p.tool}`,
+    isNew: true,
+    words: `${p.short} ${p.accepts} mp4 mp3`,
+  })),
+  ...AI_PAGES.map((p) => ({
+    key: `ai-${p.slug}`,
+    href: aiPath(p),
+    title: p.title,
+    desc: p.why,
+    cat: "ai" as const,
+    icon: p.accepts === "image" ? "ai:image" : "ai:audio",
+    words: `${p.short} ai`,
+  })),
+  ...COMPRESS_PAGES.filter((p) => !p.preset).map((p) => ({
+    key: `compress-${p.slug}`,
+    href: compressPath(p),
+    title: compressTitle(p),
+    desc: p.why,
+    cat: "compress" as const,
+    icon: `compress:${p.group}`,
+    words: `${p.noun} smaller reduce size shrink`,
+  })),
+  ...PAIRS.map((p) => ({
+    key: `convert-${p.from}-${p.to}`,
+    href: pairPath(p),
+    title: `${name(p.from)} to ${name(p.to)}`,
+    desc: p.why,
+    cat: "convert" as const,
+    icon: `convert:${p.from}`,
+    words: `${p.from} ${p.to} convert`,
+  })),
+];
+
+/** a short pick for the home page, the tools people come for most */
+export const POPULAR_KEYS = [
+  "pdf-merge",
+  "pdf-compress",
+  "pdf-edit",
+  "pdf-sign",
+  "image-resize",
+  "image-remove-exif",
+  "video-trim-video",
+  "ai-remove-background",
+  "pdf-pptx",
+  "pdf-scan",
+  "convert-heic-jpg",
+  "image-photo-editor",
+];
+
+/** Matches every word of the query against the title, description and extra words, best title hits first. */
+export function searchTools(query: string, list: ToolEntry[] = TOOLS): ToolEntry[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  const scored: { t: ToolEntry; score: number }[] = [];
+  for (const t of list) {
+    const title = t.title.toLowerCase();
+    const hay = `${title} ${t.desc.toLowerCase()} ${t.words ?? ""} ${t.cat}`;
+    if (!words.every((w) => hay.includes(w))) continue;
+    let score = 0;
+    for (const w of words) {
+      if (title.startsWith(w)) score += 6;
+      else if (new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(title)) score += 4;
+      else if (title.includes(w)) score += 2;
+    }
+    if (t.cat !== "convert") score += 1;
+    scored.push({ t, score });
+  }
+  return scored.sort((a, b) => b.score - a.score).map((s) => s.t);
+}
