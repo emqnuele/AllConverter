@@ -377,7 +377,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
                       </div>
                     </>
                   ) : (
-                    <ToolPicker onPick={pick} />
+                    <ToolPicker onPick={pick} active={tool} />
                   )}
 
                   <AnimatePresence initial={false}>

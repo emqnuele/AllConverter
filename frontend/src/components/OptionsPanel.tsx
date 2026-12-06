@@ -26,8 +26,9 @@ export default function OptionsPanel({ kinds, targets }: { kinds: Set<string>; t
   const media = options.media;
   const doc = options.document;
   const lossy = [...targets].some((t) => ["jpg", "webp", "avif"].includes(t));
-  const pdfRender = kinds.has("pdf") && [...targets].some((t) => ["png", "jpg", "webp"].includes(t));
-  const pdfAny = kinds.has("pdf");
+  const pdfRender = kinds.has("pdf") && [...targets].some((t) => ["png", "jpg", "webp", "pptx"].includes(t));
+  // slides and spreadsheets always take the whole document
+  const pdfAny = kinds.has("pdf") && [...targets].some((t) => !["pptx", "xlsx"].includes(t));
   const video = kinds.has("video") && [...targets].some((t) => ["mp4", "webm", "mov", "mkv", "gif"].includes(t));
   const av = kinds.has("video") || kinds.has("audio");
 

@@ -24,7 +24,7 @@ function add(srcs: string[], dsts: string[], engine: LocalEngine) {
 add(IMAGE_IN, IMAGE_OUT, "image");
 add(VIDEO_IN, [...VIDEO_OUT, ...AUDIO_OUT], "media");
 add(AUDIO_IN, AUDIO_OUT, "media");
-add(["pdf"], ["png", "jpg", "webp", "txt", "md", "html"], "pdf");
+add(["pdf"], ["png", "jpg", "webp", "txt", "md", "html", "pptx", "xlsx"], "pdf");
 add(["docx"], ["html", "md", "txt"], "office");
 add(SHEET_IN, SHEET_OUT, "office");
 add(["json"], ["csv", "tsv", "xlsx", "ods", "xml", "md", "html"], "office");

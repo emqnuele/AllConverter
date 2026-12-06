@@ -140,6 +140,14 @@ function toParagraphs(lines: Line[]): Line[][] {
 }
 
 export async function convertPdf(file: Blob, name: string, target: string, opts: DocumentOptions, progress: ProgressFn): Promise<WorkerResult> {
+  if (target === "pptx") {
+    const { pdfToPptx } = await import("./pptx");
+    return { blob: await pdfToPptx(file, { dpi: opts.dpi ?? 150, notes: true, title: stemOf(name) }, (p) => progress(p, "drawing slides")) };
+  }
+  if (target === "xlsx") {
+    const { pdfToWorkbook } = await import("./pdfTables");
+    return { blob: await pdfToWorkbook(file, { oneSheet: false }, (p) => progress(p, "reading tables")) };
+  }
   const doc = await openPdf(file, opts.password);
   try {
     const pages = parsePages(opts.pages, doc.numPages);
