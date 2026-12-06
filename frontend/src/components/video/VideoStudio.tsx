@@ -606,7 +606,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
             ) : (
               <>
                 {railItem.id === "cut" && <CutPanel now={now} duration={info.duration} isVideo={isVideo} />}
-                {railItem.id === "frame" && <FramePanel ratio={ratio} setRatio={setRatio} mode={frameMode} setMode={setFrameMode} turnedRatio={turnedRatio} />}
+                {railItem.id === "frame" && <FramePanel ratio={s.aspect ?? ratio} setRatio={setRatio} mode={s.aspect ? "fit" : frameMode} setMode={setFrameMode} turnedRatio={turnedRatio} />}
                 {railItem.id === "resize" && <ResizePanel outW={final.outW} outH={final.outH} fullH={layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, null).outH} />}
                 {railItem.id === "colour" && <ColourPanel frame={frames[Math.floor(frames.length / 3)]} />}
                 {railItem.id === "text" && <VideoTextPanel now={now} duration={info.duration} />}

@@ -488,12 +488,12 @@ export function metaFor(r: Route): PageMeta {
       const p = r.page;
       if (!p)
         return {
-          title: "Image editor: resize, crop, edit and watermark photos online | AllConverter",
+          title: "Free online image editor: crop, retouch, add text, remove background | AllConverter",
           description:
-            "Resize, crop, rotate, retouch and watermark images, blur faces and remove EXIF location data, one photo or hundreds at once. Runs in your browser; nothing is uploaded.",
+            "A full photo editor in your browser: crop, resize, colour and light, filters, text in seven fonts, arrows and shapes, borders, watermarks, AI background removal, blur and EXIF removal, one photo or hundreds. Nothing is uploaded.",
           path: "/image",
-          h1: "Image tools",
-          lede: "Resize, crop, retouch, watermark and clean up photos, one or hundreds at a time. Your pictures never leave your device.",
+          h1: "Online image editor",
+          lede: "Crop, retouch, add text, draw, frame, cut out the background and clean up photos, one or hundreds at a time. Your pictures never leave your device.",
           faq: IMAGE_FAQ,
         };
       return {
@@ -510,12 +510,12 @@ export function metaFor(r: Route): PageMeta {
       const p = r.page;
       if (!p)
         return {
-          title: "Video and audio editor: trim, crop, rotate and cut online | AllConverter",
+          title: "Free online video editor: cut, add text, filters, speed, vertical video | AllConverter",
           description:
-            "Trim and crop videos, cut MP3s, rotate, resize, mute, extract the sound, change the volume and add fades. Runs in your browser with your device's encoder; nothing is uploaded.",
+            "A video editor with a timeline in your browser: split and cut clips, add timed text, colour looks, speed up or slow down, crop or make vertical video, change the sound and remove noise. Exports MP4, WebM, GIF or MP3. Nothing is uploaded.",
           path: "/video",
-          h1: "Video and audio tools",
-          lede: "Trim, crop, rotate and resize videos, cut audio and change the sound. Everything runs on your device, even for long recordings.",
+          h1: "Online video editor",
+          lede: "Cut, title, colour, speed up and reframe videos on a timeline, and edit the sound. Everything runs on your device, even for long recordings.",
           faq: VIDEO_FAQ,
         };
       return {
@@ -608,11 +608,30 @@ export function jsonLd(r: Route): object[] {
         "Batch conversion with ZIP download",
         "Compresses images, PDFs, video, audio and Office files on the device, to a quality level or an exact size",
         "Removes image backgrounds and audio and video noise with AI models that run on the device",
-        "Resizes, crops, rotates, retouches and watermarks images in batches, blurs faces and strips EXIF location data",
-        "Trims, crops, rotates and resizes video, cuts audio, mutes, extracts sound and changes volume on the device",
+        "Edits images in batches: crop, resize, light and colour, filters, text layers, drawing and annotation, borders, watermarks, background removal, blur and EXIF removal",
+        "Edits video on a timeline: split and delete clips, timed text, colour looks, speed, crop and vertical canvas, volume, fades and noise removal, exported with the device's encoder",
         "Turns PDFs into PowerPoint and Excel, compares PDFs, scans documents with the camera and summarises or translates PDFs with on-device AI",
       ],
       author: { "@type": "Person", name: "Emanuele Faraci", url: "https://emanuelefaraci.com" },
+    });
+  }
+  // the editors are applications in their own right, so they describe themselves as such
+  if ((r.kind === "image" || r.kind === "video") && !r.page) {
+    graph.push({
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      name: r.kind === "image" ? "AllConverter image editor" : "AllConverter video editor",
+      url,
+      description: m.description,
+      applicationCategory: "MultimediaApplication",
+      operatingSystem: "Any",
+      browserRequirements: "Requires a modern browser with JavaScript",
+      isAccessibleForFree: true,
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      featureList:
+        r.kind === "image"
+          ? ["Crop, rotate, flip and straighten", "Resize to pixels, percent or social sizes", "Light, colour and detail adjustments with histogram", "Filters with intensity", "Text layers with bundled fonts", "Pen, highlighter, arrows and shapes", "Borders, rounded corners and shadows", "Text and logo watermarks", "AI background removal on the device", "Blur, pixelate and EXIF removal", "Batch editing with ZIP download"]
+          : ["Timeline with split, trim and delete", "Timed text overlays", "Colour looks and correction", "Speed from 0.25x to 8x", "Crop, rotate and vertical 9:16 canvas", "Resolution and frame rate", "Volume, fades and AI noise removal", "Export to MP4, WebM, MOV, MKV, GIF and audio formats", "Save a frame as PNG"],
     });
   }
   if (m.faq.length) {
