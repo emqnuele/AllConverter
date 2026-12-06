@@ -26,6 +26,8 @@ export interface VideoPage {
   tool: VideoToolId;
   group: VideoGroup;
   title: string;
+  /** the title as a verb phrase for "how do i …?", when the title doesn't read as one */
+  task?: string;
   short: string;
   why: string;
   how: string;
@@ -72,6 +74,7 @@ export const VIDEO_PAGES: VideoPage[] = [
     tool: "zoom",
     group: "Video",
     title: "Auto zoom for screen recordings",
+    task: "add auto zoom to a screen recording",
     short: "Auto zoom",
     why: "Zoom in on where things happen in a screen recording, and follow the pointer, without editing every move by hand.",
     how: `Press Zoom on the action and the recording is scanned for the places where the pointer or the typing stays a while; each one gets a smooth zoom that follows it and eases out when it moves on. Add your own zooms with the Z key, set how close each goes, follow the action or hold one spot, and add motion blur and a glow, ring or spotlight on the action. ${LOCAL}`,
@@ -88,7 +91,7 @@ export const VIDEO_PAGES: VideoPage[] = [
     title: "Add a background to a video",
     short: "Video background",
     why: "Set a video on a gradient, a colour or your own picture, with padding, rounded corners and a shadow, like a polished product demo.",
-    how: `Pick one of twelve gradients, a solid colour, a blurred copy of the video or your own picture, then set the padding, the corner rounding and the shadow. Change the shape to 16:9, 9:16, 1:1 or 4:5 to fit the video on any platform. ${LOCAL}`,
+    how: `Pick one of twelve gradients or twelve animated backgrounds, black, white, a blurred copy of the video or your own picture, then set the padding, the corner rounding and the shadow. Change the shape to 16:9, 9:16, 1:1 or 4:5 to fit the video on any platform. ${LOCAL}`,
     accepts: "video",
     faq: [{ q: "Can I use my own wallpaper?", a: "Yes. Choose Your picture and pick any image; it fills the background behind the video." }],
   },
@@ -183,7 +186,7 @@ export const VIDEO_PAGES: VideoPage[] = [
     title: "Cut audio and MP3 files",
     short: "Cut audio",
     why: "Trim a song, a voice memo or a podcast to the part you need, for a ringtone, a clip or a quote.",
-    how: "The waveform shows where the sound is, so silence and talking are easy to spot. Drag the handles, add a fade in or out, and save as MP3, M4A, WAV, FLAC or Opus. It all runs in your browser.",
+    how: "The waveform shows where the sound is, so silence and talking are easy to spot. Drag the handles, add a fade in or out, and save as MP3, M4A, AAC, WAV, FLAC, Opus or OGG. It all runs in your browser.",
     accepts: "audio",
     faq: [
       { q: "Can I make a ringtone?", a: "Yes. Cut up to 30 seconds, add a short fade out and save as M4A for iPhone or MP3 for Android." },
@@ -228,6 +231,7 @@ export const VIDEO_PAGES: VideoPage[] = [
     tool: "trim",
     group: "Video",
     title: "Cut video: remove parts from the middle",
+    task: "cut parts out of the middle of a video",
     short: "Cut video",
     why: "Take out the boring bits, mistakes or ads from anywhere in a video and join the rest seamlessly.",
     how: `Play to the moment and press S to split, select the part you don't want and press Delete. Repeat as often as you like; the preview skips the removed parts so you hear and see the result before saving. ${LOCAL}`,
@@ -265,6 +269,7 @@ export const VIDEO_PAGES: VideoPage[] = [
     tool: "speed",
     group: "Video",
     title: "Slow motion video",
+    task: "make a video slow motion",
     short: "Slow motion",
     why: "Slow a video down to half or a quarter speed to show a moment in detail.",
     how: `Choose 0.5× or 0.25× and play the preview. Videos shot at 60 or 120 frames per second give the smoothest slow motion. ${LOCAL}`,
@@ -277,6 +282,7 @@ export const VIDEO_PAGES: VideoPage[] = [
     tool: "colour",
     group: "Video",
     title: "Video filters and colour correction",
+    task: "add filters and correct the colour of a video",
     short: "Video filters",
     why: "Fix a dull or dark video, or give it a look such as Film, Cinematic, Golden or Noir.",
     how: `Start from a look and fine tune brightness, contrast, saturation, warmth, hue, fade and vignette while the video plays. ${LOCAL}`,

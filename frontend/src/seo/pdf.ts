@@ -45,6 +45,10 @@ export interface PdfTool {
   group: PdfGroup;
   /** the name on the button and the page title, as people search for it */
   title: string;
+  /** the title as a verb phrase for "how do i …?", when the title doesn't read as one */
+  task?: string;
+  /** how to begin, when it isn't dropping a pdf */
+  start?: string;
   /** what the button does, in a few words */
   verb: string;
   /** one plain sentence on why people need it */
@@ -177,6 +181,7 @@ export const PDF_TOOLS: PdfTool[] = [
     id: "nup",
     group: "Page layout",
     title: "Multiple pages per sheet",
+    task: "put several PDF pages on one sheet",
     verb: "Pages per sheet",
     why: "Print slides and handouts with two, four or more pages on each sheet to save paper.",
     how: "Pages are placed in a grid on each sheet, in reading order or down columns, with an optional thin border. AllConverter picks the sheet direction that prints the pages largest.",
@@ -253,6 +258,7 @@ export const PDF_TOOLS: PdfTool[] = [
     id: "pptx",
     group: "Convert from PDF",
     title: "PDF to PowerPoint",
+    task: "convert a PDF to PowerPoint",
     verb: "To PowerPoint",
     why: "Turn a PDF into slides you can present, reorder and add to in PowerPoint, Keynote or Google Slides.",
     how: "Each page becomes a slide of the same shape, with the page drawn sharply at the resolution you pick, and the page's text copied into the speaker notes so it stays searchable. The PowerPoint file is written in your browser; nothing is uploaded.",
@@ -261,6 +267,7 @@ export const PDF_TOOLS: PdfTool[] = [
     id: "excel",
     group: "Convert from PDF",
     title: "PDF to Excel",
+    task: "convert a PDF to Excel",
     verb: "To Excel",
     why: "Pull tables out of invoices, statements and reports into a spreadsheet instead of retyping them.",
     how: "The position of every word on the page is read from the PDF, words are grouped into rows by their baseline and into columns by the gaps that line up down the page, and numbers become real numbers. Each page becomes a sheet of an Excel workbook, written in your browser. Scanned PDFs need OCR first.",
@@ -334,6 +341,7 @@ export const PDF_TOOLS: PdfTool[] = [
     id: "scan",
     group: "Organize",
     title: "Scan to PDF",
+    start: "Open the scanner on this page, then take a photo of each page with your camera or pick photos from your gallery. AllConverter straightens them and adds them to the PDF, ready to save.",
     verb: "Scan",
     why: "Turn paper documents into a clean PDF with your phone or laptop camera, no scanner app needed.",
     how: "Take photos with the camera or pick them from your gallery. AllConverter finds the edges of the page, straightens it as if it had been scanned flat, and can clean it up to crisp black and white. Pages join the PDF in front of you, ready to reorder, sign or compress. The photos never leave your device.",
@@ -342,6 +350,7 @@ export const PDF_TOOLS: PdfTool[] = [
     id: "ocr",
     group: "Review and AI",
     title: "OCR PDF",
+    task: "make a scanned PDF searchable",
     verb: "OCR",
     why: "Make scanned PDFs searchable and let you select and copy their text.",
     how: "Only the pages that are pictures of text are read, by Tesseract on the server. Pages that already have real text are left alone, since their text is exact. On the scanned pages an invisible text layer is laid over the words, so every page looks exactly as before but can be searched and copied. The file is deleted right after.",
@@ -351,6 +360,7 @@ export const PDF_TOOLS: PdfTool[] = [
     id: "compare",
     group: "Review and AI",
     title: "Compare PDF",
+    start: "Drop both versions on this page, the old one first. Compare is already open on the right, so choose Compare to see the changes side by side.",
     verb: "Compare",
     why: "See exactly what changed between two versions of a contract, a report or a drawing.",
     how: "The text of both versions is compared word by word, with additions and deletions highlighted side by side, and the pages are overlaid so changes to pictures and layout show up in colour. Both files stay in your browser.",

@@ -150,6 +150,10 @@ export function faqAnswer(a: string, serverLimit: number | null): string {
   return a.replace("{serverLimit}", sentence);
 }
 
+// keeps a leading acronym such as pdf or ocr in capitals
+const lowerFirst = (t: string) => (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t);
+const taskOf = (p: { title: string; task?: string }) => p.task ?? lowerFirst(p.title);
+
 export const HOME_FAQ: Faq[] = [
   {
     q: "Are my files uploaded?",
@@ -180,7 +184,7 @@ export const HOME_FAQ: Faq[] = [
 export const PDF_FAQ: Faq[] = [
   {
     q: "Are my PDFs uploaded?",
-    a: "No. Merging, splitting, editing, signing, redacting, filling forms, watermarks, page numbers, cropping and compressing all run in your browser, so the file never leaves your device. Only adding or removing a password uses the server, and those files are deleted right after.",
+    a: "Most tools run in your browser, so the file never leaves your device: merging, splitting, editing, signing, redacting, filling forms, compressing, comparing, summarising and translating among them. Adding or removing a password, OCR, repairing a badly damaged file and converting PDF to Word, or Word, PowerPoint, Excel and HTML to PDF, use the server, and those files are deleted right after. Turn the server off in settings and nothing is ever uploaded.",
   },
   {
     q: "Can I use several tools on the same PDF?",
@@ -203,8 +207,8 @@ export const PDF_FAQ: Faq[] = [
 export function pdfFaq(t: PdfTool): Faq[] {
   return [
     {
-      q: `How do I ${t.title.charAt(0).toLowerCase() + t.title.slice(1)}?`,
-      a: `Drop your PDF on this page. ${t.verb} is already open on the right, so set the options and apply it, then save the PDF. You can keep going with other tools before you save.`,
+      q: `How do I ${taskOf(t)}?`,
+      a: t.start ?? `Drop your PDF on this page. ${t.verb} is already open on the right, so set the options and apply it, then save the PDF. You can keep going with other tools before you save.`,
     },
     { q: "How does it work?", a: t.how },
     {
@@ -310,7 +314,7 @@ export function aiFaq(p: AiPage): Faq[] {
   const image = p.accepts === "image";
   return [
     {
-      q: `How do I ${p.title.charAt(0).toLowerCase() + p.title.slice(1)}?`,
+      q: `How do I ${taskOf(p)}?`,
       a: image
         ? "Drop your photos on this page or click to choose them, then choose Start. Open the result to compare it with the original, and save it."
         : `Drop your ${p.accepts === "video" ? "videos" : "recordings"} on this page or click to choose them, pick how strong the cleanup should be, then choose Start. Listen to the before and after in the preview, and save.`,
@@ -329,7 +333,7 @@ export const IMAGE_FAQ: Faq[] = [
   },
   {
     q: "Can I edit many images at once?",
-    a: "Yes. Drop as many images as you like. Size, rotation, adjustments and the watermark apply to all of them, crops and blurred areas can be set per image, and everything downloads as one ZIP.",
+    a: "Yes. Drop as many images as you like. Size, rotation, light and colour, filters, frames and the watermark apply to all of them; crops, blurred areas, text, drawings, layers and retouching are set per image. Everything downloads as one ZIP.",
   },
   {
     q: "Which formats can I use?",
@@ -348,7 +352,7 @@ export const IMAGE_FAQ: Faq[] = [
 export function imageFaq(p: ImagePage): Faq[] {
   return [
     {
-      q: `How do I ${p.title.charAt(0).toLowerCase() + p.title.slice(1)}?`,
+      q: `How do I ${taskOf(p)}?`,
       a: "Drop your images on this page or click to choose them. The tool is already open on the right: set it up while the preview follows along, then save the image, or all of them as a ZIP.",
     },
     ...p.faq,
@@ -361,7 +365,7 @@ export function imageFaq(p: ImagePage): Faq[] {
 export const VIDEO_FAQ: Faq[] = [
   {
     q: "Are my videos uploaded?",
-    a: "No. Trimming, cropping, rotating, resizing and changing the sound run in your browser with your device's own video encoder. The file never leaves your device.",
+    a: "No. Every edit, from cuts and crops to captions, overlays, zooms and the sound, runs in your browser with your device's own video encoder. The file never leaves your device.",
   },
   {
     q: "How long can a video be?",
@@ -369,11 +373,11 @@ export const VIDEO_FAQ: Faq[] = [
   },
   {
     q: "Which formats work?",
-    a: "MP4, MOV, MKV and WebM videos, and MP3, M4A, AAC, WAV, FLAC, OGG and Opus audio. Save as MP4, WebM, MOV or MKV, or keep only the sound as MP3, M4A, WAV, FLAC or Opus.",
+    a: "MP4, MOV, MKV and WebM videos, and MP3, M4A, AAC, WAV, FLAC, OGG and Opus audio. Save as MP4, WebM, MOV, MKV or GIF, or keep only the sound as MP3, M4A, AAC, WAV, FLAC, Opus or OGG.",
   },
   {
     q: "Can I combine several edits?",
-    a: "Yes. Trim, crop, rotate, resize and change the sound in one go: every setting is kept until you save, and the preview shows the result as you go.",
+    a: "Yes. Cut, crop, add text, overlays, zooms, transitions and effects, and change the sound in one go. Everything stays on the timeline until you save, every step can be undone, and the preview shows the result as you go.",
   },
   {
     q: "Is it free?",
@@ -384,7 +388,7 @@ export const VIDEO_FAQ: Faq[] = [
 export function videoFaq(p: VideoPage): Faq[] {
   return [
     {
-      q: `How do I ${p.title.charAt(0).toLowerCase() + p.title.slice(1)}?`,
+      q: `How do I ${taskOf(p)}?`,
       a: `Drop your ${p.accepts === "audio" ? "recording" : p.accepts === "video" ? "video" : "file"} on this page or click to choose it. The tool is already open: set it up while you watch or listen to the preview, then save.`,
     },
     ...p.faq,
@@ -717,7 +721,6 @@ export function jsonLd(r: Route): object[] {
     });
   }
 
-  const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
   if (r.kind === "compress" && r.page) {
     const p = r.page;
     graph.push(howTo(`How to ${m.h1.replace(/^Compress/, "compress")}`, [
@@ -727,21 +730,21 @@ export function jsonLd(r: Route): object[] {
     ]));
   }
   if (r.kind === "pdf" && r.tool) {
-    graph.push(howTo(`How to ${lower(r.tool.title)}`, [
-      ["Add a PDF", "Drop your PDF on the page or click to choose it."],
+    graph.push(howTo(`How to ${taskOf(r.tool)}`, [
+      r.tool.start ? ["Start", r.tool.start] : ["Add a PDF", "Drop your PDF on the page or click to choose it."],
       [r.tool.verb, `${r.tool.verb} is already open. Set the options and apply.`],
       ["Save", "Save the PDF, or keep going with another tool first."],
     ]));
   }
   if (r.kind === "ai" && r.page) {
-    graph.push(howTo(`How to ${lower(r.page.title)}`, [
+    graph.push(howTo(`How to ${taskOf(r.page)}`, [
       ["Add files", "Drop your files on the page or click to choose them."],
       ["Start", "Check the settings, then choose Start. The AI runs on your device."],
       ["Save", "Preview the result, then save each file or all of them as a ZIP."],
     ]));
   }
   if ((r.kind === "image" || r.kind === "video") && r.page) {
-    graph.push(howTo(`How to ${lower(r.page.title)}`, [
+    graph.push(howTo(`How to ${taskOf(r.page)}`, [
       ["Add files", "Drop your files on the page or click to choose them."],
       ["Edit", "The tool is already open. Adjust it while the preview follows along."],
       ["Save", r.kind === "image" ? "Save the image, or all of them as a ZIP." : "Choose the format and save."],

@@ -24,7 +24,7 @@ test("the page is cross-origin isolated, so the models get threads", async ({ pa
   await page.goto("/ai");
   await expect(page.getByRole("heading", { level: 1, name: "Remove backgrounds and noise with AI" })).toBeVisible();
   expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "AI tools" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "AI", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("contentinfo").getByRole("link", { name: "AI tools" })).toBeVisible();
 });
 

@@ -26,8 +26,8 @@ const MODES: { id: Mode; label: string; short: string; href: string; icon: Lucid
   { id: "pdf", label: "PDF", short: "PDF", href: "/pdf", icon: FileText, blurb: "Merge, sign, edit and compress PDFs" },
   { id: "image", label: "Image", short: "Image", href: "/image", icon: Images, blurb: "Resize, crop, retouch and clean photos" },
   { id: "video", label: "Video", short: "Video", href: "/video", icon: Film, blurb: "Cut, zoom, caption and fix the sound" },
-  { id: "ai", label: "AI tools", short: "AI", href: "/ai", icon: Sparkles, blurb: "Cut out backgrounds, clean up noise" },
-  { id: "tools", label: "All tools", short: "All", href: "/tools", icon: LayoutGrid, blurb: "Every tool on one page" },
+  { id: "ai", label: "AI", short: "AI", href: "/ai", icon: Sparkles, blurb: "Cut out backgrounds, clean up noise" },
+  { id: "tools", label: "All tools", short: "All tools", href: "/tools", icon: LayoutGrid, blurb: "Every tool on one page" },
 ];
 
 const SPRING = { type: "spring", bounce: 0, duration: 0.35 } as const;
