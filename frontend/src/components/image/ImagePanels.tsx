@@ -378,8 +378,11 @@ const SLIDERS: { group: string; items: { key: keyof Adjust; label: string; min: 
   {
     group: "Detail",
     items: [
+      { key: "clarity", label: "Clarity", min: -100 },
+      { key: "dehaze", label: "Dehaze", min: -100 },
       { key: "sharpen", label: "Sharpen", min: 0 },
       { key: "blur", label: "Soften", min: 0 },
+      { key: "grain", label: "Grain", min: 0 },
       { key: "vignette", label: "Vignette", min: 0 },
     ],
   },

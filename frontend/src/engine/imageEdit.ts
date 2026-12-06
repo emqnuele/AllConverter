@@ -1,3 +1,4 @@
+import { developIsNeutral, developPixels, NO_DEVELOP, type Develop } from "./develop";
 import { fontFor, type FontId } from "./fonts";
 
 // one pipeline for the live preview on the page and the full size export in a worker, so what you see is what you save
@@ -30,6 +31,12 @@ export interface Adjust {
   sharpen: number;
   vignette: number;
   blur: number;
+  /** local contrast in the mid-tones, like a big, soft unsharp mask */
+  clarity: number;
+  /** cuts atmospheric haze, or adds it when negative */
+  dehaze: number;
+  /** film grain */
+  grain: number;
 }
 
 export const NO_ADJUST: Adjust = {
@@ -45,6 +52,9 @@ export const NO_ADJUST: Adjust = {
   sharpen: 0,
   vignette: 0,
   blur: 0,
+  clarity: 0,
+  dehaze: 0,
+  grain: 0,
 };
 
 export type FilterId = "none" | "vivid" | "warm" | "cool" | "matte" | "fade" | "mono" | "noir" | "sepia" | "vintage" | "chrome" | "dramatic";
@@ -138,6 +148,83 @@ export interface Stroke {
   fill: boolean;
 }
 
+export type BlendMode =
+  | "normal"
+  | "multiply"
+  | "screen"
+  | "overlay"
+  | "soft-light"
+  | "hard-light"
+  | "darken"
+  | "lighten"
+  | "color-dodge"
+  | "color-burn"
+  | "difference"
+  | "exclusion"
+  | "hue"
+  | "saturation"
+  | "color"
+  | "luminosity";
+
+export const BLEND_MODES: { id: BlendMode; label: string }[] = [
+  { id: "normal", label: "Normal" },
+  { id: "multiply", label: "Multiply" },
+  { id: "screen", label: "Screen" },
+  { id: "overlay", label: "Overlay" },
+  { id: "soft-light", label: "Soft light" },
+  { id: "hard-light", label: "Hard light" },
+  { id: "darken", label: "Darken" },
+  { id: "lighten", label: "Lighten" },
+  { id: "color-dodge", label: "Colour dodge" },
+  { id: "color-burn", label: "Colour burn" },
+  { id: "difference", label: "Difference" },
+  { id: "exclusion", label: "Exclusion" },
+  { id: "hue", label: "Hue" },
+  { id: "saturation", label: "Saturation" },
+  { id: "color", label: "Colour" },
+  { id: "luminosity", label: "Luminosity" },
+];
+
+export type ShapeKind = "rect" | "ellipse" | "triangle" | "star" | "heart";
+
+/**
+ * A piece of the composition above the photo: another picture, a shape or a gradient.
+ * Position and size are fractions of the cropped frame, so a layer lands in the same place at any size.
+ */
+export interface Layer {
+  id: string;
+  name: string;
+  kind: "image" | "shape" | "gradient";
+  visible: boolean;
+  /** the picture of an image layer, by the key it has in the studio's asset list */
+  asset: string | null;
+  /** the centre */
+  x: number;
+  y: number;
+  /** width as a fraction of the frame's width */
+  w: number;
+  /** height over width, in pixels */
+  ratio: number;
+  rotate: number;
+  flipH: boolean;
+  opacity: number;
+  blend: BlendMode;
+  shape: ShapeKind;
+  color: string;
+  /** the second colour of a gradient */
+  color2: string;
+  /** degrees, for the gradient */
+  angle: number;
+  /** corner rounding of a rectangle, 0 to 50 percent of its shorter side */
+  radius: number;
+  /** soft edges, 0 to 100 */
+  feather: number;
+  shadow: boolean;
+  /** an outline, or none */
+  stroke: string | null;
+  strokeWidth: number;
+}
+
 export interface Frame {
   /** border width as a percentage of the picture's shorter side */
   padding: number;
@@ -165,12 +252,14 @@ export interface ImageEdit {
   regionStrength: number;
   resize: Resize;
   adjust: Adjust;
+  develop: Develop;
   filter: FilterId;
   /** 0 to 100, how much of the filter's look is applied */
   filterStrength: number;
   watermark: Watermark;
   texts: TextLayer[];
   strokes: Stroke[];
+  layers: Layer[];
   frame: Frame;
   background: Background;
 }
@@ -185,10 +274,12 @@ export const DEFAULT_EDIT: ImageEdit = {
   regionStrength: 60,
   resize: { mode: "none", width: 1080, height: 1080, percent: 50, pad: "blur", upscale: false },
   adjust: NO_ADJUST,
+  develop: NO_DEVELOP,
   filter: "none",
   filterStrength: 100,
   texts: [],
   strokes: [],
+  layers: [],
   frame: { padding: 0, color: "#ffffff", radius: 0, shadow: false },
   background: { mode: "keep", color: "#ffffff" },
   watermark: {
@@ -541,17 +632,92 @@ function sharpenPixels(img: ImageData, amount: number) {
   }
 }
 
-export function applyAdjust(c: Canvas, a: Adjust, f: FilterId, strength = 100): Canvas {
+/** Local contrast: each pixel is pushed away from a very soft copy of itself, most in the mid-tones. */
+function clarityPixels(img: ImageData, soft: ImageData, amount: number) {
+  const k = amount / 100;
+  const d = img.data;
+  const b = soft.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const l = (0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!) / 255;
+    // shadows and highlights are left alone, so the effect doesn't crush or blow them
+    const wt = 1 - Math.pow(Math.abs(2 * l - 1), 2);
+    const f = k * wt * 1.4;
+    d[i] = d[i]! + (d[i]! - b[i]!) * f;
+    d[i + 1] = d[i + 1]! + (d[i + 1]! - b[i + 1]!) * f;
+    d[i + 2] = d[i + 2]! + (d[i + 2]! - b[i + 2]!) * f;
+  }
+}
+
+/** Removes the milky veil of haze by treating the darkest channel as a measure of how much light was scattered in. */
+function dehazePixels(img: ImageData, amount: number) {
+  const k = amount / 100;
+  const air = 235;
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i]!;
+    const g = d[i + 1]!;
+    const b = d[i + 2]!;
+    if (k > 0) {
+      const dark = Math.min(r, g, b) / air;
+      const t = Math.max(0.35, 1 - k * 0.75 * Math.min(1, dark));
+      d[i] = (r - air * (1 - t)) / t;
+      d[i + 1] = (g - air * (1 - t)) / t;
+      d[i + 2] = (b - air * (1 - t)) / t;
+    } else {
+      const a = -k * 0.45;
+      d[i] = r + (air - r) * a;
+      d[i + 1] = g + (air - g) * a;
+      d[i + 2] = b + (air - b) * a;
+    }
+  }
+}
+
+/** Film grain: noise that is the same for the same spot, strongest in the mid-tones. */
+function grainPixels(img: ImageData, amount: number) {
+  const { width: w, height: h, data: d } = img;
+  const cell = Math.max(1, Math.round(Math.min(w, h) / 900));
+  const k = (amount / 100) * 46;
+  for (let y = 0; y < h; y++) {
+    const cy = Math.floor(y / cell);
+    for (let x = 0; x < w; x++) {
+      const cx = Math.floor(x / cell);
+      let n = (Math.imul(cx, 374761393) + Math.imul(cy, 668265263)) | 0;
+      n = Math.imul(n ^ (n >>> 13), 1274126177);
+      n = n ^ (n >>> 16);
+      const noise = ((n & 0xffff) / 0xffff) * 2 - 1;
+      const i = (y * w + x) * 4;
+      const l = (0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!) / 255;
+      const v = noise * k * (0.35 + 0.65 * (1 - Math.abs(2 * l - 1)));
+      d[i] = d[i]! + v;
+      d[i + 1] = d[i + 1]! + v;
+      d[i + 2] = d[i + 2]! + v;
+    }
+  }
+}
+
+export function applyAdjust(c: Canvas, a: Adjust, f: FilterId, strength = 100, dev: Develop = NO_DEVELOP): Canvas {
   if (a.blur > 0) {
     const r = Math.min(c.width, c.height) * (a.blur / 100) * 0.03;
     if (r >= 1) ctx2d(c).drawImage(blurredCopy(c, 0, 0, c.width, c.height, r), 0, 0);
   }
-  const touched = !isNeutral({ ...a, blur: 0, sharpen: 0 }, strength > 0 ? f : "none");
-  if (!touched && !a.sharpen) return c;
+  const basic = { ...a, blur: 0, sharpen: 0, clarity: 0, dehaze: 0, grain: 0 };
+  const touched = !isNeutral(basic, strength > 0 ? f : "none");
+  const developed = !developIsNeutral(dev);
+  if (!touched && !developed && !a.sharpen && !a.clarity && !a.dehaze && !a.grain) return c;
   const x = ctx2d(c);
   const img = x.getImageData(0, 0, c.width, c.height);
   if (touched) adjustPixels(img, a, f, strength);
+  if (developed) developPixels(img, dev);
+  if (a.dehaze) dehazePixels(img, a.dehaze);
+  if (a.clarity) {
+    const r = Math.max(2, Math.min(c.width, c.height) * 0.014);
+    // the soft copy must come from the colours so far, not the untouched pixels
+    x.putImageData(img, 0, 0);
+    const base = ctx2d(blurredCopy(c, 0, 0, c.width, c.height, r)).getImageData(0, 0, c.width, c.height);
+    clarityPixels(img, base, a.clarity);
+  }
   if (a.sharpen) sharpenPixels(img, a.sharpen);
+  if (a.grain) grainPixels(img, a.grain);
   x.putImageData(img, 0, 0);
   return c;
 }
@@ -563,6 +729,129 @@ const FONT: Record<Watermark["font"], string> = {
   serif: `500 {px}px Georgia, "Times New Roman", Times, serif`,
   mono: `500 {px}px ui-monospace, Menlo, Consolas, "Courier New", monospace`,
 };
+
+function starPath(p: Path2D, cx: number, cy: number, rx: number, ry: number) {
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const k = i % 2 ? 0.42 : 1;
+    const px = cx + Math.cos(a) * rx * k;
+    const py = cy + Math.sin(a) * ry * k;
+    if (i) p.lineTo(px, py);
+    else p.moveTo(px, py);
+  }
+  p.closePath();
+}
+
+function shapePath(kind: ShapeKind, w: number, h: number, radius: number): Path2D {
+  const p = new Path2D();
+  switch (kind) {
+    case "ellipse":
+      p.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+      break;
+    case "triangle":
+      p.moveTo(w / 2, 0);
+      p.lineTo(w, h);
+      p.lineTo(0, h);
+      p.closePath();
+      break;
+    case "star":
+      starPath(p, w / 2, h / 2, w / 2, h / 2);
+      break;
+    case "heart": {
+      p.moveTo(w / 2, h);
+      p.bezierCurveTo(-w * 0.15, h * 0.6, w * 0.1, -h * 0.1, w / 2, h * 0.3);
+      p.bezierCurveTo(w * 0.9, -h * 0.1, w * 1.15, h * 0.6, w / 2, h);
+      p.closePath();
+      break;
+    }
+    default: {
+      const r = (Math.min(w, h) * radius) / 100;
+      p.roundRect(0, 0, w, h, r);
+    }
+  }
+  return p;
+}
+
+/** Draws the layer's own pixels, unrotated, on a canvas of its size. */
+function layerBitmap(l: Layer, w: number, h: number, assets: Record<string, CanvasImageSource>): Canvas | null {
+  const c = canvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+  const x = ctx2d(c);
+  if (l.kind === "image") {
+    const a = l.asset ? assets[l.asset] : null;
+    if (!a) return null;
+    x.save();
+    if (l.flipH) {
+      x.translate(c.width, 0);
+      x.scale(-1, 1);
+    }
+    x.drawImage(a, 0, 0, c.width, c.height);
+    x.restore();
+    return c;
+  }
+  if (l.kind === "gradient") {
+    const a = rad(l.angle);
+    const dx = Math.cos(a);
+    const dy = Math.sin(a);
+    const half = (Math.abs(dx) * c.width + Math.abs(dy) * c.height) / 2;
+    const g = x.createLinearGradient(c.width / 2 - dx * half, c.height / 2 - dy * half, c.width / 2 + dx * half, c.height / 2 + dy * half);
+    g.addColorStop(0, l.color);
+    g.addColorStop(1, l.color2);
+    x.fillStyle = g;
+    x.fill(shapePath(l.shape === "ellipse" ? "ellipse" : "rect", c.width, c.height, l.radius));
+    return c;
+  }
+  const path = shapePath(l.shape, c.width, c.height, l.radius);
+  x.fillStyle = l.color;
+  if (l.color !== "transparent") x.fill(path);
+  if (l.stroke) {
+    x.lineWidth = Math.max(1, (l.strokeWidth / 100) * Math.min(c.width, c.height));
+    x.strokeStyle = l.stroke;
+    x.lineJoin = "round";
+    x.stroke(path);
+  }
+  return c;
+}
+
+/** Composites the layers over the picture, bottom of the list first, each with its own blend mode and opacity. */
+export function applyLayers(c: Canvas, layers: Layer[], assets: Record<string, CanvasImageSource>) {
+  if (!layers.length) return;
+  const x = ctx2d(c);
+  const W = c.width;
+  const H = c.height;
+  for (const l of layers) {
+    if (!l.visible || l.opacity <= 0) continue;
+    const w = l.w * W;
+    const h = w * l.ratio;
+    if (w < 1 || h < 1) continue;
+    // a stroke or a feather needs room outside the box, so those draw on a slightly larger canvas
+    const pad = l.kind === "shape" && l.stroke ? Math.ceil((l.strokeWidth / 100) * Math.min(w, h)) : 0;
+    const bm = layerBitmap(l, w + pad * 2, h + pad * 2, assets);
+    if (!bm) continue;
+    let src: Canvas = bm;
+    if (l.feather > 0) {
+      const r = Math.min(w, h) * (l.feather / 100) * 0.25;
+      if (r >= 1) {
+        // the soft edge needs margin too, or the blur would be clipped at the box
+        const m = Math.ceil(r * 2);
+        const big = canvas(bm.width + m * 2, bm.height + m * 2);
+        ctx2d(big).drawImage(bm, m, m);
+        src = blurredCopy(big, 0, 0, big.width, big.height, r);
+      }
+    }
+    x.save();
+    x.globalCompositeOperation = l.blend === "normal" ? "source-over" : l.blend;
+    x.globalAlpha = Math.max(0, Math.min(1, l.opacity / 100));
+    x.translate(l.x * W, l.y * H);
+    x.rotate(rad(l.rotate));
+    if (l.shadow) {
+      x.shadowColor = "rgb(0 0 0 / 0.5)";
+      x.shadowBlur = Math.min(W, H) * 0.02;
+      x.shadowOffsetY = Math.min(W, H) * 0.008;
+    }
+    x.drawImage(src, -src.width / 2, -src.height / 2, src.width, src.height);
+    x.restore();
+  }
+}
 
 /** Stamps text or a logo, in a corner or repeated across the picture. */
 export function applyWatermark(c: Canvas, wm: Watermark, logo: ImageBitmap | null) {
@@ -835,6 +1124,8 @@ export interface RenderOptions {
   /** uncropped stops before the crop, for the crop and blur tools; annotate stops before resizing, for text and drawing */
   stage?: RenderStage;
   logo: ImageBitmap | null;
+  /** the pictures of image layers, by asset key */
+  assets?: Record<string, CanvasImageSource>;
   /** the photo with its background cut away, when the background tool has run */
   matte?: CanvasImageSource | null;
 }
@@ -845,9 +1136,10 @@ export function renderEdit(src: CanvasImageSource, sw: number, sh: number, e: Im
   const base = o.matte && e.background.mode !== "keep" ? composeBackground(src, sw, sh, o.matte, e.background) : src;
   let c = orient(base, sw, sh, e);
   applyRegions(c, e.regions, e.regionStrength);
-  if (stage === "uncropped") return applyAdjust(c, e.adjust, e.filter, e.filterStrength);
+  if (stage === "uncropped") return applyAdjust(c, e.adjust, e.filter, e.filterStrength, e.develop);
   c = cropTo(c, e.crop);
-  c = applyAdjust(c, e.adjust, e.filter, e.filterStrength);
+  c = applyAdjust(c, e.adjust, e.filter, e.filterStrength, e.develop);
+  applyLayers(c, e.layers, o.assets ?? {});
   applyStrokes(c, e.strokes);
   applyTexts(c, e.texts);
   if (stage === "annotate") return c;
@@ -936,9 +1228,11 @@ export function isIdentity(e: ImageEdit): boolean {
     !e.regions.length &&
     e.resize.mode === "none" &&
     isNeutral(e.adjust, e.filterStrength > 0 ? e.filter : "none") &&
+    developIsNeutral(e.develop) &&
     !e.watermark.enabled &&
     !e.texts.length &&
     !e.strokes.length &&
+    !e.layers.length &&
     !e.frame.padding &&
     !e.frame.radius &&
     e.background.mode === "keep"

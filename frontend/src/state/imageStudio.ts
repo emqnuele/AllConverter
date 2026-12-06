@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { canonical, categoryOf, extOf, stemOf } from "@/engine/formats";
-import { DEFAULT_EDIT, type ImageEdit, type Rect, type Region, type Stroke, type StrokeKind, type TextLayer } from "@/engine/imageEdit";
+import { DEFAULT_EDIT, type ImageEdit, type Layer, type Rect, type Region, type Stroke, type StrokeKind, type TextLayer } from "@/engine/imageEdit";
 import type { MetaReport } from "@/engine/metadata";
 import type { ImagePreset, ImageToolId } from "@/seo/image";
 import { makeThumbnail } from "@/lib/thumbs";
@@ -22,7 +22,7 @@ export interface StudioImage {
 }
 
 /** The tools in the editor's rail; several public pages open the same one. */
-export type StudioTool = "crop" | "resize" | "adjust" | "filters" | "text" | "draw" | "watermark" | "frame" | "background" | "privacy";
+export type StudioTool = "crop" | "resize" | "adjust" | "filters" | "text" | "draw" | "watermark" | "frame" | "background" | "privacy" | "develop" | "layers";
 
 /** what differs between images in a batch: where to crop, what to hide, and what is written or drawn on each */
 export interface PerImage {
@@ -30,6 +30,7 @@ export interface PerImage {
   regions: Region[];
   texts: TextLayer[];
   strokes: Stroke[];
+  layers: Layer[];
 }
 
 /** everything else is one setting for the whole batch */
@@ -58,6 +59,9 @@ interface State {
   past: Snapshot[];
   future: Snapshot[];
   logo: Blob | null;
+  /** pictures that image layers show, by key; kept out of the undo history because they only ever get added */
+  assets: Record<string, Blob>;
+  addAsset(b: Blob): string;
   format: ExportFormat;
   quality: number;
   /** a draw mode for new blur boxes */
@@ -86,8 +90,8 @@ interface State {
   setInfo(id: string, info: Partial<StudioImage>): void;
 }
 
-const { crop: _c, regions: _r, texts: _t, strokes: _s, ...SHARED_DEFAULT } = DEFAULT_EDIT;
-export const EMPTY_PER: PerImage = { crop: null, regions: [], texts: [], strokes: [] };
+const { crop: _c, regions: _r, texts: _t, strokes: _s, layers: _l, ...SHARED_DEFAULT } = DEFAULT_EDIT;
+export const EMPTY_PER: PerImage = { crop: null, regions: [], texts: [], strokes: [], layers: [] };
 
 const HISTORY = 100;
 let lastKey: string | null = null;
@@ -145,6 +149,12 @@ export const useImageStudio = create<State>((set, get) => {
     past: [],
     future: [],
     logo: null,
+    assets: {},
+    addAsset(b) {
+      const key = `a${++seq}`;
+      set((s) => ({ assets: { ...s.assets, [key]: b } }));
+      return key;
+    },
     format: "same",
     quality: 85,
     regionMode: "blur",

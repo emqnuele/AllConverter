@@ -19,8 +19,9 @@ export interface StudioOutput {
 }
 
 const api = {
-  async render(file: Blob, ext: string, edit: ImageEdit, logo: Blob | null, format: StudioFormat, quality: number, progress: ProgressFn, matte: Blob | null = null): Promise<StudioOutput> {
+  async render(file: Blob, ext: string, edit: ImageEdit, logo: Blob | null, format: StudioFormat, quality: number, progress: ProgressFn, matte: Blob | null = null, assets: Record<string, Blob> = {}): Promise<StudioOutput> {
     progress(0.05, "decoding");
+    const assetEntries = await Promise.all(Object.entries(assets).map(async ([k, b]) => [k, await createImageBitmap(b)] as const));
     const [bitmap, logoBitmap, matteBitmap] = await Promise.all([
       decode(file, ext),
       logo ? createImageBitmap(logo) : null,
@@ -28,8 +29,9 @@ const api = {
       edit.texts.length ? ensureFonts() : null,
     ]);
     progress(0.25, "editing");
-    let out = renderEdit(bitmap, bitmap.width, bitmap.height, edit, { scale: 1, fullW: bitmap.width, fullH: bitmap.height, logo: logoBitmap, matte: matteBitmap });
+    let out = renderEdit(bitmap, bitmap.width, bitmap.height, edit, { scale: 1, fullW: bitmap.width, fullH: bitmap.height, logo: logoBitmap, matte: matteBitmap, assets: Object.fromEntries(assetEntries) });
     bitmap.close();
+    assetEntries.forEach(([, b]) => b.close());
     logoBitmap?.close();
     matteBitmap?.close();
     progress(0.6, "encoding");
