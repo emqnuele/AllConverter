@@ -84,6 +84,7 @@ export type Route =
   | { kind: "ai"; page: AiPage | null }
   | { kind: "image"; page: ImagePage | null }
   | { kind: "video"; page: VideoPage | null }
+  | { kind: "mockup" }
   | { kind: "tools" }
   | { kind: "notfound" };
 
@@ -97,6 +98,7 @@ export function parseRoute(path: string): Route {
     return tool ? { kind: "pdf", tool } : { kind: "notfound" };
   }
   if (clean === "/tools") return { kind: "tools" };
+  if (clean === "/mockup") return { kind: "mockup" };
   if (clean === "/image") return { kind: "image", page: null };
   const im = /^\/image\/([a-z0-9-]+)$/.exec(clean);
   if (im) {
@@ -133,6 +135,7 @@ export function routePath(r: Route): string {
   if (r.kind === "image") return imagePath(r.page);
   if (r.kind === "video") return videoPath(r.page);
   if (r.kind === "tools") return "/tools";
+  if (r.kind === "mockup") return "/mockup";
   return r.kind === "home" ? "/" : r.kind === "pair" ? pairPath(r.pair) : "/404";
 }
 
@@ -362,6 +365,29 @@ export function imageFaq(p: ImagePage): Faq[] {
   ];
 }
 
+export const MOCKUP_FAQ: Faq[] = [
+  {
+    q: "Are my screenshots uploaded?",
+    a: "No. The 3D devices, backgrounds and exports are all drawn in your browser with your own graphics card. Your pictures and videos never leave your device.",
+  },
+  {
+    q: "Which devices are there?",
+    a: "3D models of the iPhone 17 Pro Max, iPhone 15 Pro Max, iPhone 13 Pro Max, iPad mini, MacBook Pro 14 and 16, MacBook Air and Apple Watch, plus browser, desktop window and plain screenshot frames that follow the shape of your picture.",
+  },
+  {
+    q: "Can I make a video mockup?",
+    a: "Yes. Put a screen recording on a device, or pick a camera move and entrances in Animate, then save as MP4, WebM or GIF. Animated backgrounds keep moving in the video.",
+  },
+  {
+    q: "How large can the export be?",
+    a: "Up to four times the canvas size, so a 16:9 slide saves at 7680 × 4320. Several slides save together in a ZIP.",
+  },
+  {
+    q: "Is there a watermark?",
+    a: "No. A watermark is only added if you turn one on yourself in Scene.",
+  },
+];
+
 export const VIDEO_FAQ: Faq[] = [
   {
     q: "Are my videos uploaded?",
@@ -532,6 +558,16 @@ export function metaFor(r: Route): PageMeta {
         how: p.how,
       };
     }
+    case "mockup":
+      return {
+        title: "Free mockup generator: iPhone, MacBook, iPad and browser mockups | AllConverter",
+        description:
+          "Put screenshots and videos into 3D iPhone, iPad, MacBook and Apple Watch models or browser frames, on studio and animated backgrounds. Tilt, light, add text, animate the camera and export PNG, 4K images, MP4 or GIF. Free, no watermark, nothing uploaded.",
+        path: "/mockup",
+        h1: "Mockup generator",
+        lede: "Drop a screenshot or a screen recording and it lands in a real 3D device, ready to tilt, light and animate. Everything runs on your device.",
+        faq: MOCKUP_FAQ,
+      };
     case "tools":
       return {
         title: "Every tool: convert, compress, edit PDFs, images and video | AllConverter",
@@ -596,7 +632,7 @@ const FREE = { "@type": "Offer", price: "0", priceCurrency: "USD" };
 /** The category schema.org and search engines file a tool page under. */
 function appCategory(r: Route): string {
   if (r.kind === "video" || r.kind === "ai") return "MultimediaApplication";
-  if (r.kind === "image") return "DesignApplication";
+  if (r.kind === "image" || r.kind === "mockup") return "DesignApplication";
   return "UtilitiesApplication";
 }
 
@@ -726,6 +762,18 @@ export function jsonLd(r: Route): object[] {
         "Batch editing with ZIP download",
       ];
     }
+    if (r.kind === "mockup") {
+      app.featureList = [
+        "3D iPhone, iPad, MacBook and Apple Watch models with real lighting",
+        "Browser, desktop window and screenshot frames",
+        "Studio, gradient and over 80 animated shader backgrounds",
+        "Tilt, rotate and arrange several devices with ready layouts",
+        "Cast shadows, light effects, shapes, text and watermark",
+        "Canvas sizes for social networks and the app stores",
+        "Camera moves and entrances exported as MP4, WebM or GIF",
+        "PNG, JPG and WebP up to 4x, several slides in a ZIP",
+      ];
+    }
     if (r.kind === "video" && !r.page) {
       app.featureList = [
         "Timeline with split, trim, delete and joining several clips",
@@ -826,5 +874,6 @@ export const ALL_ROUTES: Route[] = [
   ...IMAGE_PAGES.map((page) => ({ kind: "image" as const, page })),
   { kind: "video", page: null },
   ...VIDEO_PAGES.map((page) => ({ kind: "video" as const, page })),
+  { kind: "mockup" },
   { kind: "tools" },
   ...PAIRS.map((pair) => ({ kind: "pair" as const, pair }))];

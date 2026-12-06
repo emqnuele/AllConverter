@@ -1,4 +1,5 @@
 import {
+  Smartphone,
   Aperture,
   ArrowLeftRight,
   AudioLines,
@@ -79,6 +80,7 @@ const FILE_ICON: Record<string, LucideIcon> = { image: FileImage, video: FileVid
 export function iconFor(id: string): LucideIcon {
   const [kind, rest = ""] = id.split(":");
   if (kind === "pdf") return TOOL_ICON[rest as PdfToolId] ?? FileText;
+  if (id === "image:mockup") return Smartphone;
   if (kind === "image") return IMAGE_ICON[rest as ImageToolId] ?? FileImage;
   if (kind === "video") return VIDEO_ICON[rest as VideoToolId] ?? FileVideo;
   if (kind === "ai") return rest === "image" ? Wand2 : AudioLines;

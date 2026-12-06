@@ -59,6 +59,15 @@ export const TOOLS: ToolEntry[] = [
     icon: `video:${p.tool}`,
     words: `${p.short} ${p.accepts} mp4 mp3`,
   })),
+  {
+    key: "image-mockup",
+    href: "/mockup",
+    title: "Mockup generator",
+    desc: "Put screenshots and screen recordings into 3D iPhone, iPad and MacBook models on studio backgrounds, then save an image or a video.",
+    cat: "image" as const,
+    icon: "image:mockup",
+    words: "mockup device frame iphone macbook ipad screenshot app store shots",
+  },
   ...AI_PAGES.map((p) => ({
     key: `ai-${p.slug}`,
     href: aiPath(p),

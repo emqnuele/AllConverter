@@ -37,7 +37,7 @@ import History from "./components/History";
 import StudioDropZone from "./components/StudioDropZone";
 import { LinkDirectory, RelatedLinks } from "./components/ToolLinks";
 import ToolsGrid, { MoreTools } from "./components/ToolsGrid";
-import { Film, Images } from "lucide-react";
+import { Film, Images, Smartphone } from "lucide-react";
 
 /** The kind of file a compression page is about, for suggesting the AI tool that fits it. */
 function compressCategory(p: { group: string; slug: string }): string {
@@ -49,6 +49,7 @@ function compressCategory(p: { group: string; slug: string }): string {
 const PdfStudio = lazy(() => import("./components/pdf/PdfStudio"));
 const ImageStudio = lazy(() => import("./components/image/ImageStudio"));
 const VideoStudio = lazy(() => import("./components/video/VideoStudio"));
+const MockupStudio = lazy(() => import("./components/mockup/MockupStudio"));
 
 const IMAGE_DIR = IMAGE_GROUPS.map((g) => ({ title: g.title, links: g.pages.map((p) => ({ href: imagePath(p), label: p.title })) }));
 const VIDEO_DIR = VIDEO_GROUPS.map((g) => ({ title: g.title, links: g.pages.map((p) => ({ href: videoPath(p), label: p.title })) }));
@@ -72,9 +73,9 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const route = useMemo(() => parseRoute(path), [path]);
   const meta = metaFor(route);
   const mode =
-    route.kind === "pdf" || route.kind === "compress" || route.kind === "ai" || route.kind === "image" || route.kind === "video" || route.kind === "tools" ? route.kind : "convert";
+    route.kind === "pdf" || route.kind === "compress" || route.kind === "ai" || route.kind === "image" || route.kind === "video" || route.kind === "mockup" || route.kind === "tools" ? route.kind : "convert";
   // studios that take the full width keep the reading content below them at all times
-  const studio = mode === "pdf" || mode === "image" || mode === "video";
+  const studio = mode === "pdf" || mode === "image" || mode === "video" || mode === "mockup";
   const hydrated = useHydrated();
 
   const pdfInbox = usePdfInbox((s) => s.files);
@@ -98,7 +99,8 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const imagesOpen = useImageStudio((s) => s.images.length > 0);
   const videoOpen = useVideoStudio((s) => s.file !== null);
   // with work open, the editor takes the screen; the heading stays for screen readers and search
-  const working = (mode === "image" && imagesOpen) || (mode === "video" && videoOpen);
+  // the mockup studio is a canvas from the start, so it always takes the screen
+  const working = (mode === "image" && imagesOpen) || (mode === "video" && videoOpen) || mode === "mockup";
   const hasItems = mode === "compress" ? hasJobs : mode === "ai" ? hasAiJobs : hasConvertItems;
 
   useLegacyHashRedirect();
@@ -125,6 +127,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
       else if (mode === "compress") addToCompress(files);
       else if (mode === "ai") addToAi(files);
       else if (mode === "image") addToImage(files);
+      else if (mode === "mockup") window.dispatchEvent(new CustomEvent("ac-mockup-files", { detail: files }));
       else if (mode === "video") {
         const media = files.find((f) => isEditableMedia(f.name));
         if (media) loadVideo(media);
@@ -137,7 +140,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   // the reading content steps aside once files arrive, so the list stays the focus
   const showContent = studio || mode === "tools" || !hasItems;
   // the home page lists every family already; the other pages point to the families they are not
-  const moreFrom = route.kind === "pair" ? "convert" : mode !== "convert" && mode !== "tools" ? mode : null;
+  const moreFrom = route.kind === "pair" ? "convert" : mode === "mockup" ? "image" : mode !== "convert" && mode !== "tools" ? mode : null;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -179,6 +182,14 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
               </Suspense>
             ) : (
               <StudioDropZone icon={Images} title="Drop images here" dragging={dragging} />
+            )
+          ) : mode === "mockup" ? (
+            hydrated ? (
+              <Suspense fallback={<StudioDropZone icon={Smartphone} title="Drop a screenshot or a screen recording" dragging={dragging} />}>
+                <MockupStudio dragging={dragging} />
+              </Suspense>
+            ) : (
+              <StudioDropZone icon={Smartphone} title="Drop a screenshot or a screen recording" dragging={dragging} />
             )
           ) : mode === "video" ? (
             hydrated ? (
