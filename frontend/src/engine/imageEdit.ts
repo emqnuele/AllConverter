@@ -1,3 +1,5 @@
+import { fontFor, type FontId } from "./fonts";
+
 // one pipeline for the live preview on the page and the full size export in a worker, so what you see is what you save
 
 /** a rectangle in fractions of the straightened image, so it holds at any preview size */
@@ -101,6 +103,56 @@ export interface Watermark {
   shadow: boolean;
 }
 
+/** A line of text placed on the picture; position and size are fractions of the cropped frame. */
+export interface TextLayer {
+  id: string;
+  text: string;
+  /** the centre of the block */
+  x: number;
+  y: number;
+  /** line height as a fraction of the frame's height */
+  size: number;
+  font: FontId;
+  weight: 400 | 700;
+  italic: boolean;
+  color: string;
+  align: "left" | "center" | "right";
+  rotate: number;
+  opacity: number;
+  /** a filled box behind the text, or none */
+  box: string | null;
+  shadow: boolean;
+  outline: string | null;
+}
+
+export type StrokeKind = "pen" | "marker" | "line" | "arrow" | "rect" | "ellipse";
+
+/** A mark drawn on the picture, in fractions of the cropped frame. */
+export interface Stroke {
+  id: string;
+  kind: StrokeKind;
+  points: [number, number][];
+  color: string;
+  /** line width as a fraction of the frame's shorter side */
+  width: number;
+  fill: boolean;
+}
+
+export interface Frame {
+  /** border width as a percentage of the picture's shorter side */
+  padding: number;
+  /** a hex colour, "transparent", or "blur" for a soft copy of the picture */
+  color: string;
+  /** corner rounding as a percentage of half the shorter side */
+  radius: number;
+  shadow: boolean;
+}
+
+export interface Background {
+  mode: "keep" | "transparent" | "color" | "blur";
+  color: string;
+}
+
 export interface ImageEdit {
   rotate: 0 | 90 | 180 | 270;
   flipH: boolean;
@@ -114,7 +166,13 @@ export interface ImageEdit {
   resize: Resize;
   adjust: Adjust;
   filter: FilterId;
+  /** 0 to 100, how much of the filter's look is applied */
+  filterStrength: number;
   watermark: Watermark;
+  texts: TextLayer[];
+  strokes: Stroke[];
+  frame: Frame;
+  background: Background;
 }
 
 export const DEFAULT_EDIT: ImageEdit = {
@@ -128,6 +186,11 @@ export const DEFAULT_EDIT: ImageEdit = {
   resize: { mode: "none", width: 1080, height: 1080, percent: 50, pad: "blur", upscale: false },
   adjust: NO_ADJUST,
   filter: "none",
+  filterStrength: 100,
+  texts: [],
+  strokes: [],
+  frame: { padding: 0, color: "#ffffff", radius: 0, shadow: false },
+  background: { mode: "keep", color: "#ffffff" },
   watermark: {
     enabled: false,
     kind: "text",
@@ -187,6 +250,8 @@ export function orient(src: CanvasImageSource, sw: number, sh: number, e: ImageE
   x.scale(e.flipH ? -1 : 1, e.flipV ? -1 : 1);
   x.rotate(rad(e.rotate));
   x.drawImage(src, -sw / 2, -sh / 2, sw, sh);
+  // later steps draw on this same canvas and expect plain pixel coordinates
+  x.setTransform(1, 0, 0, 1, 0, 0);
   return out;
 }
 
@@ -360,17 +425,18 @@ export function isNeutral(a: Adjust, f: FilterId): boolean {
   return f === "none" && (Object.keys(a) as (keyof Adjust)[]).every((k) => !a[k]);
 }
 
-/** Sliders plus the filter's own offsets, clamped to the slider range. */
-function combined(a: Adjust, f: FilterId): Adjust {
+/** Sliders plus the filter's own offsets at the chosen strength, clamped to the slider range. */
+function combined(a: Adjust, f: FilterId, k: number): Adjust {
   const base = FILTERS[f].adjust;
   const out = { ...a };
-  for (const k of Object.keys(base) as (keyof Adjust)[]) out[k] = Math.max(-100, Math.min(100, a[k] + (base[k] ?? 0)));
+  for (const key of Object.keys(base) as (keyof Adjust)[]) out[key] = Math.max(-100, Math.min(100, a[key] + (base[key] ?? 0) * k));
   return out;
 }
 
 /** Colour and tone in one pass over the pixels; sharpening and blur are separate passes. */
-export function adjustPixels(img: ImageData, user: Adjust, f: FilterId) {
-  const a = combined(user, f);
+export function adjustPixels(img: ImageData, user: Adjust, f: FilterId, strength = 100) {
+  const k = Math.max(0, Math.min(1, strength / 100));
+  const a = combined(user, f, k);
   const def = FILTERS[f];
   const d = img.data;
   const { width: w, height: h } = img;
@@ -380,7 +446,7 @@ export function adjustPixels(img: ImageData, user: Adjust, f: FilterId) {
   const expo = Math.pow(2, (a.exposure / 100) * 1.6);
   const cc = (a.contrast / 100) * 1.1;
   const contrast = cc >= 0 ? 1 + cc * 1.6 : 1 + cc * 0.85;
-  const lift = def.lift ?? 0;
+  const lift = (def.lift ?? 0) * k;
   for (let v = 0; v < 256; v++) {
     let x = v / 255;
     x = x * expo;
@@ -412,14 +478,17 @@ export function adjustPixels(img: ImageData, user: Adjust, f: FilterId) {
       let g = d[i + 1]!;
       let b = d[i + 2]!;
       if (tone === "gray") {
-        r = g = b = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        r += (l - r) * k;
+        g += (l - g) * k;
+        b += (l - b) * k;
       } else if (tone === "sepia") {
         const nr = 0.393 * r + 0.769 * g + 0.189 * b;
         const ng = 0.349 * r + 0.686 * g + 0.168 * b;
         const nb = 0.272 * r + 0.534 * g + 0.131 * b;
-        r = nr;
-        g = ng;
-        b = nb;
+        r += (nr - r) * k;
+        g += (ng - g) * k;
+        b += (nb - b) * k;
       }
       r = lut[Math.min(255, Math.max(0, r | 0))]!;
       g = lut[Math.min(255, Math.max(0, g | 0))]!;
@@ -472,16 +541,16 @@ function sharpenPixels(img: ImageData, amount: number) {
   }
 }
 
-export function applyAdjust(c: Canvas, a: Adjust, f: FilterId): Canvas {
+export function applyAdjust(c: Canvas, a: Adjust, f: FilterId, strength = 100): Canvas {
   if (a.blur > 0) {
     const r = Math.min(c.width, c.height) * (a.blur / 100) * 0.03;
     if (r >= 1) ctx2d(c).drawImage(blurredCopy(c, 0, 0, c.width, c.height, r), 0, 0);
   }
-  const touched = !isNeutral({ ...a, blur: 0, sharpen: 0 }, f);
+  const touched = !isNeutral({ ...a, blur: 0, sharpen: 0 }, strength > 0 ? f : "none");
   if (!touched && !a.sharpen) return c;
   const x = ctx2d(c);
   const img = x.getImageData(0, 0, c.width, c.height);
-  if (touched) adjustPixels(img, a, f);
+  if (touched) adjustPixels(img, a, f, strength);
   if (a.sharpen) sharpenPixels(img, a.sharpen);
   x.putImageData(img, 0, 0);
   return c;
@@ -565,31 +634,229 @@ export function applyWatermark(c: Canvas, wm: Watermark, logo: ImageBitmap | nul
   x.restore();
 }
 
+function wrapLines(text: string): string[] {
+  return text.split(/\r?\n/);
+}
+
+/** Text layers, each a block of lines with an optional box, outline and shadow. */
+export function applyTexts(c: Canvas, texts: TextLayer[]) {
+  if (!texts.length) return;
+  const x = ctx2d(c);
+  const W = c.width;
+  const H = c.height;
+  for (const t of texts) {
+    if (!t.text.trim()) continue;
+    const px = Math.max(4, t.size * H);
+    x.save();
+    x.globalAlpha = Math.max(0.05, t.opacity / 100);
+    x.translate(t.x * W, t.y * H);
+    x.rotate(rad(t.rotate));
+    x.font = fontFor(t.font, t.weight, px, t.italic);
+    x.textBaseline = "middle";
+    x.textAlign = t.align;
+    const lines = wrapLines(t.text);
+    const lh = px * 1.2;
+    const widths = lines.map((l) => x.measureText(l).width);
+    const bw = Math.max(...widths);
+    const bh = lh * lines.length;
+    // the layer's point is the centre of its block, whatever the alignment inside it
+    const left = -bw / 2;
+    if (t.box) {
+      const pad = px * 0.35;
+      x.fillStyle = t.box;
+      x.beginPath();
+      x.roundRect(left - pad, -bh / 2 - pad * 0.6, bw + pad * 2, bh + pad * 1.2, px * 0.25);
+      x.fill();
+    }
+    const ax = t.align === "left" ? -bw / 2 : t.align === "right" ? bw / 2 : 0;
+    lines.forEach((line, i) => {
+      const ly = -bh / 2 + lh * (i + 0.5);
+      if (t.shadow) {
+        x.shadowColor = "rgb(0 0 0 / 0.5)";
+        x.shadowBlur = px * 0.2;
+        x.shadowOffsetY = px * 0.05;
+      }
+      if (t.outline) {
+        x.lineJoin = "round";
+        x.lineWidth = px * 0.12;
+        x.strokeStyle = t.outline;
+        x.strokeText(line, ax, ly);
+      }
+      x.fillStyle = t.color;
+      x.fillText(line, ax, ly);
+      x.shadowColor = "transparent";
+    });
+    x.restore();
+  }
+}
+
+/** The box a text layer covers, in fractions of the frame, for hit testing and selection outlines. */
+export function textBounds(t: TextLayer, W: number, H: number, measure: (font: string, line: string) => number): { w: number; h: number } {
+  const px = Math.max(4, t.size * H);
+  const font = fontFor(t.font, t.weight, px, t.italic);
+  const lines = wrapLines(t.text || " ");
+  const bw = Math.max(...lines.map((l) => measure(font, l)));
+  const pad = t.box ? px * 0.35 : px * 0.1;
+  return { w: (bw + pad * 2) / W, h: (px * 1.2 * lines.length + pad * 1.2) / H };
+}
+
+/** Pen, marker, arrows and shapes, drawn with round ends so they look hand-made but clean. */
+export function applyStrokes(c: Canvas, strokes: Stroke[]) {
+  if (!strokes.length) return;
+  const x = ctx2d(c);
+  const W = c.width;
+  const H = c.height;
+  const side = Math.min(W, H);
+  for (const s of strokes) {
+    if (!s.points.length) continue;
+    const pts = s.points.map(([px, py]) => [px * W, py * H] as const);
+    const lw = Math.max(1, s.width * side);
+    x.save();
+    x.lineCap = "round";
+    x.lineJoin = "round";
+    x.lineWidth = lw;
+    x.strokeStyle = s.color;
+    x.fillStyle = s.color;
+    if (s.kind === "marker") {
+      // a highlighter darkens what is under it instead of covering it
+      x.globalAlpha = 0.4;
+      x.globalCompositeOperation = "multiply";
+      x.lineCap = "square";
+      x.lineWidth = lw * 2.5;
+    }
+    const [a, b] = [pts[0]!, pts[pts.length - 1]!];
+    x.beginPath();
+    if (s.kind === "pen" || s.kind === "marker") {
+      x.moveTo(a[0], a[1]);
+      // midpoints as curve ends smooth the pointer's corners away
+      for (let i = 1; i < pts.length - 1; i++) {
+        const p = pts[i]!;
+        const q = pts[i + 1]!;
+        x.quadraticCurveTo(p[0], p[1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
+      }
+      x.lineTo(b[0], b[1]);
+      if (pts.length === 1) x.lineTo(a[0] + 0.01, a[1]);
+      x.stroke();
+    } else if (s.kind === "line" || s.kind === "arrow") {
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const head = lw * 4.2;
+      const end = s.kind === "arrow" ? [b[0] - Math.cos(ang) * head * 0.6, b[1] - Math.sin(ang) * head * 0.6] : b;
+      x.moveTo(a[0], a[1]);
+      x.lineTo(end[0]!, end[1]!);
+      x.stroke();
+      if (s.kind === "arrow") {
+        x.beginPath();
+        x.moveTo(b[0], b[1]);
+        x.lineTo(b[0] - Math.cos(ang - 0.45) * head, b[1] - Math.sin(ang - 0.45) * head);
+        x.lineTo(b[0] - Math.cos(ang + 0.45) * head, b[1] - Math.sin(ang + 0.45) * head);
+        x.closePath();
+        x.fill();
+      }
+    } else {
+      const rx = Math.min(a[0], b[0]);
+      const ry = Math.min(a[1], b[1]);
+      const rw = Math.abs(b[0] - a[0]);
+      const rh = Math.abs(b[1] - a[1]);
+      if (s.kind === "rect") x.roundRect(rx, ry, rw, rh, lw * 0.6);
+      else x.ellipse(rx + rw / 2, ry + rh / 2, rw / 2, rh / 2, 0, 0, Math.PI * 2);
+      if (s.fill) x.fill();
+      else x.stroke();
+    }
+    x.restore();
+  }
+}
+
+export function framePadding(w: number, h: number, f: Frame): number {
+  return Math.round((Math.min(w, h) * Math.max(0, f.padding)) / 100);
+}
+
+/** Borders, rounded corners and a soft shadow around the finished picture. */
+export function applyFrame(c: Canvas, f: Frame): Canvas {
+  if (!f.padding && !f.radius) return c;
+  const pad = framePadding(c.width, c.height, f);
+  const out = canvas(c.width + pad * 2, c.height + pad * 2);
+  const x = ctx2d(out);
+  if (f.color === "blur") {
+    const k = Math.max(out.width / c.width, out.height / c.height);
+    const bw = out.width / k;
+    const bh = out.height / k;
+    const bg = blurredCopy(c, (c.width - bw) / 2, (c.height - bh) / 2, bw, bh, Math.max(bw, bh) / 12);
+    x.drawImage(bg, 0, 0, out.width, out.height);
+  } else if (f.color !== "transparent") {
+    x.fillStyle = f.color;
+    x.fillRect(0, 0, out.width, out.height);
+  }
+  const r = (Math.min(c.width, c.height) / 2) * (Math.max(0, Math.min(100, f.radius)) / 100);
+  if (f.shadow && pad > 0) {
+    x.save();
+    x.shadowColor = "rgb(0 0 0 / 0.35)";
+    x.shadowBlur = Math.max(4, pad * 0.6);
+    x.shadowOffsetY = Math.max(2, pad * 0.18);
+    x.fillStyle = "#000";
+    x.beginPath();
+    x.roundRect(pad, pad, c.width, c.height, r);
+    x.fill();
+    x.restore();
+  }
+  x.save();
+  x.beginPath();
+  x.roundRect(pad, pad, c.width, c.height, r);
+  x.clip();
+  x.clearRect(pad, pad, c.width, c.height);
+  x.drawImage(c, pad, pad);
+  x.restore();
+  return out;
+}
+
+/** The subject from the cut-out over a colour, a blurred copy of the photo, or nothing. */
+export function composeBackground(src: CanvasImageSource, w: number, h: number, matte: CanvasImageSource, bg: Background): Canvas {
+  const out = canvas(w, h);
+  const x = ctx2d(out);
+  if (bg.mode === "color") {
+    x.fillStyle = bg.color;
+    x.fillRect(0, 0, w, h);
+  } else if (bg.mode === "blur") {
+    const full = canvas(w, h);
+    ctx2d(full).drawImage(src, 0, 0, w, h);
+    x.drawImage(blurredCopy(full, 0, 0, w, h, Math.max(w, h) / 40), 0, 0);
+  }
+  x.drawImage(matte, 0, 0, w, h);
+  return out;
+}
+
+export type RenderStage = "full" | "uncropped" | "annotate";
+
 export interface RenderOptions {
   /** preview pixels per full image pixel */
   scale: number;
   /** full image size, for resize targets in pixels */
   fullW: number;
   fullH: number;
-  /** stop before crop, resize and watermark: the view the crop and blur tools draw on */
-  uncropped?: boolean;
+  /** uncropped stops before the crop, for the crop and blur tools; annotate stops before resizing, for text and drawing */
+  stage?: RenderStage;
   logo: ImageBitmap | null;
+  /** the photo with its background cut away, when the background tool has run */
+  matte?: CanvasImageSource | null;
 }
 
-/** Geometry first, then the private areas, crop and size; colour and stamps last, on the fewest pixels. */
+/** Geometry, private areas and crop; then colour, text and marks on the frame; size, stamps and borders last. */
 export function renderEdit(src: CanvasImageSource, sw: number, sh: number, e: ImageEdit, o: RenderOptions): Canvas {
-  let c = orient(src, sw, sh, e);
+  const stage = o.stage ?? "full";
+  const base = o.matte && e.background.mode !== "keep" ? composeBackground(src, sw, sh, o.matte, e.background) : src;
+  let c = orient(base, sw, sh, e);
   applyRegions(c, e.regions, e.regionStrength);
-  if (!o.uncropped) {
-    c = cropTo(c, e.crop);
-    const [fw, fh] = orientedSize(o.fullW, o.fullH, e);
-    const cw = e.crop ? Math.round(e.crop.w * fw) : fw;
-    const ch = e.crop ? Math.round(e.crop.h * fh) : fh;
-    c = resizeTo(c, e.resize, cw, ch, o.scale);
-  }
-  c = applyAdjust(c, e.adjust, e.filter);
-  if (!o.uncropped) applyWatermark(c, e.watermark, o.logo);
-  return c;
+  if (stage === "uncropped") return applyAdjust(c, e.adjust, e.filter, e.filterStrength);
+  c = cropTo(c, e.crop);
+  c = applyAdjust(c, e.adjust, e.filter, e.filterStrength);
+  applyStrokes(c, e.strokes);
+  applyTexts(c, e.texts);
+  if (stage === "annotate") return c;
+  const [fw, fh] = orientedSize(o.fullW, o.fullH, e);
+  const cw = e.crop ? Math.round(e.crop.w * fw) : fw;
+  const ch = e.crop ? Math.round(e.crop.h * fh) : fh;
+  c = resizeTo(c, e.resize, cw, ch, o.scale);
+  applyWatermark(c, e.watermark, o.logo);
+  return applyFrame(c, e.frame);
 }
 
 /** The pixel size the export will have. */
@@ -597,7 +864,65 @@ export function finalSize(fullW: number, fullH: number, e: ImageEdit): [number, 
   const [fw, fh] = orientedSize(fullW, fullH, e);
   const cw = e.crop ? Math.max(1, Math.round(e.crop.w * fw)) : fw;
   const ch = e.crop ? Math.max(1, Math.round(e.crop.h * fh)) : fh;
-  return outputSize(cw, ch, e.resize);
+  const [w, h] = outputSize(cw, ch, e.resize);
+  if (!e.frame.padding) return [w, h];
+  const pad = framePadding(w, h, e.frame);
+  return [w + pad * 2, h + pad * 2];
+}
+
+/** Brightness spread of a picture in 64 bins per channel and for luminance, for the histogram. */
+export function histogram(img: ImageData): { r: Uint32Array; g: Uint32Array; b: Uint32Array; l: Uint32Array } {
+  const r = new Uint32Array(64);
+  const g = new Uint32Array(64);
+  const b = new Uint32Array(64);
+  const l = new Uint32Array(64);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3]! < 8) continue;
+    r[d[i]! >> 2]!++;
+    g[d[i + 1]! >> 2]!++;
+    b[d[i + 2]! >> 2]!++;
+    l[(0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!) >> 2]!++;
+  }
+  return { r, g, b, l };
+}
+
+/** Slider values that stretch the tones to the full range and lift dull colour, like a photo app's auto button. */
+export function autoAdjust(img: ImageData): Adjust {
+  const { l } = histogram(img);
+  let total = 0;
+  for (const v of l) total += v;
+  const at = (q: number) => {
+    let acc = 0;
+    for (let i = 0; i < 64; i++) {
+      acc += l[i]!;
+      if (acc >= total * q) return (i + 0.5) / 64;
+    }
+    return 1;
+  };
+  const lo = at(0.01);
+  const hi = at(0.99);
+  const mid = at(0.5);
+  const d = img.data;
+  let sat = 0;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 16) {
+    const mx = Math.max(d[i]!, d[i + 1]!, d[i + 2]!);
+    const mn = Math.min(d[i]!, d[i + 1]!, d[i + 2]!);
+    sat += mx ? (mx - mn) / mx : 0;
+    n++;
+  }
+  sat = n ? sat / n : 0;
+  const round = (v: number) => Math.round(Math.max(-60, Math.min(60, v)));
+  return {
+    ...NO_ADJUST,
+    exposure: round((0.5 - mid) * 90),
+    contrast: round((1 - (hi - lo)) * 70),
+    shadows: round(lo > 0.08 ? 0 : 12),
+    highlights: round(hi > 0.96 ? -14 : 0),
+    vibrance: round((0.32 - sat) * 80),
+    sharpen: 12,
+  };
 }
 
 /** True when saving would only copy the picture, so metadata can be cut losslessly instead. */
@@ -610,7 +935,12 @@ export function isIdentity(e: ImageEdit): boolean {
     !e.crop &&
     !e.regions.length &&
     e.resize.mode === "none" &&
-    isNeutral(e.adjust, e.filter) &&
-    !e.watermark.enabled
+    isNeutral(e.adjust, e.filterStrength > 0 ? e.filter : "none") &&
+    !e.watermark.enabled &&
+    !e.texts.length &&
+    !e.strokes.length &&
+    !e.frame.padding &&
+    !e.frame.radius &&
+    e.background.mode === "keep"
   );
 }

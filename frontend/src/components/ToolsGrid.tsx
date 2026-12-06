@@ -4,6 +4,14 @@ import { Link } from "@/lib/router";
 import { CATS, TOOLS, picksFor, searchTools, type ToolCat, type ToolEntry } from "@/seo/tools";
 import { CAT_ICON, iconFor } from "./toolIcons";
 
+const OPEN: Record<ToolCat, string> = {
+  pdf: "Open the PDF studio",
+  image: "Open the image editor",
+  video: "Open the video editor",
+  ai: "Open the AI tools",
+  compress: "Open the compressor",
+  convert: "Open the converter",
+};
 const linkClass = "text-[0.86rem] text-mute underline-offset-[3px] hover:text-ink hover:underline";
 const wide = "min(76rem, calc(100vw - 2rem))";
 // the same raised segment the header's tabs use
@@ -103,7 +111,7 @@ export default function ToolsGrid() {
                   </h2>
                   <span className="tabular text-[0.8rem] text-faint">{s.tools.length + s.more}</span>
                   <Link href={s.href} className="ml-auto text-[0.82rem] font-medium text-accent underline-offset-[3px] hover:underline">
-                    Open {s.id === "convert" ? "the converter" : s.label === "AI" ? "AI tools" : s.label.toLowerCase()}
+                    {OPEN[s.id]}
                   </Link>
                 </div>
                 <RowPanel tools={s.tools} />

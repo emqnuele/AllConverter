@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { canonical, categoryOf, extOf, stemOf } from "@/engine/formats";
-import { DEFAULT_EDIT, type ImageEdit, type Rect, type Region } from "@/engine/imageEdit";
+import { DEFAULT_EDIT, type ImageEdit, type Rect, type Region, type Stroke, type StrokeKind, type TextLayer } from "@/engine/imageEdit";
 import type { MetaReport } from "@/engine/metadata";
 import type { ImagePreset, ImageToolId } from "@/seo/image";
 import { makeThumbnail } from "@/lib/thumbs";
@@ -17,16 +17,23 @@ export interface StudioImage {
   meta?: MetaReport;
   alpha?: boolean;
   error?: string;
+  /** the photo with its background cut away, once the background tool has run on it */
+  matte?: Blob;
 }
 
-/** what differs between images in a batch: where to crop and what to hide */
+/** The tools in the editor's rail; several public pages open the same one. */
+export type StudioTool = "crop" | "resize" | "adjust" | "filters" | "text" | "draw" | "watermark" | "frame" | "background" | "privacy";
+
+/** what differs between images in a batch: where to crop, what to hide, and what is written or drawn on each */
 export interface PerImage {
   crop: Rect | null;
   regions: Region[];
+  texts: TextLayer[];
+  strokes: Stroke[];
 }
 
 /** everything else is one setting for the whole batch */
-export type SharedEdit = Omit<ImageEdit, "crop" | "regions">;
+export type SharedEdit = Omit<ImageEdit, keyof PerImage>;
 
 interface Snapshot {
   shared: SharedEdit;
@@ -35,10 +42,18 @@ interface Snapshot {
 
 export type ExportFormat = "same" | "jpg" | "png" | "webp" | "avif";
 
+export interface Pen {
+  kind: StrokeKind;
+  color: string;
+  /** fraction of the frame's shorter side */
+  width: number;
+  fill: boolean;
+}
+
 interface State {
   images: StudioImage[];
   activeId: string | null;
-  tool: ImageToolId | null;
+  tool: StudioTool;
   now: Snapshot;
   past: Snapshot[];
   future: Snapshot[];
@@ -47,14 +62,17 @@ interface State {
   quality: number;
   /** a draw mode for new blur boxes */
   regionMode: Region["mode"];
+  /** the text layer or mark the inspector is editing */
+  selected: string | null;
+  pen: Pen;
   add(files: File[]): void;
   remove(id: string): void;
   clear(): void;
   setActive(id: string): void;
-  setTool(t: ImageToolId | null): void;
+  setTool(t: StudioTool): void;
   /** consecutive changes with the same key, such as one slider drag, are one undo step */
   setShared(patch: Partial<SharedEdit> | ((s: SharedEdit) => Partial<SharedEdit>), key?: string): void;
-  setPer(id: string, patch: Partial<PerImage>, key?: string): void;
+  setPer(id: string, patch: Partial<PerImage> | ((p: PerImage) => Partial<PerImage>), key?: string): void;
   setAllPer(fn: (img: StudioImage, cur: PerImage) => Partial<PerImage>): void;
   undo(): void;
   redo(): void;
@@ -62,14 +80,16 @@ interface State {
   setFormat(f: ExportFormat): void;
   setQuality(q: number): void;
   setRegionMode(m: Region["mode"]): void;
+  select(id: string | null): void;
+  setPen(p: Partial<Pen>): void;
   applyPreset(tool: ImageToolId | null, p: ImagePreset | undefined): void;
   setInfo(id: string, info: Partial<StudioImage>): void;
 }
 
-const { crop: _c, regions: _r, ...SHARED_DEFAULT } = DEFAULT_EDIT;
-export const EMPTY_PER: PerImage = { crop: null, regions: [] };
+const { crop: _c, regions: _r, texts: _t, strokes: _s, ...SHARED_DEFAULT } = DEFAULT_EDIT;
+export const EMPTY_PER: PerImage = { crop: null, regions: [], texts: [], strokes: [] };
 
-const HISTORY = 80;
+const HISTORY = 100;
 let lastKey: string | null = null;
 let lastAt = 0;
 
@@ -80,7 +100,26 @@ export const isStudioImage = (name: string) => {
 
 export function editFor(s: Pick<State, "now">, id: string | null): ImageEdit {
   const per = (id && s.now.per[id]) || EMPTY_PER;
-  return { ...s.now.shared, crop: per.crop, regions: per.regions };
+  return { ...s.now.shared, ...per };
+}
+
+/** The rail tool a public page opens. */
+export function toolForPage(tool: ImageToolId | null, p: ImagePreset | undefined): StudioTool {
+  if (p?.filter) return "filters";
+  switch (tool) {
+    case "rotate":
+    case "crop":
+      return "crop";
+    case "blur":
+    case "metadata":
+      return "privacy";
+    case "resize":
+    case "watermark":
+    case "adjust":
+      return tool;
+    default:
+      return "adjust";
+  }
 }
 
 let seq = 0;
@@ -98,7 +137,7 @@ export const useImageStudio = create<State>((set, get) => {
   return {
     images: [],
     activeId: null,
-    tool: null,
+    tool: "adjust",
     now: { shared: SHARED_DEFAULT, per: {} },
     past: [],
     future: [],
@@ -106,6 +145,8 @@ export const useImageStudio = create<State>((set, get) => {
     format: "same",
     quality: 85,
     regionMode: "blur",
+    selected: null,
+    pen: { kind: "arrow", color: "#ef4444", width: 0.008, fill: false },
 
     add(files) {
       const fresh: StudioImage[] = files
@@ -129,10 +170,10 @@ export const useImageStudio = create<State>((set, get) => {
     },
     clear() {
       get().images.forEach((i) => i.thumb && URL.revokeObjectURL(i.thumb));
-      set({ images: [], activeId: null, now: { shared: get().now.shared, per: {} }, past: [], future: [] });
+      set({ images: [], activeId: null, selected: null, now: { shared: get().now.shared, per: {} }, past: [], future: [] });
     },
-    setActive: (activeId) => set({ activeId }),
-    setTool: (tool) => set({ tool }),
+    setActive: (activeId) => set({ activeId, selected: null }),
+    setTool: (tool) => set({ tool, selected: null }),
     setShared(patch, key) {
       const s = get();
       const p = typeof patch === "function" ? patch(s.now.shared) : patch;
@@ -141,7 +182,8 @@ export const useImageStudio = create<State>((set, get) => {
     setPer(id, patch, key) {
       const s = get();
       const cur = s.now.per[id] ?? EMPTY_PER;
-      commit({ ...s.now, per: { ...s.now.per, [id]: { ...cur, ...patch } } }, key);
+      const p = typeof patch === "function" ? patch(cur) : patch;
+      commit({ ...s.now, per: { ...s.now.per, [id]: { ...cur, ...p } } }, key);
     },
     setAllPer(fn) {
       const s = get();
@@ -165,6 +207,8 @@ export const useImageStudio = create<State>((set, get) => {
     setFormat: (format) => set({ format }),
     setQuality: (quality) => set({ quality }),
     setRegionMode: (regionMode) => set({ regionMode }),
+    select: (selected) => set({ selected }),
+    setPen: (p) => set((s) => ({ pen: { ...s.pen, ...p } })),
     applyPreset(tool, p) {
       const shared: SharedEdit = { ...SHARED_DEFAULT };
       if (p?.filter) shared.filter = p.filter as SharedEdit["filter"];
@@ -172,7 +216,8 @@ export const useImageStudio = create<State>((set, get) => {
       if (p?.flip) shared.flipH = true;
       lastKey = null;
       set((s) => ({
-        tool,
+        tool: toolForPage(tool, p),
+        selected: null,
         regionMode: p?.blurMode ?? "blur",
         // a page change starts from that page's settings, but keeps the photos and what was drawn on them
         now: { shared, per: s.now.per },
@@ -183,3 +228,6 @@ export const useImageStudio = create<State>((set, get) => {
     setInfo: (id, info) => set((s) => ({ images: s.images.map((i) => (i.id === id ? { ...i, ...info } : i)) })),
   };
 });
+
+// lets the browser console and end-to-end tests read the editor's state during development
+if (import.meta.env.DEV && typeof window !== "undefined") (window as unknown as { __imageStudio: typeof useImageStudio }).__imageStudio = useImageStudio;

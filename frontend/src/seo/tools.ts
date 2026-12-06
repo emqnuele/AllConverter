@@ -4,7 +4,7 @@ import { COMPRESS_PAGES, compressPath, compressTitle } from "./compress";
 import { IMAGE_PAGES, imagePath } from "./image";
 import { PDF_TOOLS, pdfToolPath } from "./pdf";
 import { VIDEO_PAGES, videoPath } from "./video";
-import { PAIRS, name, pairPath } from "./catalog";
+import { PAIRS, name, pairPath, registerDirectory } from "./catalog";
 
 export type ToolCat = "pdf" | "image" | "video" | "ai" | "compress" | "convert";
 
@@ -87,6 +87,8 @@ export const TOOLS: ToolEntry[] = [
     words: `${p.from} ${p.to} convert`,
   })),
 ];
+
+registerDirectory(TOOLS);
 
 /** a short pick for the home page, the tools people come for most */
 export const POPULAR_KEYS = [

@@ -2,7 +2,7 @@ import { pools } from "@/engine";
 import type { StudioImage } from "@/state/imageStudio";
 
 /** large enough to judge sharpness on a big screen, small enough that every slider redraws at once */
-export const PREVIEW_SIDE = 1400;
+export const PREVIEW_SIDE = 2048;
 
 export interface Preview {
   bitmap: ImageBitmap;
