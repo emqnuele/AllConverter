@@ -9,9 +9,12 @@ import {
   FileText,
   FileVideo,
   Film,
+  Frame,
+  Gauge,
   Images,
   MapPinOff,
   Minimize2,
+  PenLine,
   RotateCw,
   Scaling,
   ScanFace,
@@ -20,6 +23,7 @@ import {
   Sparkles,
   SunMedium,
   Stamp,
+  Type,
   Volume2,
   Wand2,
   type LucideIcon,
@@ -36,12 +40,15 @@ export const IMAGE_ICON: Record<ImageToolId, LucideIcon> = {
   crop: Crop,
   rotate: RotateCw,
   adjust: SlidersHorizontal,
+  text: Type,
+  draw: PenLine,
+  frame: Frame,
   watermark: Stamp,
   blur: ScanFace,
   metadata: MapPinOff,
 };
 
-export const VIDEO_ICON: Record<VideoToolId, LucideIcon> = { trim: Scissors, crop: Crop, rotate: RotateCw, resize: Scaling, colour: SunMedium, audio: Volume2 };
+export const VIDEO_ICON: Record<VideoToolId, LucideIcon> = { trim: Scissors, crop: Crop, rotate: RotateCw, resize: Scaling, colour: SunMedium, text: Type, speed: Gauge, audio: Volume2 };
 
 const FILE_ICON: Record<string, LucideIcon> = { image: FileImage, video: FileVideo, audio: FileAudio, document: FileText, data: FileSpreadsheet };
 

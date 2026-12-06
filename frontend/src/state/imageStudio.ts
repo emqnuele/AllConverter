@@ -116,6 +116,9 @@ export function toolForPage(tool: ImageToolId | null, p: ImagePreset | undefined
     case "resize":
     case "watermark":
     case "adjust":
+    case "text":
+    case "draw":
+    case "frame":
       return tool;
     default:
       return "adjust";

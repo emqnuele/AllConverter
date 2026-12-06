@@ -1,6 +1,6 @@
 // every image tool, its public page and the words people search for it with; read by the app and by the prerenderer
 
-export type ImageToolId = "resize" | "crop" | "rotate" | "adjust" | "watermark" | "blur" | "metadata";
+export type ImageToolId = "resize" | "crop" | "rotate" | "adjust" | "text" | "draw" | "frame" | "watermark" | "blur" | "metadata";
 
 export type ImageGroup = "Size and shape" | "Look" | "Privacy";
 
@@ -36,7 +36,10 @@ export const IMAGE_TOOLS: { id: ImageToolId; verb: string; group: ImageGroup }[]
   { id: "crop", verb: "Crop", group: "Size and shape" },
   { id: "rotate", verb: "Rotate and flip", group: "Size and shape" },
   { id: "adjust", verb: "Adjust and filters", group: "Look" },
-  { id: "watermark", verb: "Watermark and text", group: "Look" },
+  { id: "text", verb: "Add text", group: "Look" },
+  { id: "draw", verb: "Draw and annotate", group: "Look" },
+  { id: "frame", verb: "Border and frame", group: "Look" },
+  { id: "watermark", verb: "Watermark", group: "Look" },
   { id: "blur", verb: "Blur and pixelate", group: "Privacy" },
   { id: "metadata", verb: "Remove metadata", group: "Privacy" },
 ];
@@ -115,6 +118,42 @@ export const IMAGE_PAGES: ImagePage[] = [
     how: "The Noir filter converts colour to brightness with the weights the eye uses, then lifts the contrast. Switch to Mono for a softer grey, adjust contrast and shadows to taste, and save.",
     preset: { filter: "noir" },
     faq: [{ q: "Can I make many photos black and white at once?", a: "Yes. Drop them all; the filter applies to every photo and they download together as a ZIP." }],
+  },
+  {
+    slug: "add-text",
+    tool: "text",
+    group: "Look",
+    title: "Add text to image",
+    short: "Add text to image",
+    why: "Put a title, a caption, a meme line or a label on a photo, in a font that suits it.",
+    how: "Click the picture where the text should go and type. Drag it to move it, pull its corner to resize it, and pick a font, colour, outline, shadow or a box behind it. Styles such as Title, Caption, Meme and Signature set it all in one click.",
+    faq: [
+      { q: "Which fonts can I use?", a: "A clean sans, a rounded display face, serif, mono, a handwritten face, a script and an elegant calligraphic one. They are bundled with the site, so the saved image looks exactly like the preview." },
+      { q: "Can I make a meme?", a: "Yes. Pick the Meme style for bold white letters with a black outline, then type the top and bottom lines as two texts." },
+    ],
+  },
+  {
+    slug: "annotate",
+    tool: "draw",
+    group: "Look",
+    title: "Draw on image and annotate screenshots",
+    short: "Annotate image",
+    why: "Point things out on a screenshot or a photo with arrows, boxes, circles, highlights and freehand lines.",
+    how: "Pick a pen, highlighter, line, arrow, rectangle or ellipse and draw straight on the picture. Hold Shift for straight lines and perfect squares. Select a mark to move it, recolour it or delete it.",
+    faq: [
+      { q: "Can I blur private details on the same screenshot?", a: "Yes. The Privacy tool in the same editor covers names, emails and numbers with blur, pixels or a solid box before you share it." },
+      { q: "Are the marks sharp on a large screenshot?", a: "Yes. Marks are drawn again at the full resolution when you save, not scaled up from the preview." },
+    ],
+  },
+  {
+    slug: "add-border",
+    tool: "frame",
+    group: "Look",
+    title: "Add border to image",
+    short: "Add border",
+    why: "Give a photo a white gallery border, rounded corners or a soft shadow, ready for posting or printing.",
+    how: "Pick a frame such as Thin white, Gallery, Rounded or Screenshot, or set the border width, colour, corner radius and shadow yourself. A blurred copy of the photo makes a border that matches its colours.",
+    faq: [{ q: "Can the corners be transparent?", a: "Yes. Choose a transparent border and save as PNG or WebP, and only the rounded picture remains." }],
   },
   {
     slug: "watermark",

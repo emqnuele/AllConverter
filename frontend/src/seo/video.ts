@@ -1,6 +1,6 @@
 // every video and audio editing tool, its public page and the words people search for it with
 
-export type VideoToolId = "trim" | "crop" | "rotate" | "resize" | "colour" | "audio";
+export type VideoToolId = "trim" | "crop" | "rotate" | "resize" | "colour" | "text" | "speed" | "audio";
 
 export type VideoGroup = "Video" | "Audio";
 
@@ -14,6 +14,9 @@ export interface VideoPreset {
   /** output container chosen up front, such as mp3 for extracting the sound */
   format?: string;
   fade?: boolean;
+  speed?: number;
+  /** width over height of a canvas the picture is placed on */
+  aspect?: number;
 }
 
 export interface VideoPage {
@@ -34,7 +37,9 @@ export const VIDEO_TOOLS: { id: VideoToolId; verb: string }[] = [
   { id: "crop", verb: "Crop" },
   { id: "rotate", verb: "Rotate and flip" },
   { id: "resize", verb: "Resize" },
-  { id: "colour", verb: "Colour" },
+  { id: "colour", verb: "Colour and filters" },
+  { id: "text", verb: "Add text" },
+  { id: "speed", verb: "Speed" },
   { id: "audio", verb: "Sound" },
 ];
 
@@ -102,6 +107,78 @@ export const VIDEO_PAGES: VideoPage[] = [
     how: `Pick a height and the width follows the video's proportions. Lower resolutions make much smaller files. ${LOCAL}`,
     accepts: "video",
     faq: [{ q: "Should I resize or compress?", a: "Both make the file smaller. Resizing lowers the number of pixels; compressing keeps the size but stores it more efficiently. For the smallest file, use both." }],
+  },
+  {
+    slug: "cut-video",
+    tool: "trim",
+    group: "Video",
+    title: "Cut video: remove parts from the middle",
+    short: "Cut video",
+    why: "Take out the boring bits, mistakes or ads from anywhere in a video and join the rest seamlessly.",
+    how: `Play to the moment and press S to split, select the part you don't want and press Delete. Repeat as often as you like; the preview skips the removed parts so you hear and see the result before saving. ${LOCAL}`,
+    accepts: "video",
+    faq: [
+      { q: "How many parts can I remove?", a: "As many as you need. Every split adds a clip on the timeline, and any clip can be deleted or trimmed by dragging its edges." },
+      { q: "Is there a jump in the sound where I cut?", a: "The cuts are exact to the frame and the sound is cut at the same moments, so picture and sound stay in sync." },
+    ],
+  },
+  {
+    slug: "add-text-to-video",
+    tool: "text",
+    group: "Video",
+    title: "Add text to video",
+    short: "Add text to video",
+    why: "Put titles, captions, labels or a call to action on a video, shown exactly when you want.",
+    how: `Click the video to place a text, type it, then choose its font, colour, outline and box. Its bar on the timeline sets when it appears and disappears; drag it or its edges. Texts fade in and out gently. ${LOCAL}`,
+    accepts: "video",
+    faq: [{ q: "Is the text burned into the video?", a: "Yes. It becomes part of the picture, so it shows in every player and on every platform, without a separate subtitle file." }],
+  },
+  {
+    slug: "speed-up-video",
+    tool: "speed",
+    group: "Video",
+    title: "Speed up video",
+    short: "Speed up video",
+    why: "Make a long recording, a tutorial or a timelapse play faster, from 1.25× up to 8×.",
+    how: `Pick a speed and preview it straight away. The picture and the sound speed up together and the result stays smooth. ${LOCAL}`,
+    accepts: "video",
+    preset: { speed: 2 },
+    faq: [{ q: "What happens to the sound?", a: "It is sped up with the picture, so it stays in sync; it sounds higher, like a fast-forwarded tape. Mute it for a silent timelapse." }],
+  },
+  {
+    slug: "slow-motion-video",
+    tool: "speed",
+    group: "Video",
+    title: "Slow motion video",
+    short: "Slow motion",
+    why: "Slow a video down to half or a quarter speed to show a moment in detail.",
+    how: `Choose 0.5× or 0.25× and play the preview. Videos shot at 60 or 120 frames per second give the smoothest slow motion. ${LOCAL}`,
+    accepts: "video",
+    preset: { speed: 0.5 },
+    faq: [{ q: "Why does my slow motion look choppy?", a: "A video shot at 30 frames per second only has 15 different pictures per second at half speed. Recording at a higher frame rate gives smoother slow motion." }],
+  },
+  {
+    slug: "video-filters",
+    tool: "colour",
+    group: "Video",
+    title: "Video filters and colour correction",
+    short: "Video filters",
+    why: "Fix a dull or dark video, or give it a look such as Film, Cinematic, Golden or Noir.",
+    how: `Start from a look and fine tune brightness, contrast, saturation, warmth, hue, fade and vignette while the video plays. ${LOCAL}`,
+    accepts: "video",
+    faq: [{ q: "Does the saved video look like the preview?", a: "Yes. The preview and the saved file are drawn by the same code, frame by frame." }],
+  },
+  {
+    slug: "vertical-video",
+    tool: "crop",
+    group: "Video",
+    title: "Make a video vertical for Reels, TikTok and Shorts",
+    short: "Vertical video",
+    why: "Turn a landscape video into 9:16 for stories, Reels, TikTok and Shorts, without cutting anything off.",
+    how: `The whole video is placed on a vertical canvas over a blurred copy of itself, or over black or white. Or crop to 9:16 and choose which part to keep. ${LOCAL}`,
+    accepts: "video",
+    preset: { aspect: 9 / 16 },
+    faq: [{ q: "Crop or fit?", a: "Fitting keeps the whole picture with a blurred background above and below. Cropping fills the screen but keeps only a vertical slice of the picture." }],
   },
   {
     slug: "mute-video",
