@@ -5,6 +5,7 @@ import { BACKDROPS, NO_HIGHLIGHT, NO_STYLE, autoThreshold, autoZooms, backdropCs
 import { segId, useVideoStudio } from "@/state/videoStudio";
 import { Dial, Section, chip } from "../image/ImagePanels";
 import { ColorField, Note, Row, Switch } from "../pdf/panels/ui";
+import { AnimatedBackgrounds } from "../ShaderBackgrounds";
 import Segmented from "../ui/Segmented";
 import { addZoom, analyseActivity, analyseLevels, rememberScale, useAnalysis } from "./smart";
 import { clock } from "./time";
@@ -235,6 +236,12 @@ export function StylePanel() {
   return (
     <>
       <p className="pt-1 text-[0.8rem] leading-relaxed text-mute">Set the video on a background as a card with rounded corners and a soft shadow.</p>
+      <AnimatedBackgrounds
+        fill={s.fill}
+        look={s.shader}
+        pick={(id, shader) => set((st) => ({ fill: `s:${id}`, shader, style: st.style.padding || st.aspect ? st.style : CARD }))}
+        setLook={(patch, key) => set((st) => ({ shader: { ...st.shader, ...patch } }), key)}
+      />
       <Section title="Background">
         <div className="grid grid-cols-6 gap-1.5" role="radiogroup" aria-label="Background">
           {BACKDROPS.map((b) => (

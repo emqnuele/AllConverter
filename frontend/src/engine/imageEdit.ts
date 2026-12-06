@@ -1,4 +1,5 @@
 import { developIsNeutral, developPixels, NO_DEVELOP, type Develop } from "./develop";
+import { defaultLook, paintShader, shaderDef, type ShaderLook } from "./shaderBackdrops";
 import { fontFor, type FontId } from "./fonts";
 
 // one pipeline for the live preview on the page and the full size export in a worker, so what you see is what you save
@@ -304,11 +305,15 @@ export interface Selection {
 export interface Frame {
   /** border width as a percentage of the picture's shorter side */
   padding: number;
-  /** a hex colour, "transparent", or "blur" for a soft copy of the picture */
+  /** a hex colour, "transparent", "blur" for a soft copy of the picture, or "s:<id>" for a generated pattern */
   color: string;
   /** corner rounding as a percentage of half the shorter side */
   radius: number;
   shadow: boolean;
+  /** colours and size of the pattern, when the fill is one */
+  shader?: ShaderLook;
+  /** the moment of the pattern's motion that is kept, in seconds, which picks one of its shapes */
+  moment?: number;
 }
 
 export interface Background {
@@ -1728,6 +1733,9 @@ export function applyFrame(c: Canvas, f: Frame): Canvas {
     const bh = out.height / k;
     const bg = blurredCopy(c, (c.width - bw) / 2, (c.height - bh) / 2, bw, bh, Math.max(bw, bh) / 12);
     x.drawImage(bg, 0, 0, out.width, out.height);
+  } else if (f.color.startsWith("s:")) {
+    const def = shaderDef(f.color.slice(2));
+    if (def) paintShader(x, def.id, { ...(f.shader ?? defaultLook(def)), speed: 1 }, out.width, out.height, f.moment ?? 4);
   } else if (f.color !== "transparent") {
     x.fillStyle = f.color;
     x.fillRect(0, 0, out.width, out.height);

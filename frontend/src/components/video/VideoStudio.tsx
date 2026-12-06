@@ -283,6 +283,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       crop: uncropped ? null : s.crop,
       aspect: uncropped ? null : s.aspect,
       fill: s.fill,
+      shader: s.shader,
       look: s.look,
       texts: uncropped ? [] : s.texts,
       layers: uncropped ? [] : s.layers.filter((l) => l.visible),
@@ -301,7 +302,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       track,
       highlight: uncropped ? undefined : s.highlight,
     }),
-    [s.rotate, s.flipH, s.flipV, s.crop, s.aspect, s.fill, s.look, s.texts, s.layers, assetBitmaps, s.motion, s.key, s.dip, s.segments, s.speed, s.vfadeIn, s.vfadeOut, s.style, s.zooms, s.zoomEase, s.zoomBlur, s.highlight, track, placing, uncropped, tool],
+    [s.rotate, s.flipH, s.flipV, s.crop, s.aspect, s.fill, s.shader, s.look, s.texts, s.layers, assetBitmaps, s.motion, s.key, s.dip, s.segments, s.speed, s.vfadeIn, s.vfadeOut, s.style, s.zooms, s.zoomEase, s.zoomBlur, s.highlight, track, placing, uncropped, tool],
   );
   const pk = Math.min(1, PREVIEW_SIDE / Math.max(vw, vh));
   const pw = Math.max(2, Math.round(vw * pk));
@@ -512,7 +513,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     const smart = s.zooms.length > 0 || s.style.padding > 0 || (s.highlight.kind !== "none" && Boolean(track));
     const moved = smart || s.rotate || s.flipH || s.flipV || s.crop || s.aspect || !isNeutralLook(s.look) || s.texts.length || layers.length || !isNoMotion(s.motion) || s.key.enabled || s.dip.kind !== "none" || s.vfadeIn || s.vfadeOut;
     return moved
-      ? { rotate: s.rotate, flipH: s.flipH, flipV: s.flipV, crop: s.crop, aspect: s.aspect, fill: s.fill, look: s.look, texts: s.texts, layers, motion: s.motion, key: s.key, dip: s.dip, style: s.style, zooms: s.zooms, zoomEase: s.zoomEase, zoomBlur: s.zoomBlur, track, highlight: s.highlight }
+      ? { rotate: s.rotate, flipH: s.flipH, flipV: s.flipV, crop: s.crop, aspect: s.aspect, fill: s.fill, shader: s.shader, look: s.look, texts: s.texts, layers, motion: s.motion, key: s.key, dip: s.dip, style: s.style, zooms: s.zooms, zoomEase: s.zoomEase, zoomBlur: s.zoomBlur, track, highlight: s.highlight }
       : null;
   };
 
