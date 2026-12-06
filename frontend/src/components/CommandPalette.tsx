@@ -71,7 +71,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={key}
             placeholder="What do you want to do?"
-            aria-label="Search tools"
+            aria-label="Find a tool"
             aria-controls="palette-results"
             aria-activedescendant={results[active] ? `palette-${results[active].key}` : undefined}
             className="h-full min-w-0 flex-1 bg-transparent text-[1rem] text-ink outline-none placeholder:text-faint"

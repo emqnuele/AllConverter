@@ -434,7 +434,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
                 )}
                 {size && (
                   <p className="tabular mt-2 text-[0.74rem] text-faint">
-                    {fmt.toUpperCase()} · {size[0]} × {size[1]} px{images.length > 1 ? " for this image" : ""} · no metadata
+                    {fmt.toUpperCase()} · {size[0]} × {size[1]} px{images.length > 1 ? " for this image" : ""} · metadata removed
                   </p>
                 )}
                 <button
