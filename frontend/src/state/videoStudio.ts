@@ -5,6 +5,7 @@ import { FLAT_EQ, type Eq } from "@/engine/audioFx";
 import { NO_DIP, NO_KEY, NO_LOOK, NO_MOTION, timeMap, type CanvasFill, type ChromaKey, type Dip, type Look, type Motion, type Segment, type VideoLayer, type VideoText } from "@/engine/videoCompose";
 import { NO_HIGHLIGHT, NO_STYLE, type FrameStyle, type Highlight, type Levels, type Track, type Zoom } from "@/engine/videoSmart";
 import type { VideoPreset, VideoToolId } from "@/seo/video";
+import type { DenoiseStrength } from "@/engine/types";
 
 export interface MediaInfo {
   duration: number;
@@ -53,6 +54,8 @@ export interface VideoSettings {
   fadeIn: number;
   fadeOut: number;
   denoise: boolean;
+  /** how hard the noise model works, the same choice the AI noise tools give */
+  denoiseStrength: DenoiseStrength;
   format: string;
   tier: "high" | "balanced" | "small";
   fast: boolean;
@@ -91,6 +94,7 @@ const DEFAULTS: VideoSettings = {
   fadeIn: 0,
   fadeOut: 0,
   denoise: false,
+  denoiseStrength: "balanced",
   format: "",
   tier: "high",
   fast: false,
@@ -277,6 +281,7 @@ export const useVideoStudio = create<State>((set, get) => {
           mute: preset?.mute ?? st.s.mute,
           speed: preset?.speed ?? st.s.speed,
           aspect: preset?.aspect ?? st.s.aspect,
+          eq: preset?.eq ?? st.s.eq,
           ...(preset?.format && st.info ? { format: defaultFormat(st.ext, st.info, preset) } : {}),
         },
       }));

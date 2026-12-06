@@ -17,6 +17,8 @@ export interface VideoPreset {
   speed?: number;
   /** width over height of a canvas the picture is placed on */
   aspect?: number;
+  /** equaliser gains in dB, for the bass boost page */
+  eq?: { low: number; mid: number; high: number };
 }
 
 export interface VideoPage {
@@ -161,6 +163,18 @@ export const VIDEO_PAGES: VideoPage[] = [
     how: `Split the video into clips on the timeline, then pick a transition and its length; it plays at every cut. A camera move slowly zooms and pans over the whole video, and the picture can fade in and out at the start and end. ${LOCAL}`,
     accepts: "video",
     faq: [{ q: "Can text and logos animate too?", a: "Yes. Texts and overlays can fade, slide, pop, spin or drop in and out on their own." }],
+  },
+  {
+    slug: "video-to-gif",
+    tool: "trim",
+    group: "Video",
+    title: "Make a GIF from a video",
+    short: "Video to GIF",
+    why: "Turn the best few seconds of a video into a GIF that plays anywhere, with captions, a crop or a filter if you like.",
+    how: `Trim the part you want, crop or resize it, add text, then save. The editor is set to write a GIF; keep it short and small, since GIFs grow quickly. ${LOCAL}`,
+    accepts: "video",
+    preset: { format: "gif" },
+    faq: [{ q: "Why is my GIF so big?", a: "A GIF stores every frame as a picture. Trim it to a few seconds and lower the resolution in Resize to keep it light." }],
   },
   {
     slug: "cut-audio",
@@ -327,6 +341,18 @@ export const VIDEO_PAGES: VideoPage[] = [
     accepts: "media",
     preset: { fade: true },
     faq: [{ q: "How long should a fade be?", a: "One to three seconds suits most music; half a second is enough to soften a cut in speech." }],
+  },
+  {
+    slug: "bass-boost",
+    tool: "audio",
+    group: "Audio",
+    title: "Bass boost and equalise audio",
+    short: "Bass boost and EQ",
+    why: "Add punch to music, make a voice clearer or warm up a thin recording, in a video or a song.",
+    how: `The equaliser opens with bass boost on. Pick another preset, such as Voice, Bright, Warm or Phone, or set bass, voice and treble yourself. The sound changes when you save. ${LOCAL}`,
+    accepts: "media",
+    preset: { eq: { low: 7, mid: 0, high: -1 } },
+    faq: [{ q: "Does it change the volume too?", a: "Only the bands you raise get louder. Use Volume in the same panel if the whole thing needs to be louder or quieter." }],
   },
 ];
 

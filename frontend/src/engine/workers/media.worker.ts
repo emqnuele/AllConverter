@@ -33,7 +33,7 @@ import {
   type VideoCodec,
   VideoSample,
 } from "mediabunny";
-import type { AiResult, CompressLevel, CompressResult, CompressSettings, DenoiseSettings, MediaOptions, ProgressFn, WorkerResult } from "../types";
+import type { AiResult, CompressLevel, CompressResult, CompressSettings, DenoiseSettings, DenoiseStrength, MediaOptions, ProgressFn, WorkerResult } from "../types";
 import { LocalUnsupported } from "../types";
 import { opfsSink } from "../opfs";
 import { DENOISE_RATE, createDenoiser } from "./denoise";
@@ -350,6 +350,7 @@ export interface EditPlan {
   fadeIn: number;
   fadeOut: number;
   denoise: boolean;
+  denoiseStrength?: DenoiseStrength;
   format: string;
   tier: "high" | "balanced" | "small";
   /** keep packets as they are where possible: instant, but cuts land on key frames */
@@ -543,7 +544,7 @@ const api = {
       : null;
     if (spec?.texts.length) await ensureFonts();
     if (spec && !isNeutralLook(spec.look) && !filterSupported()) throw new LocalUnsupported("this browser cannot change the colours of a video");
-    const denoiser = plan.denoise && !plan.mute ? await createDenoiser("balanced") : null;
+    const denoiser = plan.denoise && !plan.mute ? await createDenoiser(plan.denoiseStrength ?? "balanced") : null;
     try {
       try {
         await input.getFormat();
