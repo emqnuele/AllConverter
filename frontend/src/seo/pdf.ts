@@ -332,7 +332,7 @@ export const PDF_TOOLS: PdfTool[] = [
   },
   {
     id: "scan",
-    group: "Convert to PDF",
+    group: "Organize",
     title: "Scan to PDF",
     verb: "Scan",
     why: "Turn paper documents into a clean PDF with your phone or laptop camera, no scanner app needed.",

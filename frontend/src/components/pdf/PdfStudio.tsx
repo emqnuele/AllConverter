@@ -1,5 +1,5 @@
 import * as Comlink from "comlink";
-import { ArrowLeft, Check, Cloud, Download, Lock, LockOpen, Plus, ShieldAlert, Undo2, X } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Check, Cloud, Download, Lock, LockOpen, Plus, ShieldAlert, Undo2, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { pools } from "@/engine";
@@ -19,7 +19,7 @@ import { ComparePanel, ExcelPanel, OcrPanel, PptxPanel, ScanLauncher, ScanPanel,
 import { NumbersPanel, WatermarkPanel } from "./panels/StampPanels";
 import SelectionBar from "./SelectionBar";
 import { EDITOR_TOOLS, StudioContext, TOOL_ICON, type Outcome, type RunHelpers, type StudioApi } from "./studio";
-import ToolPicker from "./ToolPicker";
+import ToolPicker, { ConvertPanel, isConversion, type StudioTool } from "./ToolPicker";
 import { usePdfSources, type PageItem } from "./usePdfSources";
 
 const spring = { type: "spring", bounce: 0, duration: 0.4 } as const;
@@ -97,7 +97,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
   const editor = useEditorState();
   const allowServer = useStore((s) => s.allowServer);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [tool, setTool] = useState<PdfToolId | null>(initialTool);
+  const [tool, setTool] = useState<StudioTool | null>(initialTool);
   const [busy, setBusy] = useState<string | null>(null);
   const meter = useMemo(createMeter, []);
   const [shown, setShown] = useState<Shown | null>(null);
@@ -120,7 +120,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
   const files = useMemo(() => sources.filter((s) => !s.hidden), [sources]);
   const sourceIndex = useMemo(() => new Map(files.map((s, i) => [s.id, i])), [files]);
   const baseName = files.length === 1 ? files[0]!.name.replace(/\.[^.]+$/, "") : "merged";
-  const editing = tool !== null && EDITOR_TOOLS.has(tool);
+  const editing = tool !== null && tool !== "convert" && EDITOR_TOOLS.has(tool);
 
   // a selection that points at pages no longer there would make tools act on nothing
   useEffect(() => {
@@ -237,11 +237,11 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
     return () => window.removeEventListener("keydown", onKey);
   }, [ws, pages, editing]);
 
-  const pick = (id: PdfToolId | null) => {
+  const pick = (id: StudioTool | null) => {
     setTool(id);
     setError(null);
     editor.setDraw(id === "redact" ? "redact" : "none");
-    if (id && EDITOR_TOOLS.has(id)) {
+    if (id && id !== "convert" && EDITOR_TOOLS.has(id)) {
       const first = selected.size ? api.selectedIndexes()[0]! : 0;
       editor.setPage(first);
     }
@@ -250,9 +250,11 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
   const empty = files.length === 0;
   const usable = pages.length > 0;
   const restricted = files.filter((s) => s.encrypted && !s.locked);
-  const Panel = tool ? (PANELS[tool] ?? null) : null;
-  const meta = tool ? pdfTool(tool) : null;
-  const Icon = tool ? TOOL_ICON[tool] : null;
+  const Panel = tool && tool !== "convert" ? (PANELS[tool] ?? null) : null;
+  const meta = tool === "convert" ? { verb: "Convert", server: false } : tool ? pdfTool(tool) : null;
+  const Icon = tool === "convert" ? ArrowLeftRight : tool ? TOOL_ICON[tool] : null;
+  // a conversion opened from the convert list goes back to it
+  const back = isConversion(tool) ? "convert" : null;
   const wide = "min(76rem, calc(100vw - 2rem))";
 
   return (
@@ -261,7 +263,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
         <input ref={fileInput} type="file" multiple accept="application/pdf,image/*" hidden onChange={(e) => (e.target.files && void ws.add([...e.target.files]), (e.target.value = ""))} />
         {empty ? (
           <>
-            <PdfDropZone tool={tool} dragging={dragging} onPick={() => (tool === "scan" ? setScanning(true) : fileInput.current?.click())} />
+            <PdfDropZone tool={tool === "convert" ? null : tool} dragging={dragging} onPick={() => (tool === "scan" ? setScanning(true) : fileInput.current?.click())} />
             <ScanLauncher open={scanning} onClose={() => setScanning(false)} />
           </>
         ) : (
@@ -356,10 +358,10 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
 
               <aside className="border-t border-line bg-canvas/40 px-4 py-4 lg:border-t-0 lg:border-l sm:px-5" aria-label="Tools">
                 <div className="lg:sticky lg:top-4">
-                  {meta && Panel && Icon ? (
+                  {meta && Icon && (Panel || tool === "convert") ? (
                     <>
-                      <button type="button" onClick={() => pick(null)} className="press -ml-1.5 flex items-center gap-1 rounded-md px-1.5 py-1 text-[0.76rem] font-medium text-mute hover:bg-sunken hover:text-ink">
-                        <ArrowLeft className="h-3.5 w-3.5" /> All tools
+                      <button type="button" onClick={() => pick(back)} className="press -ml-1.5 flex items-center gap-1 rounded-md px-1.5 py-1 text-[0.76rem] font-medium text-mute hover:bg-sunken hover:text-ink">
+                        <ArrowLeft className="h-3.5 w-3.5" /> {back ? "Convert" : "All tools"}
                       </button>
                       <div className="mt-2 flex items-center gap-2.5">
                         <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft text-accent">
@@ -373,11 +375,11 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
                         )}
                       </div>
                       <div className="mt-2">
-                        <Panel key={tool} />
+                        {Panel ? <Panel key={tool} /> : <ConvertPanel onPick={pick} />}
                       </div>
                     </>
                   ) : (
-                    <ToolPicker onPick={pick} active={tool} />
+                    <ToolPicker onPick={pick} />
                   )}
 
                   <AnimatePresence initial={false}>
