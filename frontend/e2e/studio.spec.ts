@@ -96,6 +96,31 @@ test("the video editor sets the video on a gradient card, zooms in and finds the
   expect(mean(img, 2, 0, 0, 0.03, 0.03)).toBeLessThan(170);
 });
 
+test("the video editor puts the card on a moving background that flows through the export", async ({ page }) => {
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.getByRole("button", { name: "Style", exact: true }).click();
+  await page.getByRole("radio", { name: "Mesh" }).click();
+  await expect(page.getByRole("radio", { name: "Mesh" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Try another palette" }).click();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, "style-panel.png") });
+  // the light mesh replaces the black of the plain canvas around the card
+  await expect.poll(() => shown(page, 0, 0, 0, 0.04, 0.04)).toBeGreaterThan(20);
+  await page.getByLabel("Format").selectOption("webm");
+  const out = await save(page, "Save video", "animated");
+  const frame = (at: number) => {
+    const still = join(WORK, "..", "outputs", `animated-${at}.png`);
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", String(at), "-i", out, "-frames:v", "1", still]);
+    return rgba(still);
+  };
+  const a = frame(0.2);
+  const b = frame(2.5);
+  const corner = (img: ReturnType<typeof rgba>) => [0, 1, 2].map((ch) => mean(img, ch, 0, 0, 0.08, 0.08));
+  const moved = corner(a).reduce((d, v, i) => d + Math.abs(v - corner(b)[i]!), 0);
+  expect(moved).toBeGreaterThan(6);
+});
+
 test("auto zoom finds where the action is in a screen recording", async ({ page }) => {
   // a still white screen where only a small dark pointer moves, near the top left
   const screen = join(WORK, "screen.webm");

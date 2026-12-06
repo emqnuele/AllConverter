@@ -53,7 +53,9 @@ import {
   type TextLayer,
   type Watermark,
 } from "@/engine/imageEdit";
+import { SHADERS, defaultLook, shaderDef } from "@/engine/shaderBackdrops";
 import { EMPTY_PER, useImageStudio } from "@/state/imageStudio";
+import { AnimatedBackgrounds, STILL_AT } from "../ShaderBackgrounds";
 import Segmented from "../ui/Segmented";
 import Select from "../ui/Select";
 import Toggle from "../ui/Toggle";
@@ -869,6 +871,13 @@ export function FramePanel() {
         <Dial label="Corners" min={0} max={100} value={f.radius} onChange={(v) => set({ radius: v }, "frame-radius")} unit="%" />
         <Switch label="Shadow" hint="A soft shadow under the picture, on the border." checked={f.shadow} onChange={(shadow) => set({ shadow })} />
       </Section>
+      <AnimatedBackgrounds
+        fill={f.color}
+        look={f.shader}
+        pick={(id, shader) => set({ color: `s:${id}`, shader, padding: f.padding || 8 })}
+        setLook={(patch, key) => setShared((s) => ({ frame: { ...s.frame, shader: { ...(s.frame.shader ?? defaultLook(shaderDef(s.frame.color.slice(2)) ?? SHADERS[0]!)), ...patch } } }), key)}
+        moment={{ value: f.moment ?? STILL_AT, set: (moment) => set({ moment }, "frame-moment") }}
+      />
       <Section title="Fill">
         <div className="flex flex-wrap items-center gap-1.5">
           <button type="button" onClick={() => set({ color: "transparent" })} className={chip(f.color === "transparent")}>

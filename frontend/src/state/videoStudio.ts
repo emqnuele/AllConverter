@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { canonical, categoryOf, extOf, stemOf } from "@/engine/formats";
 import type { Rect } from "@/engine/imageEdit";
 import { FLAT_EQ, type Eq } from "@/engine/audioFx";
+import { SHADERS, defaultLook, type ShaderLook } from "@/engine/shaderBackdrops";
 import { NO_DIP, NO_KEY, NO_LOOK, NO_MOTION, timeMap, type CanvasFill, type ChromaKey, type Dip, type Look, type Motion, type Segment, type VideoLayer, type VideoText } from "@/engine/videoCompose";
 import { NO_HIGHLIGHT, NO_STYLE, type FrameStyle, type Highlight, type Levels, type Track, type Zoom } from "@/engine/videoSmart";
 import type { VideoPreset, VideoToolId } from "@/seo/video";
@@ -29,6 +30,7 @@ export interface VideoSettings {
   crop: Rect | null;
   aspect: number | null;
   fill: CanvasFill;
+  shader: ShaderLook;
   height: number | null;
   /** frames per second of the result, or the source's own */
   fps: number | null;
@@ -73,6 +75,7 @@ const DEFAULTS: VideoSettings = {
   crop: null,
   aspect: null,
   fill: "blur",
+  shader: defaultLook(SHADERS[0]!),
   height: null,
   fps: null,
   look: NO_LOOK,

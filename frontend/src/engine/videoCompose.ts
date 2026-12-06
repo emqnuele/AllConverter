@@ -1,5 +1,6 @@
 // one frame of the edited video, drawn the same way by the live preview and by the encoder so what plays is what saves
 import { applyLayers, applyTexts, type Layer, type Rect, type TextLayer } from "./imageEdit";
+import { defaultLook, paintShader, shaderDef, type ShaderLook } from "./shaderBackdrops";
 import { BACKDROPS, isPlainStyle, trackAt, zoomView, type Backdrop, type FrameStyle, type Highlight, type Track, type Zoom } from "./videoSmart";
 
 export type AnimKind = "none" | "fade" | "left" | "right" | "up" | "down" | "pop" | "spin" | "drop";
@@ -116,7 +117,7 @@ export function poseAt(a: Anim | undefined, from: number, to: number, at: number
 }
 
 /** what shows around the picture: a blur of it, a colour, a gradient by id (`g:`) or a picture by asset key (`i:`) */
-export type CanvasFill = "blur" | "black" | "white" | `#${string}` | `g:${string}` | `i:${string}`;
+export type CanvasFill = "blur" | "black" | "white" | `#${string}` | `g:${string}` | `i:${string}` | `s:${string}`;
 
 /** a slow push or pull over the whole video, like the Ken Burns effect */
 export interface Motion {
@@ -210,6 +211,8 @@ export interface ComposeSpec {
   /** width over height of the finished frame, when the picture is placed on a canvas of its own shape */
   aspect: number | null;
   fill: CanvasFill;
+  /** colours and pace of a moving background, when the fill is one */
+  shader?: ShaderLook;
   look: Look;
   texts: VideoText[];
   /** padding, rounded corners and a shadow around the picture */
@@ -434,7 +437,7 @@ export class Composer {
     const { src, dst, outW, outH } = L;
     const filter = cssFilter(S.look);
     const padded = dst.w < outW - 1 || dst.h < outH - 1;
-    if (padded) this.backdrop(o, base, filter);
+    if (padded) this.backdrop(o, base, filter, outAt);
     // a slow push or pull: the part of the frame that is drawn shrinks or slides over time
     let win: Box = { x: src.x, y: src.y, w: src.w, h: src.h };
     const mo = S.motion;
@@ -570,7 +573,8 @@ export class Composer {
     return [(qx - win.x) / win.w, (qy - win.y) / win.h];
   }
 
-  private backdrop(o: OffscreenCanvasRenderingContext2D, base: OffscreenCanvas, filter: string) {
+  /** `at` is the moment in the finished video, so a moving background flows on across cuts and speed changes */
+  private backdrop(o: OffscreenCanvasRenderingContext2D, base: OffscreenCanvas, filter: string, at: number) {
     const S = this.spec;
     const { src, outW, outH } = this.layout;
     const fill = S.fill;
@@ -606,6 +610,10 @@ export class Composer {
     if (fill.startsWith("g:")) {
       const b = BACKDROPS.find((x) => x.id === fill.slice(2));
       if (b) return paintBackdrop(o, b, outW, outH);
+    }
+    if (fill.startsWith("s:")) {
+      const def = shaderDef(fill.slice(2));
+      if (def) return paintShader(o, def.id, S.shader ?? defaultLook(def), outW, outH, at);
     }
     if (fill.startsWith("i:")) {
       const img = S.assets?.[fill.slice(2)] as (CanvasImageSource & { width: number; height: number }) | undefined;
