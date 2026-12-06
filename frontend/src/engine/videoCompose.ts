@@ -1,5 +1,6 @@
 // one frame of the edited video, drawn the same way by the live preview and by the encoder so what plays is what saves
 import { applyLayers, applyTexts, type Layer, type Rect, type TextLayer } from "./imageEdit";
+import { BACKDROPS, isPlainStyle, trackAt, zoomView, type Backdrop, type FrameStyle, type Highlight, type Track, type Zoom } from "./videoSmart";
 
 export type AnimKind = "none" | "fade" | "left" | "right" | "up" | "down" | "pop" | "spin" | "drop";
 
@@ -114,7 +115,8 @@ export function poseAt(a: Anim | undefined, from: number, to: number, at: number
   return pose;
 }
 
-export type CanvasFill = "blur" | "black" | "white";
+/** what shows around the picture: a blur of it, a colour, a gradient by id (`g:`) or a picture by asset key (`i:`) */
+export type CanvasFill = "blur" | "black" | "white" | `#${string}` | `g:${string}` | `i:${string}`;
 
 /** a slow push or pull over the whole video, like the Ken Burns effect */
 export interface Motion {
@@ -210,6 +212,16 @@ export interface ComposeSpec {
   fill: CanvasFill;
   look: Look;
   texts: VideoText[];
+  /** padding, rounded corners and a shadow around the picture */
+  style?: FrameStyle;
+  zooms?: Zoom[];
+  /** seconds each zoom takes to arrive and leave */
+  zoomEase?: number;
+  /** smears the picture along fast zoom moves, like a real camera */
+  zoomBlur?: boolean;
+  /** where the action is, for zooms that follow it and the highlight */
+  track?: Track | null;
+  highlight?: Highlight;
 }
 
 export interface Layout {
@@ -226,7 +238,7 @@ export interface Layout {
 const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
 
 /** Sizes for a source of w × h, capped at a height when one is given. */
-export function layoutFor(w: number, h: number, spec: Pick<ComposeSpec, "rotate" | "crop" | "aspect">, height: number | null): Layout {
+export function layoutFor(w: number, h: number, spec: Pick<ComposeSpec, "rotate" | "crop" | "aspect" | "style">, height: number | null): Layout {
   const turned = spec.rotate === 90 || spec.rotate === 270;
   const turnW = turned ? h : w;
   const turnH = turned ? w : h;
@@ -242,7 +254,8 @@ export function layoutFor(w: number, h: number, spec: Pick<ComposeSpec, "rotate"
   }
   const outH = even(height && height < frameH ? height : frameH);
   const outW = even((frameW * outH) / frameH);
-  const k = Math.min(outW / src.w, outH / src.h);
+  const pad = spec.style?.padding ? (Math.min(20, spec.style.padding) / 100) * Math.min(outW, outH) : 0;
+  const k = Math.min((outW - pad * 2) / src.w, (outH - pad * 2) / src.h);
   const dw = src.w * k;
   const dh = src.h * k;
   return { turnW, turnH, src, outW, outH, dst: { x: (outW - dw) / 2, y: (outH - dh) / 2, w: dw, h: dh } };
@@ -318,6 +331,67 @@ export function keyPixels(img: ImageData, key: ChromaKey) {
   }
 }
 
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function roundPath(o: OffscreenCanvasRenderingContext2D, b: Box, r: number) {
+  o.beginPath();
+  // older safari has no roundRect
+  if (typeof o.roundRect === "function") return o.roundRect(b.x, b.y, b.w, b.h, r);
+  const rr = Math.min(r, b.w / 2, b.h / 2);
+  o.moveTo(b.x + rr, b.y);
+  o.arcTo(b.x + b.w, b.y, b.x + b.w, b.y + b.h, rr);
+  o.arcTo(b.x + b.w, b.y + b.h, b.x, b.y + b.h, rr);
+  o.arcTo(b.x, b.y + b.h, b.x, b.y, rr);
+  o.arcTo(b.x, b.y, b.x + b.w, b.y, rr);
+  o.closePath();
+}
+
+/** A gradient backdrop drawn the way its css preview looks. */
+export function paintBackdrop(o: OffscreenCanvasRenderingContext2D, b: Backdrop, w: number, h: number) {
+  const a = (b.angle * Math.PI) / 180;
+  const dx = Math.sin(a);
+  const dy = -Math.cos(a);
+  const len = Math.abs(w * dx) + Math.abs(h * dy);
+  const g = o.createLinearGradient(w / 2 - (dx * len) / 2, h / 2 - (dy * len) / 2, w / 2 + (dx * len) / 2, h / 2 + (dy * len) / 2);
+  b.stops.forEach((c, i) => g.addColorStop(i / Math.max(1, b.stops.length - 1), c));
+  o.fillStyle = g;
+  o.fillRect(0, 0, w, h);
+  if (b.glow) {
+    const r = Math.hypot(w * 0.85, h * 0.85) * 0.55;
+    const glow = o.createRadialGradient(w * 0.85, h * 0.15, 0, w * 0.85, h * 0.15, r);
+    glow.addColorStop(0, `${b.glow}66`);
+    glow.addColorStop(1, `${b.glow}00`);
+    o.fillStyle = glow;
+    o.fillRect(0, 0, w, h);
+  }
+}
+
+/** A point of the upright source, in fractions, as pixels of the turned frame. */
+export function turnPoint(spec: Pick<ComposeSpec, "rotate" | "flipH" | "flipV">, w: number, h: number, layout: Pick<Layout, "turnW" | "turnH">, fx: number, fy: number): [number, number] {
+  const px = fx * w - w / 2;
+  const py = fy * h - h / 2;
+  const a = (spec.rotate * Math.PI) / 180;
+  const c = Math.round(Math.cos(a));
+  const s = Math.round(Math.sin(a));
+  let rx = px * c - py * s;
+  let ry = px * s + py * c;
+  if (spec.flipH) rx = -rx;
+  if (spec.flipV) ry = -ry;
+  return [rx + layout.turnW / 2, ry + layout.turnH / 2];
+}
+
+/** A point of the upright source as fractions of the kept, framed picture. */
+export function framedPoint(spec: Pick<ComposeSpec, "rotate" | "flipH" | "flipV" | "crop" | "aspect">, w: number, h: number, fx: number, fy: number): [number, number] {
+  const L = layoutFor(w, h, spec, null);
+  const [qx, qy] = turnPoint(spec, w, h, L, fx, fy);
+  return [Math.min(1, Math.max(0, (qx - L.src.x) / L.src.w)), Math.min(1, Math.max(0, (qy - L.src.y) / L.src.h))];
+}
+
 /**
  * Draws frames for one layout, reusing its canvases between frames.
  * `paint` draws the source, already upright as the player shows it, filling w × h.
@@ -360,34 +434,9 @@ export class Composer {
     const { src, dst, outW, outH } = L;
     const filter = cssFilter(S.look);
     const padded = dst.w < outW - 1 || dst.h < outH - 1;
-    if (padded) {
-      if (S.fill === "blur") {
-        const k = Math.max(outW / src.w, outH / src.h);
-        const cw = outW / k;
-        const ch = outH / k;
-        const sx = src.x + (src.w - cw) / 2;
-        const sy = src.y + (src.h - ch) / 2;
-        if (this.canFilter) {
-          o.filter = `${filter === "none" ? "" : filter} blur(${Math.round(Math.max(outW, outH) / 40)}px) brightness(0.75)`;
-          // drawn a little past the edges so the blur has no light rim
-          const m = Math.max(outW, outH) / 20;
-          o.drawImage(base, sx, sy, cw, ch, -m, -m, outW + m * 2, outH + m * 2);
-          o.filter = "none";
-        } else {
-          // shrinking to a few pixels and back is a blur that works in every browser
-          this.tiny ??= new OffscreenCanvas(16, Math.max(2, Math.round((16 * outH) / outW)));
-          this.tiny.getContext("2d")!.drawImage(base, sx, sy, cw, ch, 0, 0, this.tiny.width, this.tiny.height);
-          o.drawImage(this.tiny, 0, 0, outW, outH);
-          o.fillStyle = "rgb(0 0 0 / 0.3)";
-          o.fillRect(0, 0, outW, outH);
-        }
-      } else {
-        o.fillStyle = S.fill === "white" ? "#ffffff" : "#000000";
-        o.fillRect(0, 0, outW, outH);
-      }
-    }
+    if (padded) this.backdrop(o, base, filter);
     // a slow push or pull: the part of the frame that is drawn shrinks or slides over time
-    let [sx, sy, sw2, sh2] = [src.x, src.y, src.w, src.h];
+    let win: Box = { x: src.x, y: src.y, w: src.w, h: src.h };
     const mo = S.motion;
     if (mo && !isNoMotion(mo) && S.total && S.total > 0) {
       const k = Math.max(0, Math.min(1, outAt / S.total));
@@ -396,14 +445,33 @@ export class Composer {
       const zoom = Math.max(1, mo.zoomFrom + (mo.zoomTo - mo.zoomFrom) * e);
       const px = mo.panFromX + (mo.panToX - mo.panFromX) * e;
       const py = mo.panFromY + (mo.panToY - mo.panFromY) * e;
-      sw2 = src.w / zoom;
-      sh2 = src.h / zoom;
-      sx = src.x + (src.w - sw2) / 2 + (px * (src.w - sw2)) / 2;
-      sy = src.y + (src.h - sh2) / 2 + (py * (src.h - sh2)) / 2;
+      const w = src.w / zoom;
+      const h = src.h / zoom;
+      win = { x: src.x + (src.w - w) / 2 + (px * (src.w - w)) / 2, y: src.y + (src.h - h) / 2 + (py * (src.h - h)) / 2, w, h };
+    }
+    const view = this.zoomed(win, at);
+    const card = padded && !isPlainStyle(S.style);
+    const radius = card ? (Math.min(100, S.style!.radius) / 100) * 0.12 * Math.min(dst.w, dst.h) : 0;
+    if (card && S.style!.shadow > 0) this.shadow(o, radius);
+    o.save();
+    if (radius > 0.5) {
+      roundPath(o, dst, radius);
+      o.clip();
     }
     if (filter !== "none") o.filter = filter;
-    if (S.key?.enabled) this.drawKeyed(o, base, [sx, sy, sw2, sh2], dst, S.key);
-    else o.drawImage(base, sx, sy, sw2, sh2, dst.x, dst.y, dst.w, dst.h);
+    if (S.key?.enabled) this.drawKeyed(o, base, [view.x, view.y, view.w, view.h], dst, S.key);
+    else {
+      o.drawImage(base, view.x, view.y, view.w, view.h, dst.x, dst.y, dst.w, dst.h);
+      // earlier windows of a fast zoom laid over the frame at equal weight, which smears it along the move
+      if (S.zoomBlur && S.zooms?.length) {
+        const trail = [1, 2, 3].map((j) => this.zoomed(win, at - j / 120)).filter((w) => Math.abs(w.w - view.w) / view.w > 0.004 || Math.hypot(w.x - view.x, w.y - view.y) / view.w > 0.004);
+        trail.forEach((w, j) => {
+          o.globalAlpha = 1 / (j + 2);
+          o.drawImage(base, w.x, w.y, w.w, w.h, dst.x, dst.y, dst.w, dst.h);
+        });
+        o.globalAlpha = 1;
+      }
+    }
     o.filter = "none";
 
     const l = S.look;
@@ -434,6 +502,8 @@ export class Composer {
       o.fillStyle = grad;
       o.fillRect(dst.x, dst.y, dst.w, dst.h);
     }
+    this.highlight(o, view, at);
+    o.restore();
 
     if (S.layers?.length) {
       const live = S.layers.flatMap((l) => {
@@ -478,6 +548,123 @@ export class Composer {
         o.fillRect(0, 0, outW, outH);
       }
     }
+  }
+
+  /** The window after any zoom at a moment, inside `win`. */
+  private zoomed(win: Box, at: number): Box {
+    const S = this.spec;
+    if (!S.zooms?.length) return win;
+    const v = zoomView(S.zooms, S.zoomEase ?? 0.7, (z, t) => this.spot(z, t, win), at);
+    if (v.scale <= 1.0005) return win;
+    const w = win.w / v.scale;
+    const h = win.h / v.scale;
+    return { x: win.x + v.x * win.w - w / 2, y: win.y + v.y * win.h - h / 2, w, h };
+  }
+
+  /** Where a zoom looks: its own spot, or the smoothed action when it follows. */
+  private spot(z: Zoom, at: number, win: Box): [number, number] {
+    const tr = this.spec.track;
+    if (!z.follow || !tr) return [z.x, z.y];
+    const p = trackAt(tr, at);
+    const [qx, qy] = turnPoint(this.spec, this.srcW, this.srcH, this.layout, p.cx, p.cy);
+    return [(qx - win.x) / win.w, (qy - win.y) / win.h];
+  }
+
+  private backdrop(o: OffscreenCanvasRenderingContext2D, base: OffscreenCanvas, filter: string) {
+    const S = this.spec;
+    const { src, outW, outH } = this.layout;
+    const fill = S.fill;
+    if (fill === "blur") {
+      const k = Math.max(outW / src.w, outH / src.h);
+      const cw = outW / k;
+      const ch = outH / k;
+      const sx = src.x + (src.w - cw) / 2;
+      const sy = src.y + (src.h - ch) / 2;
+      if (this.canFilter) {
+        o.filter = `${filter === "none" ? "" : filter} blur(${Math.round(Math.max(outW, outH) / 40)}px) brightness(0.75)`;
+        // drawn a little past the edges so the blur has no light rim
+        const m = Math.max(outW, outH) / 20;
+        o.drawImage(base, sx, sy, cw, ch, -m, -m, outW + m * 2, outH + m * 2);
+        o.filter = "none";
+      } else {
+        // shrinking to a few pixels and back is a blur that works in every browser
+        this.tiny ??= new OffscreenCanvas(16, Math.max(2, Math.round((16 * outH) / outW)));
+        this.tiny.getContext("2d")!.drawImage(base, sx, sy, cw, ch, 0, 0, this.tiny.width, this.tiny.height);
+        o.drawImage(this.tiny, 0, 0, outW, outH);
+        o.fillStyle = "rgb(0 0 0 / 0.3)";
+        o.fillRect(0, 0, outW, outH);
+      }
+      return;
+    }
+    if (fill.startsWith("g:")) {
+      const b = BACKDROPS.find((x) => x.id === fill.slice(2));
+      if (b) return paintBackdrop(o, b, outW, outH);
+    }
+    if (fill.startsWith("i:")) {
+      const img = S.assets?.[fill.slice(2)] as (CanvasImageSource & { width: number; height: number }) | undefined;
+      if (img?.width) {
+        const k = Math.max(outW / img.width, outH / img.height);
+        o.drawImage(img, (outW - img.width * k) / 2, (outH - img.height * k) / 2, img.width * k, img.height * k);
+        return;
+      }
+    }
+    o.fillStyle = fill === "white" ? "#ffffff" : fill.startsWith("#") ? fill : "#000000";
+    o.fillRect(0, 0, outW, outH);
+  }
+
+  private shadow(o: OffscreenCanvasRenderingContext2D, radius: number) {
+    const { dst, outW, outH } = this.layout;
+    const k = Math.min(100, this.spec.style!.shadow) / 100;
+    o.save();
+    o.shadowColor = `rgb(0 0 0 / ${0.22 + 0.38 * k})`;
+    o.shadowBlur = k * 0.07 * Math.min(outW, outH);
+    o.shadowOffsetY = o.shadowBlur * 0.35;
+    o.fillStyle = "#000000";
+    roundPath(o, dst, radius);
+    o.fill();
+    o.restore();
+  }
+
+  /** A halo, ring or spotlight where the action is, fading out when nothing moves. */
+  private highlight(o: OffscreenCanvasRenderingContext2D, view: Box, at: number) {
+    const { highlight: h, track: tr } = this.spec;
+    if (!h || h.kind === "none" || !tr) return;
+    const p = trackAt(tr, at);
+    if (p.live < 0.02) return;
+    const { dst, src } = this.layout;
+    const [qx, qy] = turnPoint(this.spec, this.srcW, this.srcH, this.layout, p.x, p.y);
+    const X = dst.x + ((qx - view.x) / view.w) * dst.w;
+    const Y = dst.y + ((qy - view.y) / view.h) * dst.h;
+    // grows with the zoom, like the pointer it surrounds
+    const r = (Math.max(10, h.size) / 100) * 0.07 * Math.min(dst.w, dst.h) * (src.w / view.w);
+    const [cr, cg, cb] = hexToRgb(h.color);
+    const tint = (a: number) => `rgb(${cr} ${cg} ${cb} / ${a * p.live})`;
+    o.save();
+    if (h.kind === "spotlight") {
+      const g = o.createRadialGradient(X, Y, r * 0.9, X, Y, r * 2.4);
+      g.addColorStop(0, "rgb(0 0 0 / 0)");
+      g.addColorStop(1, `rgb(0 0 0 / ${0.6 * p.live})`);
+      o.fillStyle = g;
+      o.fillRect(dst.x, dst.y, dst.w, dst.h);
+    } else if (h.kind === "halo") {
+      const g = o.createRadialGradient(X, Y, 0, X, Y, r);
+      g.addColorStop(0, tint(0.5));
+      g.addColorStop(0.6, tint(0.28));
+      g.addColorStop(1, tint(0));
+      o.fillStyle = g;
+      o.beginPath();
+      o.arc(X, Y, r, 0, Math.PI * 2);
+      o.fill();
+    } else {
+      o.fillStyle = tint(0.14);
+      o.strokeStyle = tint(0.9);
+      o.lineWidth = Math.max(1.5, r * 0.1);
+      o.beginPath();
+      o.arc(X, Y, r * 0.7, 0, Math.PI * 2);
+      o.fill();
+      o.stroke();
+    }
+    o.restore();
   }
 
   private fg: OffscreenCanvas | null = null;

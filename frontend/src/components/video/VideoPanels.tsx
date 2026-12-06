@@ -9,6 +9,7 @@ import { ColorField, Note, Row, Switch } from "../pdf/panels/ui";
 import Select from "../ui/Select";
 import { Effects, newLayer } from "../image/LayersPanel";
 import { parseCaptions, toSrt } from "@/engine/captions";
+import { SmartCut } from "./SmartPanels";
 import { clock } from "./time";
 
 const iconBtn = "press flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sunken text-[0.78rem] font-medium text-ink-2 hover:text-ink";
@@ -51,7 +52,7 @@ function AnimSection({ anim, x, y, rotate, onChange }: { anim: Anim | undefined;
 
 /* ------------------------------------------------------------------ cut */
 
-export function CutPanel({ now, duration, isVideo, onJoin, busy }: { now: number; duration: number; isVideo: boolean; onJoin(): void; busy: boolean }) {
+export function CutPanel({ now, duration, isVideo, hasAudio, onJoin, busy }: { now: number; duration: number; isVideo: boolean; hasAudio: boolean; onJoin(): void; busy: boolean }) {
   const s = useVideoStudio((st) => st.s);
   const set = useVideoStudio((st) => st.set);
   const split = useVideoStudio((st) => st.split);
@@ -76,6 +77,7 @@ export function CutPanel({ now, duration, isVideo, onJoin, busy }: { now: number
           <Trash2 className="h-4 w-4" /> Delete
         </button>
       </div>
+      {hasAudio && <SmartCut duration={duration} />}
       {isVideo && (
         <Section title="Join">
           <button type="button" disabled={busy} onClick={onJoin} className={`${iconBtn} w-full disabled:opacity-40`}>
