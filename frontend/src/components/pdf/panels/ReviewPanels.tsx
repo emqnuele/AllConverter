@@ -136,7 +136,7 @@ export function OcrPanel() {
       >
         Make searchable
       </Apply>
-      <Note>Each page is read by Tesseract on the server and gets an invisible text layer. The file is deleted right after.</Note>
+      <Note>Only scanned pages are read, by Tesseract on the server; pages with real text stay as they are. Nothing changes how the pages look. The file is deleted right after.</Note>
     </>
   );
 }
