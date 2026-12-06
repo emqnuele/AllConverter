@@ -63,7 +63,7 @@ AllConverter is a free web app that converts and compresses files. Most conversi
 - AI tools, running in the browser: remove the background from photos (transparent, a solid colour or blurred) and remove background noise from audio and video recordings
 - PDF tools: merge, split, organize, rotate, delete and extract pages, edit, sign, redact, fill forms, watermark, page numbers, crop, page size, pages per sheet, metadata, repair, flatten, extract images, compress, password protect and unlock, PDF to PowerPoint, PDF to Excel, scan to PDF with the camera, compare two versions, OCR, and summarize or translate with the AI model built into the browser
 - Image editor, in the browser: resize, crop, rotate and flip, straighten, filters and colour adjustments, watermark, blur or pixelate faces and plates, remove EXIF and GPS data, for one photo or a whole batch
-- Video and audio editor, in the browser: trim, crop, rotate, resize, mute, change volume, fade in and out, extract audio
+- Video and audio editor, in the browser: trim, crop, rotate, resize, brightness, contrast and saturation, mute, change volume, fade in and out, extract audio
 
 ## Pages
 
