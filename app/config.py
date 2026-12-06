@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     # mirrored language models for the browser translator; safe to delete, they come back on demand
     TRANSLATIONS_DIR: Path = _BASE_DIR / "translations"
 
+    # the address pages are canonical at, the same one the frontend build writes into its links
+    PUBLIC_URL: str = "https://allconverter.emqnuele.dev"
+
     MAX_FILE_SIZE: int = 1024 * 1024 * 1024  # 1 GiB
     # 0 means one worker per cpu core
     MAX_WORKERS: int = 0

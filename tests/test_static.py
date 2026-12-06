@@ -18,6 +18,8 @@ def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     (dist / "index.html").write_text("<!doctype html><title>home</title>")
     (dist / "pdf" / "index.html").write_text("<!doctype html><title>pdf</title>")
     (dist / "404.html").write_text("<!doctype html><title>missing</title>")
+    (dist / "index.md").write_text("# Convert anything\n")
+    (dist / "pdf.md").write_text("# PDF tools\n")
     js = b"console.log('hello');" * 200
     (dist / "assets" / "app-1234.js").write_bytes(js)
     (dist / "assets" / "app-1234.js.gz").write_bytes(gzip.compress(js))
@@ -65,3 +67,41 @@ def test_api_requires_header(site: TestClient, monkeypatch: pytest.MonkeyPatch) 
     assert site.get("/api/capabilities", headers={"X-Forwarded-For": "127.0.0.1"}).status_code == 403
     ok = site.get("/api/capabilities", headers={"X-Requested-With": settings.INTERNAL_HEADER_VALUE})
     assert ok.status_code == 200
+
+
+def test_markdown_copy_by_address(site: TestClient) -> None:
+    resp = site.get("/pdf.md")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "text/markdown; charset=utf-8"
+    assert resp.headers["x-robots-tag"] == "noindex"
+    assert resp.headers["link"] == '<https://allconverter.emqnuele.dev/pdf>; rel="canonical"'
+    assert resp.text.startswith("# PDF tools")
+    assert "allconverter.emqnuele.dev/>" in site.get("/index.md").headers["link"]
+
+
+@pytest.mark.parametrize(
+    ("accept", "markdown"),
+    [
+        ("text/markdown", True),
+        ("text/markdown, text/html;q=0.9", True),
+        ("text/html, text/markdown", False),
+        ("text/html;q=0.5, text/markdown;q=0.8", True),
+        ("text/markdown;q=0", False),
+        ("text/html,application/xhtml+xml,*/*;q=0.8", False),
+        ("", False),
+    ],
+)
+def test_markdown_by_negotiation(site: TestClient, accept: str, markdown: bool) -> None:
+    resp = site.get("/pdf", headers={"Accept": accept})
+    assert resp.status_code == 200
+    assert "Accept" in resp.headers["vary"]
+    if markdown:
+        assert resp.headers["content-type"].startswith("text/markdown")
+        assert resp.text.startswith("# PDF tools")
+    else:
+        assert resp.headers["content-type"].startswith("text/html")
+        assert resp.headers["link"] == '</pdf.md>; rel="alternate"; type="text/markdown"'
+
+
+def test_home_negotiates_too(site: TestClient) -> None:
+    assert site.get("/", headers={"Accept": "text/markdown"}).text.startswith("# Convert anything")

@@ -24,7 +24,7 @@ logging.basicConfig(level=settings.LOG_LEVEL, format=settings.LOG_FORMAT)
 logger = logging.getLogger("allconverter")
 
 # the slim image has no /etc/mime.types, and wasm streaming compilation requires the exact type
-for _type, _ext in (("application/wasm", ".wasm"), ("text/javascript", ".mjs"), ("application/manifest+json", ".webmanifest")):
+for _type, _ext in (("application/wasm", ".wasm"), ("text/javascript", ".mjs"), ("application/manifest+json", ".webmanifest"), ("text/markdown", ".md")):
     mimetypes.add_type(_type, _ext)
 
 CSP = "; ".join(
@@ -144,25 +144,61 @@ def _cache_control(rel: str) -> str:
     return "public, max-age=86400"
 
 
+def _markdown_path(page_path: str) -> str:
+    return "/index.md" if page_path in {"", "/"} else page_path.rstrip("/") + ".md"
+
+
+def _markdown_headers(rel: str) -> dict[str, str]:
+    page = "/" if rel == "index.md" else "/" + rel.removesuffix(".md")
+    # the html page is the one to index; the copy points back to it
+    return {"X-Robots-Tag": "noindex", "Link": f'<{settings.PUBLIC_URL.rstrip("/")}{page}>; rel="canonical"'}
+
+
+def _prefers_markdown(accept: str) -> bool:
+    """True when the client ranks text/markdown above text/html, by q value and then by order."""
+    best: dict[str, tuple[float, int]] = {}
+    for index, part in enumerate(accept.split(",")):
+        media, *params = (p.strip() for p in part.split(";"))
+        q = 1.0
+        for param in params:
+            key, _, value = param.partition("=")
+            if key.strip() == "q":
+                try:
+                    q = float(value)
+                except ValueError:
+                    q = 0.0
+        if media in {"text/markdown", "text/html"}:
+            best[media] = max(best.get(media, (0.0, 0)), (q, -index))
+    markdown = best.get("text/markdown")
+    return markdown is not None and markdown[0] > 0 and markdown > best.get("text/html", (0.0, -(10**6)))
+
+
 def _mount_frontend(app: FastAPI) -> None:
     dist = settings.FRONTEND_DIST.resolve()
     if not (dist / "index.html").exists():
         logger.info("frontend build not found, serving the api only")
         return
 
-    def send(request: Request, path: Path, status: int = 200) -> FileResponse:
+    def send(request: Request, path: Path, status: int = 200, headers: dict[str, str] | None = None) -> FileResponse:
         rel = path.relative_to(dist).as_posix()
-        headers = {"Cache-Control": _cache_control(rel)}
+        headers = {"Cache-Control": _cache_control(rel)} | (headers or {})
         media_type = mimetypes.guess_type(path.name)[0]
+        if media_type in {"text/markdown", "text/plain"}:
+            media_type += "; charset=utf-8"
         accepted = request.headers.get("accept-encoding", "")
         # the build writes .br and .gz siblings; compressing per request would cost cpu on every hit
+        def vary_on_encoding() -> None:
+            given = [v.strip() for v in headers.get("Vary", "").split(",") if v.strip()]
+            headers["Vary"] = ", ".join(dict.fromkeys([*given, "Accept-Encoding"]))
+
         for encoding, suffix in (("br", ".br"), ("gzip", ".gz")):
             compressed = path.with_name(path.name + suffix)
             if encoding in accepted and compressed.is_file():
-                headers |= {"Content-Encoding": encoding, "Vary": "Accept-Encoding"}
+                headers["Content-Encoding"] = encoding
+                vary_on_encoding()
                 return FileResponse(compressed, status_code=status, headers=headers, media_type=media_type)
         if any(path.with_name(path.name + s).is_file() for s in (".br", ".gz")):
-            headers["Vary"] = "Accept-Encoding"
+            vary_on_encoding()
         return FileResponse(path, status_code=status, headers=headers, media_type=media_type)
 
     @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
@@ -176,10 +212,19 @@ def _mount_frontend(app: FastAPI) -> None:
         if not candidate.is_relative_to(dist):
             raise HTTPException(status_code=404)
         if candidate.is_file():
+            if candidate.suffix == ".md":
+                return send(request, candidate, headers=_markdown_headers(full_path))
             return send(request, candidate)
         page = candidate / "index.html"
         if page.is_file():
-            return send(request, page)
+            page_path = "/" + full_path
+            twin = dist / _markdown_path(page_path).lstrip("/")
+            if not twin.is_file():
+                return send(request, page)
+            if _prefers_markdown(request.headers.get("accept", "")):
+                return send(request, twin, headers=_markdown_headers(twin.relative_to(dist).as_posix()) | {"Vary": "Accept"})
+            # the same address serves markdown to agents that ask for it, so caches must keep the two apart
+            return send(request, page, headers={"Vary": "Accept", "Link": f'<{_markdown_path(page_path)}>; rel="alternate"; type="text/markdown"'})
         return send(request, dist / "404.html", 404) if (dist / "404.html").exists() else send(request, dist / "index.html", 404)
 
 
