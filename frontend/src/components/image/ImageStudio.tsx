@@ -86,7 +86,7 @@ const RAIL: RailItem[][] = [
     { id: "filters", label: "Filters", hint: "One-click looks", icon: Palette, key: "f" },
   ],
   [
-    { id: "retouch", label: "Retouch", hint: "Heal, clone, blur, dodge and burn with a brush", icon: Bandage, key: "j" },
+    { id: "retouch", label: "Retouch", hint: "Heal, clone, smudge, liquify, dodge and burn with a brush", icon: Bandage, key: "j" },
     { id: "layers", label: "Layers", hint: "Images, shapes and gradients with blend modes", icon: LayersIcon, key: "l" },
     { id: "text", label: "Text", hint: "Titles, captions and labels", icon: Type, key: "t" },
     { id: "draw", label: "Draw", hint: "Arrows, shapes and highlights", icon: PenLine, key: "d" },

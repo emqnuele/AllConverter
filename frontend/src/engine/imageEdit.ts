@@ -225,7 +225,7 @@ export interface Layer {
   strokeWidth: number;
 }
 
-export type RetouchKind = "heal" | "clone" | "blur" | "dodge" | "burn";
+export type RetouchKind = "heal" | "clone" | "blur" | "dodge" | "burn" | "smudge" | "sharpen" | "saturate" | "desaturate" | "push" | "bloat" | "pucker";
 
 /** A brush stroke that repairs or touches up the photo itself, in fractions of the straightened picture. */
 export interface Retouch {
@@ -942,11 +942,174 @@ function healOffset(c: Canvas, box: { x: number; y: number; w: number; h: number
   return best;
 }
 
-/** Heal, clone, blur, dodge and burn strokes, applied in order to the straightened photo. */
+/** Bilinear read of one pixel from RGBA data; outside the picture the nearest edge pixel is used. */
+function sampleAt(d: Uint8ClampedArray, w: number, h: number, x: number, y: number, out: number[]) {
+  const fx = Math.max(0, Math.min(w - 1, x));
+  const fy = Math.max(0, Math.min(h - 1, y));
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const x1 = Math.min(w - 1, x0 + 1);
+  const y1 = Math.min(h - 1, y0 + 1);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  for (let c = 0; c < 4; c++) {
+    const a = d[(y0 * w + x0) * 4 + c]! * (1 - tx) + d[(y0 * w + x1) * 4 + c]! * tx;
+    const b = d[(y1 * w + x0) * 4 + c]! * (1 - tx) + d[(y1 * w + x1) * 4 + c]! * tx;
+    out[c] = a * (1 - ty) + b * ty;
+  }
+}
+
+/** Where along a stroke to stamp: points spaced a fraction of the radius apart, with the movement at each. */
+function strokeSteps(r: Retouch, W: number, H: number, rad2: number): { x: number; y: number; mx: number; my: number }[] {
+  const step = Math.max(1, rad2 * 0.2);
+  const pts = r.points.map((p) => [p[0] * W, p[1] * H] as [number, number]);
+  const out: { x: number; y: number; mx: number; my: number }[] = [{ x: pts[0]![0], y: pts[0]![1], mx: 0, my: 0 }];
+  for (let i = 1; i < pts.length; i++) {
+    const dx = pts[i]![0] - pts[i - 1]![0];
+    const dy = pts[i]![1] - pts[i - 1]![1];
+    const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / step));
+    for (let k = 1; k <= n; k++) out.push({ x: pts[i - 1]![0] + (dx * k) / n, y: pts[i - 1]![1] + (dy * k) / n, mx: dx / n, my: dy / n });
+    if (out.length > 1500) break;
+  }
+  return out;
+}
+
+/**
+ * Liquify: the pixels under the brush are moved rather than painted over.
+ * Push drags them along the stroke; bloat swells them away from the brush centre; pucker pulls them in.
+ */
+function liquify(c: Canvas, r: Retouch) {
+  const W = c.width;
+  const H = c.height;
+  const rad2 = (r.size * Math.min(W, H)) / 2;
+  if (rad2 < 1 || !r.points.length) return;
+  const steps = strokeSteps(r, W, H, rad2);
+  const xs = steps.map((s) => s.x);
+  const ys = steps.map((s) => s.y);
+  const x0 = Math.max(0, Math.floor(Math.min(...xs) - rad2 - 1));
+  const y0 = Math.max(0, Math.floor(Math.min(...ys) - rad2 - 1));
+  const x1 = Math.min(W, Math.ceil(Math.max(...xs) + rad2 + 1));
+  const y1 = Math.min(H, Math.ceil(Math.max(...ys) + rad2 + 1));
+  const bw = x1 - x0;
+  const bh = y1 - y0;
+  if (bw < 2 || bh < 2) return;
+  const x = ctx2d(c);
+  let cur = x.getImageData(x0, y0, bw, bh);
+  const inner = Math.min(0.95, r.hardness / 100);
+  const px = [0, 0, 0, 0];
+  const k = r.strength / 100;
+  for (const s of steps) {
+    if (r.kind === "push" && !s.mx && !s.my) continue;
+    const next = new ImageData(new Uint8ClampedArray(cur.data), bw, bh);
+    const cx = s.x - x0;
+    const cy = s.y - y0;
+    const ya = Math.max(0, Math.floor(cy - rad2));
+    const yb = Math.min(bh - 1, Math.ceil(cy + rad2));
+    const xa = Math.max(0, Math.floor(cx - rad2));
+    const xb = Math.min(bw - 1, Math.ceil(cx + rad2));
+    for (let yy = ya; yy <= yb; yy++) {
+      for (let xx = xa; xx <= xb; xx++) {
+        const dist = Math.hypot(xx - cx, yy - cy) / rad2;
+        if (dist >= 1) continue;
+        // a smooth falloff, flat in the middle for a hard brush
+        const t = dist <= inner ? 1 : 1 - (dist - inner) / (1 - inner);
+        const f = t * t * (3 - 2 * t);
+        let sx: number;
+        let sy: number;
+        if (r.kind === "push") {
+          sx = xx - s.mx * f * k;
+          sy = yy - s.my * f * k;
+        } else {
+          const amt = 0.12 * k * f;
+          const sc = r.kind === "bloat" ? 1 - amt : 1 + amt;
+          sx = cx + (xx - cx) * sc;
+          sy = cy + (yy - cy) * sc;
+        }
+        sampleAt(cur.data, bw, bh, sx, sy, px);
+        const o = (yy * bw + xx) * 4;
+        next.data[o] = px[0]!;
+        next.data[o + 1] = px[1]!;
+        next.data[o + 2] = px[2]!;
+        next.data[o + 3] = px[3]!;
+      }
+    }
+    cur = next;
+  }
+  x.putImageData(cur, x0, y0);
+}
+
+/** Smudge: a patch of the picture is carried along the stroke, like dragging a finger through wet paint. */
+function smudge(c: Canvas, r: Retouch) {
+  const W = c.width;
+  const H = c.height;
+  const rad2 = (r.size * Math.min(W, H)) / 2;
+  if (rad2 < 1 || r.points.length < 2) return;
+  const steps = strokeSteps(r, W, H, rad2);
+  const d = Math.max(2, Math.ceil(rad2 * 2));
+  const x = ctx2d(c);
+  const carry = canvas(d, d);
+  const cx = ctx2d(carry);
+  const stamp = canvas(d, d);
+  const sx = ctx2d(stamp);
+  const inner = Math.min(0.95, r.hardness / 100);
+  const fade = (k: number) => {
+    const g = sx.createRadialGradient(d / 2, d / 2, (d / 2) * inner, d / 2, d / 2, d / 2);
+    g.addColorStop(0, `rgb(0 0 0 / ${k})`);
+    g.addColorStop(1, "rgb(0 0 0 / 0)");
+    return g;
+  };
+  const s0 = steps[0]!;
+  cx.drawImage(c, s0.x - d / 2, s0.y - d / 2, d, d, 0, 0, d, d);
+  const strength = Math.max(0.1, r.strength / 100);
+  for (let i = 1; i < steps.length; i++) {
+    const s = steps[i]!;
+    sx.globalCompositeOperation = "source-over";
+    sx.clearRect(0, 0, d, d);
+    sx.drawImage(carry, 0, 0);
+    sx.globalCompositeOperation = "destination-in";
+    sx.fillStyle = fade(strength);
+    sx.fillRect(0, 0, d, d);
+    x.drawImage(stamp, s.x - d / 2, s.y - d / 2);
+    // pick up what is under the brush now, mixed with what it already carries, so the smear thins out
+    cx.globalAlpha = 0.55;
+    cx.drawImage(c, s.x - d / 2, s.y - d / 2, d, d, 0, 0, d, d);
+    cx.globalAlpha = 1;
+  }
+}
+
+/** Per-pixel brushes: the region under the brush is processed whole, then blended in through the brush mask. */
+function paintPixels(layer: Canvas, kind: RetouchKind, strength: number) {
+  const lx = ctx2d(layer);
+  const img = lx.getImageData(0, 0, layer.width, layer.height);
+  if (kind === "sharpen") {
+    sharpenPixels(img, 180);
+    sharpenPixels(img, 120);
+  } else {
+    const f = kind === "saturate" ? 1 + (strength / 100) * 0.9 : 1 - (strength / 100) * 0.9;
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const g = 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
+      d[i] = g + (d[i]! - g) * f;
+      d[i + 1] = g + (d[i + 1]! - g) * f;
+      d[i + 2] = g + (d[i + 2]! - g) * f;
+    }
+  }
+  lx.putImageData(img, 0, 0);
+}
+
+/** Every retouch brush, applied in order to the straightened photo. */
 export function applyRetouch(c: Canvas, list: Retouch[]) {
   const W = c.width;
   const H = c.height;
   for (const r of list) {
+    if (r.kind === "push" || r.kind === "bloat" || r.kind === "pucker") {
+      liquify(c, r);
+      continue;
+    }
+    if (r.kind === "smudge") {
+      smudge(c, r);
+      continue;
+    }
     const built = brushMask(r, W, H);
     if (!built) continue;
     const { mask, box } = built;
@@ -969,6 +1132,9 @@ export function applyRetouch(c: Canvas, list: Retouch[]) {
       ctx2d(big).drawImage(c, box.x - pad, box.y - pad, big.width, big.height, 0, 0, big.width, big.height);
       const soft = blurredCopy(big, 0, 0, big.width, big.height, Math.max(1.5, rad2 * 0.18));
       lx.drawImage(soft, pad, pad, box.w, box.h, 0, 0, box.w, box.h);
+    } else if (r.kind === "sharpen" || r.kind === "saturate" || r.kind === "desaturate") {
+      lx.drawImage(c, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+      paintPixels(layer, r.kind, r.strength);
     } else {
       lx.drawImage(c, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
       lx.globalCompositeOperation = "soft-light";
@@ -979,7 +1145,7 @@ export function applyRetouch(c: Canvas, list: Retouch[]) {
     }
     // keep only the part under the brush, then lay it back over the photo
     lx.globalCompositeOperation = "destination-in";
-    lx.globalAlpha = r.kind === "dodge" || r.kind === "burn" ? 1 : Math.max(0.05, r.strength / 100);
+    lx.globalAlpha = r.kind === "dodge" || r.kind === "burn" || r.kind === "saturate" || r.kind === "desaturate" ? 1 : Math.max(0.05, r.strength / 100);
     lx.drawImage(mask, 0, 0);
     x.drawImage(layer, box.x, box.y);
   }

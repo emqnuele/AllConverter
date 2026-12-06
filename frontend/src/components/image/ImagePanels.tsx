@@ -1040,6 +1040,13 @@ const BRUSHES: { id: RetouchKind; label: string; hint: string; icon: string }[] 
   { id: "blur", label: "Blur", hint: "Soften skin or a busy corner", icon: "B" },
   { id: "dodge", label: "Dodge", hint: "Lighten where you paint", icon: "D" },
   { id: "burn", label: "Burn", hint: "Darken where you paint", icon: "N" },
+  { id: "smudge", label: "Smudge", hint: "Drag the colour along like wet paint", icon: "S" },
+  { id: "sharpen", label: "Sharpen", hint: "Bring out detail only where you paint, such as eyes", icon: "P" },
+  { id: "saturate", label: "Sponge +", hint: "Make the colour richer where you paint", icon: "+" },
+  { id: "desaturate", label: "Sponge -", hint: "Take colour out where you paint", icon: "-" },
+  { id: "push", label: "Liquify", hint: "Push the pixels along as you drag, to reshape without a seam", icon: "L" },
+  { id: "bloat", label: "Bloat", hint: "Swell the area under the brush; hold and drag slowly", icon: "O" },
+  { id: "pucker", label: "Pucker", hint: "Pinch the area under the brush inwards", icon: "I" },
 ];
 
 export function RetouchPanel() {
@@ -1053,7 +1060,7 @@ export function RetouchPanel() {
   return (
     <>
       <Section title="Brush">
-        <div className="grid grid-cols-5 gap-1" role="radiogroup" aria-label="Retouch brush">
+        <div className="grid grid-cols-4 gap-1" role="radiogroup" aria-label="Retouch brush">
           {BRUSHES.map((b) => (
             <button key={b.id} type="button" role="radio" aria-checked={brush.kind === b.id} onClick={() => setBrush({ kind: b.id })} className={`press rounded-lg py-2 text-[0.72rem] font-medium ${brush.kind === b.id ? "bg-accent-soft text-accent ring-1 ring-accent/30" : "bg-sunken text-ink-2 hover:text-ink"}`}>
               {b.label}
