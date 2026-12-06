@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Circle, Copy, Eye, EyeOff, Heart, ImagePlus, Square, Star, Trash2, Triangle, Blend, type LucideIcon } from "lucide-react";
 import { useRef } from "react";
-import { BLEND_MODES, type BlendMode, type Layer, type ShapeKind } from "@/engine/imageEdit";
+import { BLEND_MODES, NO_MASK, type BlendMode, type Layer, type ShapeKind } from "@/engine/imageEdit";
 import { useImageStudio } from "@/state/imageStudio";
 import Select from "../ui/Select";
 import { ColorField, Note, Row, Switch } from "../pdf/panels/ui";
@@ -71,6 +71,59 @@ export function Effects({ cur, update }: { cur: Layer; update: (patch: Partial<L
         <Row label="Colour">
           <ColorField label="Flat colour" value={cur.tint} onChange={(c) => update({ tint: c })} />
         </Row>
+      )}
+    </>
+  );
+}
+
+/** Layer mask: paint where the layer hides or shows, fade it with a gradient, or flip it. */
+function MaskControls({ cur, update }: { cur: Layer; update: (patch: Partial<Layer>, key?: string) => void }) {
+  const paint = useImageStudio((s) => s.maskPaint);
+  const setPaint = useImageStudio((s) => s.setMaskPaint);
+  const brush = useImageStudio((s) => s.maskBrush);
+  const setBrush = useImageStudio((s) => s.setMaskBrush);
+  const m = cur.mask;
+  const set = (patch: Partial<NonNullable<Layer["mask"]>>, key?: string) => update({ mask: { ...(m ?? NO_MASK), ...patch } }, key);
+  return (
+    <>
+      <Switch
+        label="Layer mask"
+        checked={Boolean(m?.on)}
+        onChange={(on) => {
+          if (!on) setPaint(false);
+          update({ mask: on ? { ...(m ?? NO_MASK), on: true } : m ? { ...m, on: false } : undefined });
+        }}
+      />
+      {m?.on && (
+        <>
+          <div className="grid grid-cols-2 gap-1" role="radiogroup" aria-label="Mask brush">
+            {(["hide", "reveal"] as const).map((k) => (
+              <button key={k} type="button" role="radio" aria-checked={brush.mode === k} onClick={() => setBrush({ mode: k })} className={`press rounded-lg py-2 text-[0.76rem] font-medium ${brush.mode === k ? "bg-accent-soft text-accent ring-1 ring-accent/30" : "bg-sunken text-ink-2 hover:text-ink"}`}>
+                {k === "hide" ? "Hide with brush" : "Reveal with brush"}
+              </button>
+            ))}
+          </div>
+          <button type="button" aria-pressed={paint} onClick={() => setPaint(!paint)} className={`press mt-1.5 h-9 w-full rounded-lg text-[0.78rem] font-medium ${paint ? "bg-accent text-white" : "bg-sunken text-ink-2 hover:text-ink"}`}>
+            {paint ? "Painting the mask. Click to go back to moving" : "Paint on the mask"}
+          </button>
+          <Dial label="Brush size" min={1} max={100} value={Math.round(brush.size * 100)} reset={20} unit="%" onChange={(v) => setBrush({ size: v / 100 })} />
+          <Dial label="Hardness" min={0} max={100} value={brush.hardness} reset={30} onChange={(v) => setBrush({ hardness: v })} />
+          <Switch label="Start hidden" checked={m.base === "hide"} onChange={(v) => set({ base: v ? "hide" : "show" })} />
+          <Switch label="Fade across" checked={Boolean(m.fade)} onChange={(on) => set({ fade: on ? { angle: 0, from: 100, to: 0 } : null })} />
+          {m.fade && m.base === "show" && (
+            <>
+              <Dial label="Fade angle" min={0} max={360} value={m.fade.angle} reset={0} unit="°" onChange={(v) => set({ fade: { ...m.fade!, angle: v } }, "fade-a")} />
+              <Dial label="Fade from" min={0} max={100} value={m.fade.from} reset={100} unit="%" onChange={(v) => set({ fade: { ...m.fade!, from: v } }, "fade-f")} />
+              <Dial label="Fade to" min={0} max={100} value={m.fade.to} reset={0} unit="%" onChange={(v) => set({ fade: { ...m.fade!, to: v } }, "fade-t")} />
+            </>
+          )}
+          <Switch label="Invert mask" checked={m.invert} onChange={(v) => set({ invert: v })} />
+          {m.strokes.length > 0 && (
+            <button type="button" onClick={() => set({ strokes: [] })} className="press mt-1 text-[0.76rem] font-medium text-accent hover:underline">
+              Clear {m.strokes.length} brush stroke{m.strokes.length > 1 ? "s" : ""}
+            </button>
+          )}
+        </>
       )}
     </>
   );
@@ -231,6 +284,7 @@ export function LayersPanel() {
             </>
           )}
           {cur.kind === "image" && <Switch label="Flip horizontally" checked={cur.flipH} onChange={(v) => update({ flipH: v })} />}
+          <MaskControls cur={cur} update={update} />
           <Effects cur={cur} update={update} />
           <div className="mt-2 flex gap-2">
             <button type="button" className={btn} onClick={() => duplicate(cur)}>

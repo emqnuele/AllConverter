@@ -185,6 +185,31 @@ export const BLEND_MODES: { id: BlendMode; label: string }[] = [
   { id: "luminosity", label: "Luminosity" },
 ];
 
+/** One brush stroke on a layer mask; points are fractions of the layer's own box. */
+export interface MaskStroke {
+  mode: "hide" | "reveal";
+  points: [number, number][];
+  /** diameter as a fraction of the layer's shorter side */
+  size: number;
+  hardness: number;
+}
+
+/**
+ * A mask on a layer: where it is hidden and where it shows, without touching the layer's own pixels.
+ * Painted strokes, a gradient fade and an invert switch combine, so the layer can be blended into the photo.
+ */
+export interface LayerMask {
+  on: boolean;
+  /** hidden everywhere until you reveal parts of it, or visible until you hide parts */
+  base: "show" | "hide";
+  strokes: MaskStroke[];
+  /** a fade across the layer: opacity runs from one percentage to another along an angle */
+  fade: { angle: number; from: number; to: number } | null;
+  invert: boolean;
+}
+
+export const NO_MASK: LayerMask = { on: true, base: "show", strokes: [], fade: null, invert: false };
+
 export type ShapeKind = "rect" | "ellipse" | "triangle" | "star" | "heart";
 
 /**
@@ -225,6 +250,7 @@ export interface Layer {
   shadowDistance?: number;
   shadowAngle?: number;
   shadowOpacity?: number;
+  mask?: LayerMask;
   /** a soft light around the layer, or none */
   glow?: string | null;
   glowSize?: number;
@@ -866,6 +892,71 @@ function layerBitmap(l: Layer, w: number, h: number, assets: Record<string, Canv
   return c;
 }
 
+/** The layer's pixels with its mask cut into them; the mask is laid out on the layer's box, which sits pad pixels in. */
+function maskedBitmap(bm: Canvas, m: LayerMask, pad: number, w: number, h: number): Canvas {
+  const mk = canvas(bm.width, bm.height);
+  const x = ctx2d(mk);
+  x.fillStyle = "#000";
+  if (m.base === "show") x.fillRect(0, 0, mk.width, mk.height);
+  if (m.fade && m.base === "show") {
+    const a = rad(m.fade.angle);
+    const dx = Math.cos(a);
+    const dy = Math.sin(a);
+    const half = (Math.abs(dx) * w + Math.abs(dy) * h) / 2;
+    const cx = pad + w / 2;
+    const cy = pad + h / 2;
+    const g = x.createLinearGradient(cx - dx * half, cy - dy * half, cx + dx * half, cy + dy * half);
+    g.addColorStop(0, `rgb(0 0 0 / ${m.fade.from / 100})`);
+    g.addColorStop(1, `rgb(0 0 0 / ${m.fade.to / 100})`);
+    x.globalCompositeOperation = "destination-in";
+    x.fillStyle = g;
+    x.fillRect(0, 0, mk.width, mk.height);
+    x.globalCompositeOperation = "source-over";
+  }
+  const side = Math.min(w, h);
+  for (const st of m.strokes) {
+    if (!st.points.length) continue;
+    const r = Math.max(0.5, (st.size * side) / 2);
+    const inner = Math.min(0.98, st.hardness / 100);
+    x.globalCompositeOperation = st.mode === "reveal" ? "source-over" : "destination-out";
+    const dab = (u: number, v: number) => {
+      const px = pad + u * w;
+      const py = pad + v * h;
+      const g = x.createRadialGradient(px, py, r * inner, px, py, r);
+      g.addColorStop(0, "rgb(0 0 0 / 1)");
+      g.addColorStop(1, "rgb(0 0 0 / 0)");
+      x.fillStyle = g;
+      x.fillRect(px - r, py - r, r * 2, r * 2);
+    };
+    const step = Math.max(1, r * 0.25);
+    let prev = st.points[0]!;
+    dab(prev[0], prev[1]);
+    for (let i = 1; i < st.points.length; i++) {
+      const cur = st.points[i]!;
+      const n = Math.max(1, Math.min(200, Math.ceil(Math.hypot((cur[0] - prev[0]) * w, (cur[1] - prev[1]) * h) / step)));
+      for (let k = 1; k <= n; k++) dab(prev[0] + ((cur[0] - prev[0]) * k) / n, prev[1] + ((cur[1] - prev[1]) * k) / n);
+      prev = cur;
+    }
+  }
+  x.globalCompositeOperation = "source-over";
+  if (m.invert) {
+    const flip = canvas(mk.width, mk.height);
+    const fx = ctx2d(flip);
+    fx.fillStyle = "#000";
+    fx.fillRect(0, 0, flip.width, flip.height);
+    fx.globalCompositeOperation = "destination-out";
+    fx.drawImage(mk, 0, 0);
+    mk.getContext("2d")!.clearRect(0, 0, mk.width, mk.height);
+    x.drawImage(flip, 0, 0);
+  }
+  const out = canvas(bm.width, bm.height);
+  const ox = ctx2d(out);
+  ox.drawImage(bm, 0, 0);
+  ox.globalCompositeOperation = "destination-in";
+  ox.drawImage(mk, 0, 0);
+  return out;
+}
+
 /** Composites the layers over the picture, bottom of the list first, each with its own blend mode and opacity. */
 export function applyLayers(c: Canvas, layers: Layer[], assets: Record<string, CanvasImageSource>) {
   if (!layers.length) return;
@@ -879,8 +970,9 @@ export function applyLayers(c: Canvas, layers: Layer[], assets: Record<string, C
     if (w < 1 || h < 1) continue;
     // a stroke or a feather needs room outside the box, so those draw on a slightly larger canvas
     const pad = l.kind === "shape" && l.stroke ? Math.ceil((l.strokeWidth / 100) * Math.min(w, h)) : 0;
-    const bm = layerBitmap(l, w + pad * 2, h + pad * 2, assets);
-    if (!bm) continue;
+    const raw = layerBitmap(l, w + pad * 2, h + pad * 2, assets);
+    if (!raw) continue;
+    const bm = l.mask?.on ? maskedBitmap(raw, l.mask, pad, w, h) : raw;
     let src: Canvas = bm;
     if (l.feather > 0) {
       const r = Math.min(w, h) * (l.feather / 100) * 0.25;

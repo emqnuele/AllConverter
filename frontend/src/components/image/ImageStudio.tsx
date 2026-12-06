@@ -44,6 +44,7 @@ import CropOverlay from "./CropOverlay";
 import DrawOverlay from "./DrawOverlay";
 import { DevelopPanel } from "./DevelopPanel";
 import LayerOverlay from "./LayerOverlay";
+import MaskOverlay from "./MaskOverlay";
 import RetouchOverlay from "./RetouchOverlay";
 import WandOverlay from "./WandOverlay";
 import { LayersPanel } from "./LayersPanel";
@@ -208,6 +209,8 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   const brush = useImageStudio((s) => s.brush);
   const cloneFrom = useImageStudio((s) => s.cloneFrom);
   const wand = useImageStudio((s) => s.wand);
+  const maskPaint = useImageStudio((s) => s.maskPaint);
+  const maskBrush = useImageStudio((s) => s.maskBrush);
   const setCloneFrom = useImageStudio((s) => s.setCloneFrom);
   const { id, img, edit } = useActive();
 
@@ -791,7 +794,16 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
                     <RetouchOverlay retouch={edit.retouch} brush={brush} cloneFrom={cloneFrom} frameW={cssW} frameH={cssH} onSource={setCloneFrom} onChange={(retouch, key) => setPer(id, { retouch }, key)} />
                   )}
                   {overlays && tool === "wand" && <WandOverlay selects={edit.selects} wand={wand} onChange={(selects, key) => setPer(id, { selects }, key)} />}
-                  {overlays && tool === "layers" && <LayerOverlay layers={edit.layers} selected={selected} onSelect={select} onChange={(layers, key) => setPer(id, { layers }, key)} />}
+                  {overlays && tool === "layers" && maskPaint && edit.layers.find((l) => l.id === selected && l.mask?.on) && (
+                    <MaskOverlay
+                      layer={edit.layers.find((l) => l.id === selected)!}
+                      brush={maskBrush}
+                      frameW={cssW}
+                      frameH={cssH}
+                      onChange={(strokes, key) => setPer(id, (p) => ({ layers: p.layers.map((l) => (l.id === selected && l.mask ? { ...l, mask: { ...l.mask, strokes } } : l)) }), key)}
+                    />
+                  )}
+                  {overlays && tool === "layers" && !(maskPaint && edit.layers.some((l) => l.id === selected && l.mask?.on)) && <LayerOverlay layers={edit.layers} selected={selected} onSelect={select} onChange={(layers, key) => setPer(id, { layers }, key)} />}
                   {overlays && tool === "text" && <TextOverlay texts={edit.texts} selected={selected} onSelect={select} onAdd={addText} onChange={(texts, key) => setPer(id, { texts }, key)} />}
                   {overlays && tool === "draw" && (
                     <DrawOverlay strokes={edit.strokes} mode={drawMode} pen={pen} selected={selected} onSelect={select} onChange={(strokes, key) => setPer(id, { strokes }, key)} />
