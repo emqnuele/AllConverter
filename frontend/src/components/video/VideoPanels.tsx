@@ -10,6 +10,7 @@ import Select from "../ui/Select";
 import { Effects, newLayer } from "../image/LayersPanel";
 import { parseCaptions, toSrt } from "@/engine/captions";
 import { SmartCut } from "./SmartPanels";
+import type { DenoiseStrength } from "@/engine/types";
 import { clock } from "./time";
 
 const iconBtn = "press flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sunken text-[0.78rem] font-medium text-ink-2 hover:text-ink";
@@ -433,6 +434,12 @@ export function SpeedPanel() {
 
 /* ------------------------------------------------------------------ sound */
 
+const DENOISE: { id: DenoiseStrength; label: string; hint: string }[] = [
+  { id: "light", label: "Light", hint: "Takes the edge off; keeps some of the room" },
+  { id: "balanced", label: "Balanced", hint: "Removes most noise, voices stay natural" },
+  { id: "strong", label: "Strong", hint: "Silence between words; best for wind and loud noise" },
+];
+
 export function AudioPanel({ isVideo, audioOut, hasAudio }: { isVideo: boolean; audioOut: boolean; hasAudio: boolean }) {
   const s = useVideoStudio((st) => st.s);
   const set = useVideoStudio((st) => st.set);
@@ -451,6 +458,15 @@ export function AudioPanel({ isVideo, audioOut, hasAudio }: { isVideo: boolean; 
         <EqSection />
         <Section title="Clean up">
           <Switch label="Remove background noise" hint="An AI model filters out hum, fans, traffic and wind and keeps voices. It runs on your device when you save." checked={s.denoise} onChange={(denoise) => set({ denoise })} />
+          {s.denoise && (
+            <div className="mt-2 grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Noise removal strength">
+              {DENOISE.map((d) => (
+                <button key={d.id} type="button" role="radio" aria-checked={s.denoiseStrength === d.id} title={d.hint} onClick={() => set({ denoiseStrength: d.id })} className={chip(s.denoiseStrength === d.id)}>
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          )}
           {s.denoise && (
             <p className="mt-1 flex items-center gap-1.5 text-[0.74rem] text-faint">
               <Wand2 className="h-3.5 w-3.5" /> Applied on save; the preview plays the original sound.

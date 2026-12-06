@@ -562,6 +562,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       fadeIn: s.fadeIn,
       fadeOut: s.fadeOut,
       denoise: s.denoise,
+      denoiseStrength: s.denoiseStrength,
       format: s.format,
       tier: s.tier,
       fast: s.fast,
