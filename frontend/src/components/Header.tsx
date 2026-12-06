@@ -24,7 +24,7 @@ const MODES: { id: Mode; label: string; short: string; href: string }[] = [
   { id: "pdf", label: "PDF", short: "PDF", href: "/pdf" },
   { id: "image", label: "Image", short: "Image", href: "/image" },
   { id: "video", label: "Video", short: "Video", href: "/video" },
-  { id: "ai", label: "AI", short: "AI", href: "/ai" },
+  { id: "ai", label: "AI tools", short: "AI", href: "/ai" },
   { id: "tools", label: "All tools", short: "All", href: "/tools" },
 ];
 

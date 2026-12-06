@@ -150,12 +150,18 @@ export function toolForPage(tool: ImageToolId | null, p: ImagePreset | undefined
     case "blur":
     case "metadata":
       return "privacy";
+    case "curves":
+      return "develop";
     case "resize":
     case "watermark":
     case "adjust":
+    case "filters":
     case "text":
     case "draw":
     case "frame":
+    case "layers":
+    case "retouch":
+    case "wand":
       return tool;
     default:
       return "adjust";
@@ -270,11 +276,14 @@ export const useImageStudio = create<State>((set, get) => {
       if (p?.filter) shared.filter = p.filter as SharedEdit["filter"];
       if (p?.resizeMode === "pad") shared.resize = { ...shared.resize, mode: "pad", width: 1080, height: 1080, pad: "blur" };
       if (p?.flip) shared.flipH = true;
+      if (p?.radius) shared.frame = { ...shared.frame, radius: p.radius };
       lastKey = null;
       set((s) => ({
         tool: toolForPage(tool, p),
         selected: null,
         regionMode: p?.blurMode ?? "blur",
+        brush: p?.brush ? { ...s.brush, kind: p.brush } : s.brush,
+        wand: p?.wandAction ? { ...s.wand, action: p.wandAction } : s.wand,
         // a page change starts from that page's settings, but keeps the photos and what was drawn on them
         now: { shared, per: s.now.per },
         past: s.images.length ? [...s.past, s.now] : [],

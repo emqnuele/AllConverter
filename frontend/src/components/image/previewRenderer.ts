@@ -14,7 +14,7 @@ interface Job {
  * The preview worker with one frame in flight at most: while it draws, only the newest request waits,
  * so a fast slider never queues up frames nobody will see.
  */
-export function createPreviewRenderer() {
+function createPreviewRenderer() {
   const worker = new Worker(new URL("../../engine/workers/preview.worker.ts", import.meta.url), { type: "module" });
   const api = Comlink.wrap<PreviewApi>(worker);
   let pack = editPacker();
@@ -48,9 +48,15 @@ export function createPreviewRenderer() {
 
   return {
     open(bitmap: ImageBitmap, fullW: number, fullH: number) {
-      generation++;
+      const gen = ++generation;
+      const before = ready;
       ready = copy(bitmap)
-        .then((b) => api.open(Comlink.transfer(b, [b]), fullW, fullH))
+        .then(async (b) => {
+          await before;
+          // a later open or release wins; this copy is no longer wanted
+          if (gen !== generation) return b.close();
+          await api.open(Comlink.transfer(b, [b]), fullW, fullH);
+        })
         .catch(() => {});
       return ready;
     },
@@ -69,13 +75,19 @@ export function createPreviewRenderer() {
       want = job;
       if (!running) void pump();
     },
-    dispose() {
+    /** lets go of the pictures, for when the editor closes; the worker stays for the next one */
+    release() {
       want = null;
       generation++;
-      api[Comlink.releaseProxy]();
-      worker.terminate();
+      pack = editPacker();
+      ready = api.clear().catch(() => {});
     },
   };
 }
+
+let shared: ReturnType<typeof createPreviewRenderer> | null = null;
+
+/** One worker for the page: the editor can unmount and mount again, and the worker outlives it. */
+export const previewRenderer = () => (shared ??= createPreviewRenderer());
 
 export type PreviewRenderer = ReturnType<typeof createPreviewRenderer>;

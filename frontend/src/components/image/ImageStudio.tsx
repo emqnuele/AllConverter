@@ -66,10 +66,11 @@ import {
   type DrawTool,
 } from "./ImagePanels";
 import { PREVIEW_SIDE, previewOf, type Preview } from "./preview";
-import { createPreviewRenderer } from "./previewRenderer";
+import { previewRenderer } from "./previewRenderer";
 import RegionOverlay from "./RegionOverlay";
 import TextOverlay from "./TextOverlay";
 import { useDraft } from "./useDraft";
+import NextSteps from "../NextSteps";
 
 interface RailItem {
   id: StudioTool;
@@ -227,8 +228,8 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   const [copied, setCopied] = useState(false);
   // bumped when the worker gets a new logo, cut-out or layer picture, so the picture is drawn again
   const [inputs, setInputs] = useState(0);
-  const renderer = useMemo(createPreviewRenderer, []);
-  useEffect(() => () => renderer.dispose(), [renderer]);
+  const renderer = previewRenderer();
+  useEffect(() => () => renderer.release(), [renderer]);
   const [asSaved, setAsSaved] = useState(false);
   const [savedBitmap, setSavedBitmap] = useState<ImageBitmap | null>(null);
   const [small, setSmall] = useState<ImageBitmap | null>(null);
@@ -982,6 +983,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
                 <button type="button" onClick={() => download(result.blob, result.name)} className="press shrink-0 font-medium text-accent hover:underline">
                   Again
                 </button>
+                <NextSteps blob={result.blob} name={result.name} from="image" />
               </p>
             )}
           </div>

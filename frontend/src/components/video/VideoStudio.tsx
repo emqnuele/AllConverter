@@ -48,6 +48,7 @@ import { StylePanel, ZoomPanel } from "./SmartPanels";
 import ZoomOverlay from "./ZoomOverlay";
 import { addZoom } from "./smart";
 import { clock, createClock, type Clock } from "./time";
+import NextSteps from "../NextSteps";
 
 interface RailItem {
   id: VideoTool;
@@ -849,6 +850,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                     <button type="button" onClick={() => download(out.blob, out.name)} className="press shrink-0 font-medium text-accent hover:underline">
                       Again
                     </button>
+                    <NextSteps blob={out.blob} name={out.name} from="video" />
                   </p>
                   {/* the saved file itself, to check it */}
                   {out.ext === "gif" ? (

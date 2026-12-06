@@ -55,6 +55,15 @@ const api = {
     Object.values(assets).forEach((b) => b.close());
     assets = next;
   },
+  clear() {
+    drop(full);
+    drop(small);
+    full = small = null;
+    api.setLogo(null);
+    api.setMatte(null);
+    api.setAssets({});
+    unpack = editUnpacker();
+  },
   /** after a failed frame the two sides may disagree on what was sent, so both start over */
   reset() {
     unpack = editUnpacker();

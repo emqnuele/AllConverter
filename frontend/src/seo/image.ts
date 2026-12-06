@@ -1,8 +1,8 @@
 // every image tool, its public page and the words people search for it with; read by the app and by the prerenderer
 
-export type ImageToolId = "resize" | "crop" | "rotate" | "adjust" | "text" | "draw" | "frame" | "watermark" | "blur" | "metadata";
+export type ImageToolId = "resize" | "crop" | "rotate" | "adjust" | "curves" | "filters" | "text" | "draw" | "frame" | "watermark" | "layers" | "retouch" | "wand" | "blur" | "metadata";
 
-export type ImageGroup = "Size and shape" | "Look" | "Privacy";
+export type ImageGroup = "Size and shape" | "Look" | "Retouch" | "Privacy";
 
 export interface ImageFaq {
   q: string;
@@ -15,6 +15,12 @@ export interface ImagePreset {
   blurMode?: "blur" | "pixelate" | "fill";
   resizeMode?: "pad";
   flip?: boolean;
+  /** the retouch brush the page starts with */
+  brush?: "heal" | "clone" | "push";
+  /** what the magic wand does to the area it picks */
+  wandAction?: "delete" | "fill";
+  /** corner rounding, in percent */
+  radius?: number;
 }
 
 export interface ImagePage {
@@ -35,11 +41,16 @@ export const IMAGE_TOOLS: { id: ImageToolId; verb: string; group: ImageGroup }[]
   { id: "resize", verb: "Resize", group: "Size and shape" },
   { id: "crop", verb: "Crop", group: "Size and shape" },
   { id: "rotate", verb: "Rotate and flip", group: "Size and shape" },
-  { id: "adjust", verb: "Adjust and filters", group: "Look" },
+  { id: "adjust", verb: "Adjust", group: "Look" },
+  { id: "curves", verb: "Curves and levels", group: "Look" },
+  { id: "filters", verb: "Filters", group: "Look" },
   { id: "text", verb: "Add text", group: "Look" },
   { id: "draw", verb: "Draw and annotate", group: "Look" },
   { id: "frame", verb: "Border and frame", group: "Look" },
   { id: "watermark", verb: "Watermark", group: "Look" },
+  { id: "layers", verb: "Layers", group: "Look" },
+  { id: "retouch", verb: "Retouch", group: "Retouch" },
+  { id: "wand", verb: "Magic wand", group: "Retouch" },
   { id: "blur", verb: "Blur and pixelate", group: "Privacy" },
   { id: "metadata", verb: "Remove metadata", group: "Privacy" },
 ];
@@ -169,6 +180,111 @@ export const IMAGE_PAGES: ImagePage[] = [
     ],
   },
   {
+    slug: "curves",
+    tool: "curves",
+    group: "Look",
+    title: "Adjust curves and levels online",
+    short: "Curves and levels",
+    why: "Shape the tones and colours of a photo with the curves, levels and colour grading photographers use.",
+    how: "Drag points on the master curve or on the red, green and blue curves, with the photo's histogram drawn behind them. Levels set the black point, white point and midtones; the colour mixer shifts the hue, saturation and brightness of eight colour ranges; colour grading tints the shadows, midtones and highlights. The preview follows every drag.",
+    faq: [
+      { q: "Can I make an S curve for more contrast?", a: "Yes. Pull a point in the shadows down and one in the highlights up. The Contrast preset does it in one click as a starting point." },
+      { q: "Can I edit a single colour channel?", a: "Yes. Switch to the red, green or blue curve to warm, cool or cross-process the picture." },
+    ],
+  },
+  {
+    slug: "photo-filters",
+    tool: "filters",
+    group: "Look",
+    title: "Photo filters online",
+    short: "Photo filters",
+    why: "Give a photo a look in one click: vivid, warm, matte, fade, chrome, noir, sepia or vintage.",
+    how: "Every filter is shown as a thumbnail of your own photo, so you can see the look before you pick it. A strength slider blends it with the original, and the light and colour sliders fine tune it afterwards. The same filter applies to every photo in a batch.",
+    faq: [{ q: "Can I tone a filter down?", a: "Yes. The strength slider goes from the original at 0 to the full look at 100." }],
+  },
+  {
+    slug: "rounded-corners",
+    tool: "frame",
+    group: "Look",
+    title: "Round the corners of an image",
+    short: "Rounded corners",
+    why: "Give a picture or a screenshot soft rounded corners, with a transparent or coloured background.",
+    how: "Set how round the corners are and, if you like, a border and a soft shadow around the picture. With a transparent border, save as PNG or WebP and only the rounded picture remains, ready for slides and websites.",
+    preset: { radius: 12 },
+    faq: [{ q: "Why are the corners white in my JPG?", a: "JPG can't store transparency. Save as PNG or WebP to keep the corners see-through." }],
+  },
+  {
+    slug: "overlay-images",
+    tool: "layers",
+    group: "Look",
+    title: "Put an image on top of another",
+    short: "Overlay images",
+    why: "Place a logo, a sticker or a second photo over a picture, or blend two photos together.",
+    how: "Add a picture as a layer, then drag it, resize it and rotate it on the photo. Each layer has its own opacity, blend mode such as multiply, screen or overlay, shadow, and a mask you can paint or fade to blend it softly into the photo. Shapes and gradients can be layers too.",
+    faq: [
+      { q: "Can I blend two photos into one?", a: "Yes. Add the second photo as a layer, lower its opacity or pick a blend mode, and fade its edges with the layer mask." },
+      { q: "Does the logo keep its transparency?", a: "Yes. A PNG or WebP logo keeps its see-through parts when placed over the photo." },
+    ],
+  },
+  {
+    slug: "remove-blemishes",
+    tool: "retouch",
+    group: "Retouch",
+    title: "Remove blemishes from a photo",
+    short: "Remove blemishes",
+    why: "Clear spots, dust, scratches and small marks from a photo with a healing brush.",
+    how: "Brush over a spot and the healing brush covers it with nearby texture that matches its colour, so the patch blends in. Set the brush size and how soft its edge is, and paint as many strokes as you need; each one can be undone.",
+    preset: { brush: "heal" },
+    faq: [{ q: "Does it work on skin?", a: "Yes. The heal brush is made for small blemishes on skin, dust on scans and specks on product photos. For larger areas, the clone brush copies texture from a spot you choose." }],
+  },
+  {
+    slug: "remove-objects",
+    tool: "retouch",
+    group: "Retouch",
+    title: "Remove objects from a photo",
+    short: "Remove objects",
+    why: "Paint away a wire, a sign, a stranger or a stain by covering it with another part of the picture.",
+    how: "Pick the clone brush, Alt-click the area to copy from, then paint over what should disappear. The copied texture follows the brush, so lines and patterns continue naturally. The heal brush finishes the edges, and smudge, blur, dodge and burn brushes are in the same tool.",
+    preset: { brush: "clone" },
+    faq: [{ q: "Is it done with AI?", a: "No. You paint the fix yourself with clone and heal brushes, so you decide exactly what changes, and nothing is uploaded." }],
+  },
+  {
+    slug: "liquify",
+    tool: "retouch",
+    group: "Retouch",
+    title: "Liquify a photo online",
+    short: "Liquify",
+    why: "Push, swell or pinch parts of a picture, like the liquify tool of a desktop photo editor.",
+    how: "The push brush drags pixels along your stroke, bloat swells them out from the brush and pucker pulls them in. Brush size, softness and strength set how far they move. Every stroke can be undone.",
+    preset: { brush: "push" },
+    faq: [{ q: "Does it blur the photo?", a: "Pixels are moved and resampled smoothly, so the picture stays sharp outside the brush and soft only where it was stretched." }],
+  },
+  {
+    slug: "change-color",
+    tool: "wand",
+    group: "Retouch",
+    title: "Change a color in an image",
+    short: "Change a colour",
+    why: "Repaint an area of one colour, such as a wall, a sky or a logo, in any other colour.",
+    how: "Click the area with the magic wand: it picks every touching pixel of a similar colour. Set how close a colour must be, grow or shrink the area, soften its edge, then fill it with a new colour, lighten, darken, desaturate or blur it. Each pick can be edited or removed later.",
+    preset: { wandAction: "fill" },
+    faq: [{ q: "Can I pick the same colour everywhere in the picture?", a: "Yes. Turn off Only touching colour to select that colour wherever it appears." }],
+  },
+  {
+    slug: "remove-color",
+    tool: "wand",
+    group: "Retouch",
+    title: "Remove a color from an image",
+    short: "Remove a colour",
+    why: "Make a white, black or coloured background transparent by clicking it.",
+    how: "Click the colour to remove with the magic wand and the area turns transparent. Raise the tolerance to catch shades and soften the edge so no hard fringe remains, then save as PNG or WebP to keep the transparency. For photos with a busy background, the AI background remover works better.",
+    preset: { wandAction: "delete" },
+    faq: [
+      { q: "How do I make a logo's white background transparent?", a: "Click the white with the magic wand, turn off Only touching colour so white inside letters goes too, and save as PNG." },
+      { q: "Why does my JPG still have a background?", a: "JPG has no transparency. Save as PNG or WebP." },
+    ],
+  },
+  {
     slug: "blur",
     tool: "blur",
     group: "Privacy",
@@ -223,7 +339,7 @@ export const imagePath = (p: ImagePage | null) => (p ? `/image/${p.slug}` : "/im
 export const findImagePage = (slug: string) => IMAGE_PAGES.find((p) => p.slug === slug) ?? null;
 export const imageToolVerb = (id: ImageToolId) => IMAGE_TOOLS.find((t) => t.id === id)!.verb;
 
-export const IMAGE_GROUPS: { title: ImageGroup; pages: ImagePage[] }[] = (["Size and shape", "Look", "Privacy"] as ImageGroup[]).map((title) => ({
+export const IMAGE_GROUPS: { title: ImageGroup; pages: ImagePage[] }[] = (["Size and shape", "Look", "Retouch", "Privacy"] as ImageGroup[]).map((title) => ({
   title,
   pages: IMAGE_PAGES.filter((p) => p.group === title),
 }));

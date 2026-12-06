@@ -490,10 +490,10 @@ export function metaFor(r: Route): PageMeta {
         return {
           title: "Free online image editor: crop, retouch, add text, remove background | AllConverter",
           description:
-            "A full photo editor in your browser: crop, resize, colour and light, filters, text in seven fonts, arrows and shapes, borders, watermarks, AI background removal, blur and EXIF removal, one photo or hundreds. Nothing is uploaded.",
+            "A full photo editor in your browser: crop, resize, light and colour, curves and levels, filters, layers with blend modes, healing and clone brushes, liquify, a magic wand, text, arrows, borders, watermarks, AI background removal, blur and EXIF removal, one photo or hundreds. Nothing is uploaded.",
           path: "/image",
           h1: "Online image editor",
-          lede: "Crop, retouch, add text, draw, frame, cut out the background and clean up photos, one or hundreds at a time. Your pictures never leave your device.",
+          lede: "Crop, colour, retouch, layer, add text, cut out the background and clean up photos, one or hundreds at a time. Your pictures never leave your device.",
           faq: IMAGE_FAQ,
         };
       return {
@@ -510,12 +510,12 @@ export function metaFor(r: Route): PageMeta {
       const p = r.page;
       if (!p)
         return {
-          title: "Free online video editor: cut, add text, filters, speed, vertical video | AllConverter",
+          title: "Free online video editor: cut, auto zoom, subtitles, backgrounds | AllConverter",
           description:
-            "A video editor with a timeline in your browser: split and cut clips, add timed text, colour looks, speed up or slow down, crop or make vertical video, change the sound and remove noise. Exports MP4, WebM, GIF or MP3. Nothing is uploaded.",
+            "A video editor with a timeline in your browser: split and cut clips, remove silences, auto zoom on screen recordings, gradient backgrounds with rounded corners, subtitles from SRT, overlays, green screen, transitions, colour looks, speed and sound. Exports MP4, WebM, GIF or MP3. Nothing is uploaded.",
           path: "/video",
           h1: "Online video editor",
-          lede: "Cut, title, colour, speed up and reframe videos on a timeline, and edit the sound. Everything runs on your device, even for long recordings.",
+          lede: "Cut, zoom, caption, colour and reframe videos on a timeline, polish screen recordings and edit the sound. Everything runs on your device, even for long recordings.",
           faq: VIDEO_FAQ,
         };
       return {

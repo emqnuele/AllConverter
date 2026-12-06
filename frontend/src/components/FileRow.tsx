@@ -8,6 +8,7 @@ import { bytes, download, seconds, sizeDelta } from "@/lib/format";
 import { useStore, type Item } from "@/state/store";
 import FormatMenu from "./FormatMenu";
 import { ROW_EXIT } from "@/lib/rowMotion";
+import NextSteps from "./NextSteps";
 
 const ICON = { image: ImageIcon, video: FileVideo, audio: FileAudio, document: FileText, data: Sheet, unknown: FileText };
 
@@ -164,6 +165,7 @@ function FileRow({ item, animateLayout }: { item: Item; animateLayout: boolean }
               <Download className="h-3.5 w-3.5" />
               Save
             </button>
+            <NextSteps blob={item.result.blob} name={item.result.name} from="convert" />
           </>
         ) : (
           <FormatMenu value={item.target} local={local} server={server} serverAvailable={allowServer && Boolean(caps)} onChange={(t) => setTarget(item.id, t)} disabled={busy} label={item.file.name} />
