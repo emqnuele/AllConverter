@@ -80,7 +80,7 @@ function BatchNote({ what = "This setting" }: { what?: string }) {
 }
 
 /** A titled block of controls inside a panel. */
-function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="border-t border-line py-3 first:border-t-0 first:pt-1">
       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -93,7 +93,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 }
 
 /** A slider with its name on the left; double-click puts it back. */
-function Dial({ label, value, min, max, step = 1, onChange, reset = 0, unit = "", signed = false }: { label: string; value: number; min: number; max: number; step?: number; onChange(v: number): void; reset?: number; unit?: string; signed?: boolean }) {
+export function Dial({ label, value, min, max, step = 1, onChange, reset = 0, unit = "", signed = false }: { label: string; value: number; min: number; max: number; step?: number; onChange(v: number): void; reset?: number; unit?: string; signed?: boolean }) {
   return (
     <div className="flex items-center gap-2 py-[3px]" onDoubleClick={() => onChange(reset)} title="Double-click to reset">
       <span className={`w-[5.2rem] shrink-0 text-[0.78rem] ${value !== reset ? "font-medium text-ink" : "text-ink-2"}`}>{label}</span>
@@ -104,7 +104,7 @@ function Dial({ label, value, min, max, step = 1, onChange, reset = 0, unit = ""
   );
 }
 
-function ToolButtons<T extends string>({ value, onChange, options }: { value: T; onChange(v: T): void; options: { value: T; label: string; icon: LucideIcon }[] }) {
+export function ToolButtons<T extends string>({ value, onChange, options }: { value: T; onChange(v: T): void; options: { value: T; label: string; icon: LucideIcon }[] }) {
   return (
     <div className="grid grid-flow-col gap-1 rounded-xl bg-sunken p-1" role="radiogroup">
       {options.map((o) => (
@@ -561,8 +561,39 @@ export function TextPanel() {
   const setPer = useImageStudio((s) => s.setPer);
   const selected = useImageStudio((s) => s.selected);
   const select = useImageStudio((s) => s.select);
+  if (!id) return null;
+  return (
+    <TextEditor
+      texts={edit.texts}
+      selected={selected}
+      onSelect={select}
+      onChange={(fn, key) => setPer(id, (cur) => ({ texts: fn(cur.texts) }), key)}
+      make={(patch) => newText(0.5, 0.5, patch)}
+      hint="Click the picture to add text where you click. Drag text to move it, and its corner to resize it."
+    />
+  );
+}
+
+/** The text controls, shared by the image and the video editor; each keeps its layers in its own store. */
+export function TextEditor<T extends TextLayer>({
+  texts,
+  selected,
+  onSelect,
+  onChange,
+  make,
+  hint,
+  extra,
+}: {
+  texts: T[];
+  selected: string | null;
+  onSelect(id: string | null): void;
+  onChange(fn: (texts: T[]) => T[], key?: string): void;
+  make(patch: Partial<TextLayer>): T;
+  hint: string;
+  extra?: (t: T, set: (p: Partial<T>, key?: string) => void) => ReactNode;
+}) {
   const area = useRef<HTMLTextAreaElement>(null);
-  const t = edit.texts.find((x) => x.id === selected) ?? null;
+  const t = texts.find((x) => x.id === selected) ?? null;
   useEffect(() => void ensureFonts(), []);
   // a new or double-clicked layer is ready to type into
   useEffect(() => {
@@ -570,14 +601,14 @@ export function TextPanel() {
     window.addEventListener("ac-edit-text", focus);
     return () => window.removeEventListener("ac-edit-text", focus);
   }, []);
-  if (!id) return null;
-  const set = (p: Partial<TextLayer>, key?: string) => t && setPer(id, (cur) => ({ texts: cur.texts.map((x) => (x.id === t.id ? { ...x, ...p } : x)) }), key ?? `text-${t.id}-${Object.keys(p).join()}`);
+  const set = (p: Partial<T> | Partial<TextLayer>, key?: string) => t && onChange((cur) => cur.map((x) => (x.id === t.id ? ({ ...x, ...p } as T) : x)), key ?? `text-${t.id}-${Object.keys(p).join()}`);
   const add = (patch: Partial<TextLayer> = {}) => {
-    const n = newText(0.5, 0.5, patch);
-    setPer(id, (cur) => ({ texts: [...cur.texts, n] }));
-    select(n.id);
+    const n = make(patch);
+    onChange((cur) => [...cur, n]);
+    onSelect(n.id);
     window.dispatchEvent(new Event("ac-edit-text"));
   };
+  const remove = (id: string) => (onChange((cur) => cur.filter((x) => x.id !== id)), onSelect(null));
 
   return (
     <>
@@ -591,7 +622,7 @@ export function TextPanel() {
       <button type="button" onClick={() => add()} className="press mt-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-sunken text-[0.8rem] font-medium text-ink hover:bg-line/60">
         <Plus className="h-4 w-4" /> Add text
       </button>
-      <Note>Click the picture to add text where you click. Drag text to move it, and its corner to resize it.</Note>
+      <Note>{hint}</Note>
 
       {t ? (
         <>
@@ -602,7 +633,7 @@ export function TextPanel() {
                 <button type="button" aria-label="Duplicate" title="Duplicate" onClick={() => add({ ...t, id: undefined as never, x: Math.min(0.95, t.x + 0.04), y: Math.min(0.95, t.y + 0.04) })} className="press rounded-md p-1 text-mute hover:bg-sunken hover:text-ink">
                   <Copy className="h-3.5 w-3.5" />
                 </button>
-                <button type="button" aria-label="Delete" title="Delete (Delete key)" onClick={() => (setPer(id, (cur) => ({ texts: cur.texts.filter((x) => x.id !== t.id) })), select(null))} className="press rounded-md p-1 text-mute hover:bg-sunken hover:text-bad">
+                <button type="button" aria-label="Delete" title="Delete (Delete key)" onClick={() => remove(t.id)} className="press rounded-md p-1 text-mute hover:bg-sunken hover:text-bad">
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </span>
@@ -651,13 +682,14 @@ export function TextPanel() {
             {t.outline && <ColorField label="Outline colour" value={t.outline} onChange={(outline) => set({ outline })} />}
             <Switch label="Shadow" checked={t.shadow} onChange={(shadow) => set({ shadow })} />
           </Section>
+          {extra?.(t, set)}
         </>
-      ) : edit.texts.length ? (
+      ) : texts.length ? (
         <Section title="Layers">
           <ul className="space-y-1">
-            {edit.texts.map((x) => (
+            {texts.map((x) => (
               <li key={x.id}>
-                <button type="button" onClick={() => select(x.id)} className="press flex w-full items-center gap-2 rounded-lg bg-sunken px-2 py-1.5 text-left text-[0.78rem] text-ink-2 hover:text-ink">
+                <button type="button" onClick={() => onSelect(x.id)} className="press flex w-full items-center gap-2 rounded-lg bg-sunken px-2 py-1.5 text-left text-[0.78rem] text-ink-2 hover:text-ink">
                   <Type className="h-3.5 w-3.5 shrink-0 text-mute" />
                   <span className="truncate">{x.text || "Empty text"}</span>
                 </button>

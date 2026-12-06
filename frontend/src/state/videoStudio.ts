@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { canonical, categoryOf, extOf, stemOf } from "@/engine/formats";
 import type { Rect } from "@/engine/imageEdit";
+import { NO_LOOK, timeMap, type CanvasFill, type Look, type Segment, type VideoText } from "@/engine/videoCompose";
 import type { VideoPreset, VideoToolId } from "@/seo/video";
 
 export interface MediaInfo {
@@ -11,23 +12,31 @@ export interface MediaInfo {
   hasVideo: boolean;
 }
 
+/** The panels in the editor's rail; several public pages open the same one. */
+export type VideoTool = "cut" | "frame" | "resize" | "colour" | "text" | "speed" | "audio";
+
 export interface VideoSettings {
-  start: number;
-  end: number;
+  /** the parts of the source that are kept, in source seconds */
+  segments: Segment[];
+  speed: number;
   rotate: 0 | 90 | 180 | 270;
   flipH: boolean;
   flipV: boolean;
   /** fractions of the turned frame */
   crop: Rect | null;
+  aspect: number | null;
+  fill: CanvasFill;
   height: number | null;
-  /** -100 to 100 each, 0 leaves the picture as it is */
-  brightness: number;
-  contrast: number;
-  saturation: number;
+  /** frames per second of the result, or the source's own */
+  fps: number | null;
+  look: Look;
+  texts: VideoText[];
   mute: boolean;
+  /** decibels */
   volume: number;
   fadeIn: number;
   fadeOut: number;
+  denoise: boolean;
   format: string;
   tier: "high" | "balanced" | "small";
   fast: boolean;
@@ -37,24 +46,33 @@ export const VIDEO_FORMATS = ["mp4", "webm", "mov", "mkv", "gif"];
 export const AUDIO_FORMATS = ["mp3", "m4a", "aac", "wav", "flac", "opus", "ogg"];
 
 const DEFAULTS: VideoSettings = {
-  start: 0,
-  end: 0,
+  segments: [],
+  speed: 1,
   rotate: 0,
   flipH: false,
   flipV: false,
   crop: null,
+  aspect: null,
+  fill: "blur",
   height: null,
-  brightness: 0,
-  contrast: 0,
-  saturation: 0,
+  fps: null,
+  look: NO_LOOK,
+  texts: [],
   mute: false,
   volume: 0,
   fadeIn: 0,
   fadeOut: 0,
+  denoise: false,
   format: "",
   tier: "high",
   fast: false,
 };
+
+const HISTORY = 100;
+let lastKey: string | null = null;
+let lastAt = 0;
+let seq = 0;
+export const segId = () => `g${++seq}`;
 
 interface State {
   file: File | null;
@@ -62,22 +80,28 @@ interface State {
   stem: string;
   info: MediaInfo | null;
   error: string | null;
-  tool: VideoToolId | null;
+  tool: VideoTool;
   s: VideoSettings;
+  past: VideoSettings[];
+  future: VideoSettings[];
+  /** the clip or text the timeline and inspector are working on */
+  selected: string | null;
   preset: VideoPreset | undefined;
   load(file: File): void;
   setInfo(info: MediaInfo): void;
   setError(e: string | null): void;
   clear(): void;
-  setTool(t: VideoToolId | null): void;
-  set(p: Partial<VideoSettings>): void;
+  setTool(t: VideoTool): void;
+  select(id: string | null): void;
+  /** consecutive changes with the same key, such as one drag, are one undo step */
+  set(p: Partial<VideoSettings> | ((s: VideoSettings) => Partial<VideoSettings>), key?: string): void;
+  undo(): void;
+  redo(): void;
+  /** cuts the clip under a moment in two */
+  split(at: number): void;
+  /** removes a clip; what follows closes the gap */
+  removeSegment(id: string): void;
   applyPreset(tool: VideoToolId | null, p: VideoPreset | undefined): void;
-}
-
-/** The colour settings as a CSS filter, which the player shows and the encoder's canvas applies the same way. */
-export function colourFilter(s: Pick<VideoSettings, "brightness" | "contrast" | "saturation">): string | null {
-  if (!s.brightness && !s.contrast && !s.saturation) return null;
-  return `brightness(${1 + s.brightness / 200}) contrast(${1 + s.contrast / 200}) saturate(${1 + s.saturation / 100})`;
 }
 
 export const isEditableMedia = (name: string) => {
@@ -85,44 +109,121 @@ export const isEditableMedia = (name: string) => {
   return c === "video" || c === "audio";
 };
 
-/** a container the browser writes, so a trimmed file comes back in the format it went in */
+/** a container the browser writes, so an edited file comes back in the format it went in */
 function defaultFormat(ext: string, info: MediaInfo, preset: VideoPreset | undefined): string {
   if (preset?.format && (info.hasVideo || AUDIO_FORMATS.includes(preset.format))) return preset.format;
   if (!info.hasVideo) return AUDIO_FORMATS.includes(ext) ? ext : ext === "oga" ? "ogg" : "mp3";
   return ["mp4", "webm", "mov", "mkv"].includes(ext) ? ext : "mp4";
 }
 
-export const useVideoStudio = create<State>((set, get) => ({
-  file: null,
-  ext: "",
-  stem: "",
-  info: null,
-  error: null,
-  tool: null,
-  s: DEFAULTS,
-  preset: undefined,
-  load(file) {
-    set({ file, ext: canonical(extOf(file.name)), stem: stemOf(file.name), info: null, error: null, s: { ...DEFAULTS, mute: get().preset?.mute ?? false } });
-  },
-  setInfo(info) {
-    const { ext, preset, s } = get();
-    set({
-      info,
-      s: {
-        ...s,
-        start: 0,
-        end: info.duration,
-        format: defaultFormat(ext, info, preset),
-        fadeIn: preset?.fade ? Math.min(2, info.duration / 4) : 0,
-        fadeOut: preset?.fade ? Math.min(2, info.duration / 4) : 0,
-      },
-    });
-  },
-  setError: (error) => set({ error }),
-  clear: () => set({ file: null, info: null, error: null, s: DEFAULTS }),
-  setTool: (tool) => set({ tool }),
-  set: (p) => set((st) => ({ s: { ...st.s, ...p } })),
-  applyPreset(tool, preset) {
-    set((st) => ({ tool, preset, s: { ...st.s, mute: preset?.mute ?? st.s.mute, ...(preset?.format && st.info ? { format: defaultFormat(st.ext, st.info, preset) } : {}) } }));
-  },
-}));
+export function toolForPage(tool: VideoToolId | null): VideoTool {
+  switch (tool) {
+    case "crop":
+    case "rotate":
+      return "frame";
+    case "trim":
+      return "cut";
+    case "resize":
+    case "colour":
+    case "text":
+    case "speed":
+    case "audio":
+      return tool;
+    default:
+      return "cut";
+  }
+}
+
+/** The kept span, first to last clip, and the length of the edited result. */
+export function spanOf(s: Pick<VideoSettings, "segments" | "speed">) {
+  const m = timeMap(s.segments, s.speed);
+  const first = m.segments[0];
+  const last = m.segments[m.segments.length - 1];
+  return { start: first?.start ?? 0, end: last?.end ?? 0, duration: m.duration, map: m };
+}
+
+export const useVideoStudio = create<State>((set, get) => {
+  const commit = (next: VideoSettings, key?: string) => {
+    const t = performance.now();
+    const merge = key && key === lastKey && t - lastAt < 1200;
+    lastKey = key ?? null;
+    lastAt = t;
+    set((st) => (merge ? { s: next, future: [] } : { s: next, past: [...st.past.slice(-HISTORY), st.s], future: [] }));
+  };
+
+  return {
+    file: null,
+    ext: "",
+    stem: "",
+    info: null,
+    error: null,
+    tool: "cut",
+    s: DEFAULTS,
+    past: [],
+    future: [],
+    selected: null,
+    preset: undefined,
+    load(file) {
+      lastKey = null;
+      set({ file, ext: canonical(extOf(file.name)), stem: stemOf(file.name), info: null, error: null, selected: null, past: [], future: [], s: { ...DEFAULTS, mute: get().preset?.mute ?? false } });
+    },
+    setInfo(info) {
+      const { ext, preset, s } = get();
+      const fade = preset?.fade ? Math.min(2, info.duration / 4) : 0;
+      set({
+        info,
+        s: { ...s, segments: [{ id: segId(), start: 0, end: info.duration }], format: defaultFormat(ext, info, preset), fadeIn: fade, fadeOut: fade },
+      });
+    },
+    setError: (error) => set({ error }),
+    clear: () => set({ file: null, info: null, error: null, s: DEFAULTS, past: [], future: [], selected: null }),
+    setTool: (tool) => set({ tool }),
+    select: (selected) => set({ selected }),
+    set(p, key) {
+      const s = get().s;
+      commit({ ...s, ...(typeof p === "function" ? p(s) : p) }, key);
+    },
+    undo() {
+      const { past, s, future } = get();
+      if (!past.length) return;
+      lastKey = null;
+      set({ s: past[past.length - 1]!, past: past.slice(0, -1), future: [s, ...future] });
+    },
+    redo() {
+      const { past, s, future } = get();
+      if (!future.length) return;
+      lastKey = null;
+      set({ s: future[0]!, past: [...past, s], future: future.slice(1) });
+    },
+    split(at) {
+      const { s } = get();
+      const seg = s.segments.find((g) => at > g.start + 0.05 && at < g.end - 0.05);
+      if (!seg) return;
+      const right = { id: segId(), start: at, end: seg.end };
+      commit({ ...s, segments: s.segments.flatMap((g) => (g.id === seg.id ? [{ ...g, end: at }, right] : [g])) });
+      set({ selected: right.id });
+    },
+    removeSegment(id) {
+      const { s } = get();
+      if (s.segments.length <= 1) return;
+      commit({ ...s, segments: s.segments.filter((g) => g.id !== id) });
+      set({ selected: null });
+    },
+    applyPreset(tool, preset) {
+      set((st) => ({
+        tool: toolForPage(tool),
+        preset,
+        s: {
+          ...st.s,
+          mute: preset?.mute ?? st.s.mute,
+          speed: preset?.speed ?? st.s.speed,
+          aspect: preset?.aspect ?? st.s.aspect,
+          ...(preset?.format && st.info ? { format: defaultFormat(st.ext, st.info, preset) } : {}),
+        },
+      }));
+    },
+  };
+});
+
+// lets the browser console and end-to-end tests read the editor's state during development
+if (import.meta.env.DEV && typeof window !== "undefined") (window as unknown as { __videoStudio: typeof useVideoStudio }).__videoStudio = useVideoStudio;
