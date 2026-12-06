@@ -238,8 +238,9 @@ export default function Timeline({
                     onPointerDown={down("seg-move", g.id, g.start, g.end)}
                     className={`absolute inset-y-0 z-10 rounded-lg border-2 ${on ? "border-accent shadow-[0_0_0_3px_var(--color-accent-soft)]" : "border-white/70 hover:border-white"}`}
                     style={{ left: pct(g.start), width: `calc(${pct(g.end)} - ${pct(g.start)})` }}
-                    title={`Clip ${i + 1}: ${clock(g.start)} to ${clock(g.end)}`}
+                    title={`Clip ${i + 1}: ${clock(g.start)} to ${clock(g.end)}${g.speed ? `, ${g.speed}×` : ""}`}
                   >
+                    {g.speed && g.speed !== 1 && <span className="pointer-events-none absolute right-4 bottom-1 rounded bg-ink/80 px-1 text-[0.66rem] font-semibold text-canvas">{g.speed}×</span>}
                     {(["seg-start", "seg-end"] as const).map((k) => (
                       <span
                         key={k}

@@ -102,7 +102,7 @@ export const IMAGE_PAGES: ImagePage[] = [
     title: "Online photo editor",
     short: "Photo editor",
     why: "Fix exposure, contrast, colour and sharpness, or give a photo a look with one click, without installing anything.",
-    how: "Sliders for exposure, brightness, contrast, highlights, shadows, saturation, vibrance, warmth, tint, sharpness and vignette change the preview as you drag. Filters such as Vivid, Matte, Noir and Vintage are starting points you can fine tune. Hold the compare button to see the original.",
+    how: "Sliders for exposure, contrast, highlights, shadows, saturation, vibrance, warmth, clarity, dehaze, grain and vignette change the preview as you drag. For finer control there are tone curves for each channel, levels, a colour mixer for eight colour ranges and three way colour grading, plus layers with blend modes and retouch brushes to heal, clone, dodge and burn. Filters such as Vivid, Matte, Noir and Vintage are starting points you can fine tune. Hold the compare button to see the original.",
     faq: [
       { q: "Is the photo uploaded to edit it?", a: "No. Every slider runs in your browser, on your own device, and the photo never leaves it." },
       { q: "Can I apply the same edit to many photos?", a: "Yes. Drop several photos, edit one, and the same settings are applied to every photo when you save them as a ZIP." },
