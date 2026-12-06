@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { canonical, categoryOf, extOf, stemOf } from "@/engine/formats";
-import { DEFAULT_EDIT, type ImageEdit, type Layer, type Rect, type Region, type Stroke, type StrokeKind, type TextLayer } from "@/engine/imageEdit";
+import { DEFAULT_EDIT, type RetouchKind, type ImageEdit, type Layer, type Rect, type Region, type Retouch, type Stroke, type StrokeKind, type TextLayer } from "@/engine/imageEdit";
 import type { MetaReport } from "@/engine/metadata";
 import type { ImagePreset, ImageToolId } from "@/seo/image";
 import { makeThumbnail } from "@/lib/thumbs";
@@ -22,7 +22,7 @@ export interface StudioImage {
 }
 
 /** The tools in the editor's rail; several public pages open the same one. */
-export type StudioTool = "crop" | "resize" | "adjust" | "filters" | "text" | "draw" | "watermark" | "frame" | "background" | "privacy" | "develop" | "layers";
+export type StudioTool = "crop" | "resize" | "adjust" | "filters" | "text" | "draw" | "watermark" | "frame" | "background" | "privacy" | "develop" | "layers" | "retouch";
 
 /** what differs between images in a batch: where to crop, what to hide, and what is written or drawn on each */
 export interface PerImage {
@@ -31,6 +31,7 @@ export interface PerImage {
   texts: TextLayer[];
   strokes: Stroke[];
   layers: Layer[];
+  retouch: Retouch[];
 }
 
 /** everything else is one setting for the whole batch */
@@ -51,6 +52,13 @@ export interface Pen {
   fill: boolean;
 }
 
+export interface Brush {
+  kind: RetouchKind;
+  size: number;
+  hardness: number;
+  strength: number;
+}
+
 interface State {
   images: StudioImage[];
   activeId: string | null;
@@ -69,6 +77,11 @@ interface State {
   /** the text layer or mark the inspector is editing */
   selected: string | null;
   pen: Pen;
+  brush: Brush;
+  /** where the clone brush copies from, set with Alt-click */
+  cloneFrom: [number, number] | null;
+  setBrush(b: Partial<Brush>): void;
+  setCloneFrom(p: [number, number] | null): void;
   add(files: File[]): void;
   remove(id: string): void;
   clear(): void;
@@ -90,8 +103,8 @@ interface State {
   setInfo(id: string, info: Partial<StudioImage>): void;
 }
 
-const { crop: _c, regions: _r, texts: _t, strokes: _s, layers: _l, ...SHARED_DEFAULT } = DEFAULT_EDIT;
-export const EMPTY_PER: PerImage = { crop: null, regions: [], texts: [], strokes: [], layers: [] };
+const { crop: _c, regions: _r, texts: _t, strokes: _s, layers: _l, retouch: _rt, ...SHARED_DEFAULT } = DEFAULT_EDIT;
+export const EMPTY_PER: PerImage = { crop: null, regions: [], texts: [], strokes: [], layers: [], retouch: [] };
 
 const HISTORY = 100;
 let lastKey: string | null = null;
@@ -159,6 +172,10 @@ export const useImageStudio = create<State>((set, get) => {
     quality: 85,
     regionMode: "blur",
     selected: null,
+    brush: { kind: "heal", size: 0.05, hardness: 40, strength: 100 },
+    cloneFrom: null,
+    setBrush: (b) => set((s) => ({ brush: { ...s.brush, ...b } })),
+    setCloneFrom: (cloneFrom) => set({ cloneFrom }),
     pen: { kind: "arrow", color: "#ef4444", width: 0.008, fill: false },
 
     add(files) {

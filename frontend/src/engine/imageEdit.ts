@@ -225,6 +225,23 @@ export interface Layer {
   strokeWidth: number;
 }
 
+export type RetouchKind = "heal" | "clone" | "blur" | "dodge" | "burn";
+
+/** A brush stroke that repairs or touches up the photo itself, in fractions of the straightened picture. */
+export interface Retouch {
+  id: string;
+  kind: RetouchKind;
+  points: [number, number][];
+  /** brush diameter as a fraction of the picture's shorter side */
+  size: number;
+  /** 0 soft edge to 100 hard edge */
+  hardness: number;
+  strength: number;
+  /** where clone takes its pixels from, relative to the brush, as fractions of the picture */
+  dx: number;
+  dy: number;
+}
+
 export interface Frame {
   /** border width as a percentage of the picture's shorter side */
   padding: number;
@@ -248,6 +265,7 @@ export interface ImageEdit {
   straighten: number;
   crop: Rect | null;
   regions: Region[];
+  retouch: Retouch[];
   /** 1 to 100, for every blurred and pixelated region */
   regionStrength: number;
   resize: Resize;
@@ -271,6 +289,7 @@ export const DEFAULT_EDIT: ImageEdit = {
   straighten: 0,
   crop: null,
   regions: [],
+  retouch: [],
   regionStrength: 60,
   resize: { mode: "none", width: 1080, height: 1080, percent: 50, pad: "blur", upscale: false },
   adjust: NO_ADJUST,
@@ -853,6 +872,119 @@ export function applyLayers(c: Canvas, layers: Layer[], assets: Record<string, C
   }
 }
 
+/** The brush as a soft-edged mask, drawn along the stroke with overlapping dabs. */
+function brushMask(r: Retouch, W: number, H: number): { mask: Canvas; box: { x: number; y: number; w: number; h: number } } | null {
+  const rad2 = (r.size * Math.min(W, H)) / 2;
+  if (rad2 < 0.5 || !r.points.length) return null;
+  const xs = r.points.map((p) => p[0] * W);
+  const ys = r.points.map((p) => p[1] * H);
+  const x0 = Math.max(0, Math.floor(Math.min(...xs) - rad2 - 1));
+  const y0 = Math.max(0, Math.floor(Math.min(...ys) - rad2 - 1));
+  const x1 = Math.min(W, Math.ceil(Math.max(...xs) + rad2 + 1));
+  const y1 = Math.min(H, Math.ceil(Math.max(...ys) + rad2 + 1));
+  if (x1 <= x0 || y1 <= y0) return null;
+  const mask = canvas(x1 - x0, y1 - y0);
+  const m = ctx2d(mask);
+  const inner = Math.min(0.98, r.hardness / 100);
+  const dab = (px: number, py: number) => {
+    const g = m.createRadialGradient(px - x0, py - y0, rad2 * inner, px - x0, py - y0, rad2);
+    g.addColorStop(0, "rgb(0 0 0 / 1)");
+    g.addColorStop(1, "rgb(0 0 0 / 0)");
+    m.fillStyle = g;
+    m.fillRect(px - x0 - rad2, py - y0 - rad2, rad2 * 2, rad2 * 2);
+  };
+  // a dab every quarter of the radius keeps a stroke even; the first point alone is a single click
+  const step = Math.max(1, rad2 * 0.25);
+  dab(xs[0]!, ys[0]!);
+  for (let i = 1; i < xs.length; i++) {
+    const dx = xs[i]! - xs[i - 1]!;
+    const dy = ys[i]! - ys[i - 1]!;
+    const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / step));
+    for (let k = 1; k <= n; k++) dab(xs[i - 1]! + (dx * k) / n, ys[i - 1]! + (dy * k) / n);
+  }
+  return { mask, box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+}
+
+/** For a spot heal: the neighbouring patch whose colour best matches the ring around the blemish. */
+function healOffset(c: Canvas, box: { x: number; y: number; w: number; h: number }, reach: number): [number, number] {
+  const x = ctx2d(c);
+  const mean = (sx: number, sy: number, sw: number, sh: number): [number, number, number] | null => {
+    if (sx < 0 || sy < 0 || sx + sw > c.width || sy + sh > c.height) return null;
+    const d = x.getImageData(Math.round(sx), Math.round(sy), Math.max(1, Math.round(sw)), Math.max(1, Math.round(sh))).data;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    const n = d.length / 4;
+    for (let i = 0; i < d.length; i += 4) {
+      r += d[i]!;
+      g += d[i + 1]!;
+      b += d[i + 2]!;
+    }
+    return [r / n, g / n, b / n];
+  };
+  const pad = reach * 0.4;
+  const ring = mean(box.x - pad, box.y - pad, box.w + pad * 2, box.h + pad * 2);
+  let best: [number, number] = [-box.w - reach, 0];
+  let bd = Infinity;
+  if (!ring) return best;
+  for (let a = 0; a < 8; a++) {
+    const ang = (a * Math.PI) / 4;
+    const ox = Math.cos(ang) * (box.w + reach);
+    const oy = Math.sin(ang) * (box.h + reach);
+    const m = mean(box.x + ox, box.y + oy, box.w, box.h);
+    if (!m) continue;
+    const d = Math.abs(m[0] - ring[0]) + Math.abs(m[1] - ring[1]) + Math.abs(m[2] - ring[2]);
+    if (d < bd) {
+      bd = d;
+      best = [ox, oy];
+    }
+  }
+  return best;
+}
+
+/** Heal, clone, blur, dodge and burn strokes, applied in order to the straightened photo. */
+export function applyRetouch(c: Canvas, list: Retouch[]) {
+  const W = c.width;
+  const H = c.height;
+  for (const r of list) {
+    const built = brushMask(r, W, H);
+    if (!built) continue;
+    const { mask, box } = built;
+    const x = ctx2d(c);
+    const layer = canvas(box.w, box.h);
+    const lx = ctx2d(layer);
+    const rad2 = (r.size * Math.min(W, H)) / 2;
+    if (r.kind === "clone") {
+      lx.drawImage(c, box.x + r.dx * W, box.y + r.dy * H, box.w, box.h, 0, 0, box.w, box.h);
+    } else if (r.kind === "heal") {
+      const [ox, oy] = healOffset(c, box, rad2);
+      lx.drawImage(c, box.x + ox, box.y + oy, box.w, box.h, 0, 0, box.w, box.h);
+      // a touch of blur melts the patch's own grain into the surroundings
+      const soft = blurredCopy(layer, 0, 0, box.w, box.h, Math.max(1, rad2 * 0.12));
+      lx.clearRect(0, 0, box.w, box.h);
+      lx.drawImage(soft, 0, 0);
+    } else if (r.kind === "blur") {
+      const pad = Math.ceil(rad2);
+      const big = canvas(box.w + pad * 2, box.h + pad * 2);
+      ctx2d(big).drawImage(c, box.x - pad, box.y - pad, big.width, big.height, 0, 0, big.width, big.height);
+      const soft = blurredCopy(big, 0, 0, big.width, big.height, Math.max(1.5, rad2 * 0.18));
+      lx.drawImage(soft, pad, pad, box.w, box.h, 0, 0, box.w, box.h);
+    } else {
+      lx.drawImage(c, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+      lx.globalCompositeOperation = "soft-light";
+      lx.globalAlpha = Math.min(1, (r.strength / 100) * 0.9);
+      lx.fillStyle = r.kind === "dodge" ? "#ffffff" : "#000000";
+      // a few passes build the effect up the way a real brush does
+      for (let i = 0; i < 3; i++) lx.fillRect(0, 0, box.w, box.h);
+    }
+    // keep only the part under the brush, then lay it back over the photo
+    lx.globalCompositeOperation = "destination-in";
+    lx.globalAlpha = r.kind === "dodge" || r.kind === "burn" ? 1 : Math.max(0.05, r.strength / 100);
+    lx.drawImage(mask, 0, 0);
+    x.drawImage(layer, box.x, box.y);
+  }
+}
+
 /** Stamps text or a logo, in a corner or repeated across the picture. */
 export function applyWatermark(c: Canvas, wm: Watermark, logo: ImageBitmap | null) {
   if (!wm.enabled) return;
@@ -1135,6 +1267,7 @@ export function renderEdit(src: CanvasImageSource, sw: number, sh: number, e: Im
   const stage = o.stage ?? "full";
   const base = o.matte && e.background.mode !== "keep" ? composeBackground(src, sw, sh, o.matte, e.background) : src;
   let c = orient(base, sw, sh, e);
+  applyRetouch(c, e.retouch);
   applyRegions(c, e.regions, e.regionStrength);
   if (stage === "uncropped") return applyAdjust(c, e.adjust, e.filter, e.filterStrength, e.develop);
   c = cropTo(c, e.crop);
@@ -1226,6 +1359,7 @@ export function isIdentity(e: ImageEdit): boolean {
     !e.straighten &&
     !e.crop &&
     !e.regions.length &&
+    !e.retouch.length &&
     e.resize.mode === "none" &&
     isNeutral(e.adjust, e.filterStrength > 0 ? e.filter : "none") &&
     developIsNeutral(e.develop) &&

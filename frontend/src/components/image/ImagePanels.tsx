@@ -6,6 +6,7 @@ import {
   Bold,
   Circle,
   Copy,
+  Eraser,
   FlipHorizontal2,
   FlipVertical2,
   Highlighter,
@@ -45,6 +46,7 @@ import {
   type Region,
   type Resize,
   type ResizeMode,
+  type RetouchKind,
   type StrokeKind,
   type TextLayer,
   type Watermark,
@@ -1024,6 +1026,56 @@ export function PrivacyPanel({ onStrip }: { onStrip(): void }) {
         <button type="button" onClick={onStrip} disabled={busy} className="press mt-1 h-10 w-full rounded-xl bg-sunken text-[0.82rem] font-semibold text-ink hover:bg-line/60 disabled:opacity-40">
           Only remove metadata{images.length > 1 ? ` from ${images.length} images` : ""}
         </button>
+      </Section>
+    </>
+  );
+}
+
+
+/* ------------------------------------------------------------------ retouch */
+
+const BRUSHES: { id: RetouchKind; label: string; hint: string; icon: string }[] = [
+  { id: "heal", label: "Heal", hint: "Paint over a spot, a wire or a blemish and it blends away", icon: "H" },
+  { id: "clone", label: "Clone", hint: "Alt-click a spot to copy from, then paint", icon: "C" },
+  { id: "blur", label: "Blur", hint: "Soften skin or a busy corner", icon: "B" },
+  { id: "dodge", label: "Dodge", hint: "Lighten where you paint", icon: "D" },
+  { id: "burn", label: "Burn", hint: "Darken where you paint", icon: "N" },
+];
+
+export function RetouchPanel() {
+  const { id, edit } = useActive();
+  const brush = useImageStudio((s) => s.brush);
+  const setBrush = useImageStudio((s) => s.setBrush);
+  const cloneFrom = useImageStudio((s) => s.cloneFrom);
+  const setPer = useImageStudio((s) => s.setPer);
+  const n = edit.retouch.length;
+  const cur = BRUSHES.find((b) => b.id === brush.kind)!;
+  return (
+    <>
+      <Section title="Brush">
+        <div className="grid grid-cols-5 gap-1" role="radiogroup" aria-label="Retouch brush">
+          {BRUSHES.map((b) => (
+            <button key={b.id} type="button" role="radio" aria-checked={brush.kind === b.id} onClick={() => setBrush({ kind: b.id })} className={`press rounded-lg py-2 text-[0.72rem] font-medium ${brush.kind === b.id ? "bg-accent-soft text-accent ring-1 ring-accent/30" : "bg-sunken text-ink-2 hover:text-ink"}`}>
+              {b.label}
+            </button>
+          ))}
+        </div>
+        <Note>{cur.hint}.{brush.kind === "clone" && !cloneFrom ? " Alt-click the picture first." : ""}</Note>
+      </Section>
+      <Section title="Size and feel">
+        <Dial label="Size" min={1} max={40} value={Math.round(brush.size * 100)} reset={5} unit="%" onChange={(v) => setBrush({ size: v / 100 })} />
+        <Dial label="Hardness" min={0} max={100} value={brush.hardness} reset={40} onChange={(v) => setBrush({ hardness: v })} />
+        <Dial label="Strength" min={5} max={100} value={brush.strength} reset={100} unit="%" onChange={(v) => setBrush({ strength: v })} />
+      </Section>
+      <Section title="Strokes">
+        <div className="flex items-center justify-between">
+          <Note>{n ? `${n} stroke${n > 1 ? "s" : ""} on this photo. Each one can be undone.` : "Nothing painted yet."}</Note>
+          {n > 0 && (
+            <button type="button" onClick={() => id && setPer(id, { retouch: [] })} className={`${linkBtn} flex items-center gap-1`}>
+              <Eraser className="h-3.5 w-3.5" /> Clear
+            </button>
+          )}
+        </div>
       </Section>
     </>
   );
