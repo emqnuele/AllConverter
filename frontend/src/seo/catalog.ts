@@ -581,23 +581,96 @@ export const POPULAR_GROUPS: { title: string; pairs: Pair[] }[] = (() => {
   ];
 })();
 
+/** Where a page's markdown copy is served, for agents and llms.txt. */
+export const markdownPath = (path: string) => (path === "/" ? "/index.md" : `${path}.md`);
+
+const WEBSITE_ID = `${SITE_URL}/#website`;
+const AUTHOR_ID = `${SITE_URL}/#author`;
+const OG_IMAGE = `${SITE_URL}/og-image.png`;
+const FREE = { "@type": "Offer", price: "0", priceCurrency: "USD" };
+
+/** The category schema.org and search engines file a tool page under. */
+function appCategory(r: Route): string {
+  if (r.kind === "video" || r.kind === "ai") return "MultimediaApplication";
+  if (r.kind === "image") return "DesignApplication";
+  return "UtilitiesApplication";
+}
+
+function howTo(name: string, steps: [string, string][]) {
+  return {
+    "@type": "HowTo",
+    name,
+    totalTime: "PT1M",
+    tool: { "@type": "HowToTool", name: "A web browser" },
+    step: steps.map(([n, text], i) => ({ "@type": "HowToStep", position: i + 1, name: n, text })),
+  };
+}
+
+/**
+ * One connected graph per page: the site and its author, the page, the tool it offers, its trail, questions and steps,
+ * each with an @id so search engines read them as one entity rather than loose snippets.
+ */
 export function jsonLd(r: Route): object[] {
   const m = metaFor(r);
   const url = SITE_URL + (m.path === "/" ? "/" : m.path);
-  const graph: object[] = [];
-  if (r.kind === "home") {
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "WebApplication",
-      name: SITE_NAME,
+  const pageId = `${url}#webpage`;
+  const appId = `${url}#app`;
+  const graph: Record<string, unknown>[] = [
+    {
+      "@type": "Person",
+      "@id": AUTHOR_ID,
+      name: "Emanuele Faraci",
+      url: "https://emanuelefaraci.com",
+    },
+    {
+      "@type": "WebSite",
+      "@id": WEBSITE_ID,
       url: SITE_URL + "/",
+      name: SITE_NAME,
+      alternateName: ["All Converter", "allconverter"],
+      description: metaFor({ kind: "home" }).description,
+      inLanguage: "en",
+      publisher: { "@id": AUTHOR_ID },
+    },
+  ];
+  if (r.kind === "notfound") return [{ "@context": "https://schema.org", "@graph": graph }];
+
+  const isTool = r.kind !== "tools";
+  const page: Record<string, unknown> = {
+    "@type": r.kind === "tools" ? "CollectionPage" : "WebPage",
+    "@id": pageId,
+    url,
+    name: m.title,
+    headline: m.h1,
+    description: m.description,
+    inLanguage: "en",
+    isPartOf: { "@id": WEBSITE_ID },
+    author: { "@id": AUTHOR_ID },
+    primaryImageOfPage: { "@type": "ImageObject", url: OG_IMAGE, width: 1200, height: 630 },
+    // a markdown copy of the page, for agents that read text rather than markup
+    encoding: { "@type": "MediaObject", encodingFormat: "text/markdown", contentUrl: SITE_URL + markdownPath(m.path) },
+  };
+  if (isTool) page.mainEntity = { "@id": appId };
+  graph.push(page);
+
+  if (isTool) {
+    const app: Record<string, unknown> = {
+      "@type": "WebApplication",
+      "@id": appId,
+      name: r.kind === "home" ? SITE_NAME : r.kind === "image" && !r.page ? `${SITE_NAME} image editor` : r.kind === "video" && !r.page ? `${SITE_NAME} video editor` : m.h1,
+      url,
       description: m.description,
-      applicationCategory: "UtilitiesApplication",
+      applicationCategory: appCategory(r),
       operatingSystem: "Any",
       browserRequirements: "Requires a modern browser with JavaScript",
       isAccessibleForFree: true,
-      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-      featureList: [
+      offers: FREE,
+      author: { "@id": AUTHOR_ID },
+      isPartOf: { "@id": WEBSITE_ID },
+    };
+    if (m.how) app.abstract = m.how;
+    if (r.kind === "home") {
+      app.featureList = [
         "Converts images: JPG, PNG, WebP, AVIF, HEIC, GIF, TIFF, BMP, ICO, SVG",
         "Converts video: MP4, MOV, MKV, WebM, AVI, GIF",
         "Converts audio: MP3, WAV, FLAC, AAC, M4A, Opus, OGG",
@@ -605,43 +678,25 @@ export function jsonLd(r: Route): object[] {
         "Converts spreadsheets and data: XLSX, XLS, ODS, CSV, TSV, JSON, XML",
         "Most conversions run on the device; files are never uploaded",
         "Merge, split, edit, sign, redact, watermark, crop, number and password-protect PDFs, and fill PDF forms",
+        "Translates PDFs into a new PDF with the same layout, on the device",
         "Batch conversion with ZIP download",
         "Compresses images, PDFs, video, audio and Office files on the device, to a quality level or an exact size",
         "Removes image backgrounds and audio and video noise with AI models that run on the device",
-        "Edits images in batches: crop, resize, light and colour, filters, text layers, drawing and annotation, borders, watermarks, background removal, blur and EXIF removal",
-        "Edits video on a timeline: split and delete clips, timed text, colour looks, speed, crop and vertical canvas, volume, fades and noise removal, exported with the device's encoder",
-        "Turns PDFs into PowerPoint and Excel, compares PDFs, scans documents with the camera and summarises or translates PDFs with on-device AI",
-      ],
-      author: { "@type": "Person", name: "Emanuele Faraci", url: "https://emanuelefaraci.com" },
-    });
+        "Edits images in batches: crop, resize, light and colour, filters, text layers, drawing, borders and patterns, watermarks, background removal, blur and EXIF removal",
+        "Edits video on a timeline: split and delete clips, timed text, colour looks, speed, crop and vertical canvas, animated backgrounds, volume, fades and noise removal",
+        "Turns PDFs into PowerPoint and Excel, compares PDFs, scans documents with the camera and summarises PDFs with on-device AI",
+      ];
+    }
+    if (r.kind === "image" && !r.page) {
+      app.featureList = ["Crop, rotate, flip and straighten", "Resize to pixels, percent or social sizes", "Light, colour and detail adjustments with histogram", "Filters with intensity", "Text layers with bundled fonts", "Pen, highlighter, arrows and shapes", "Borders, rounded corners, shadows and generated patterns", "Text and logo watermarks", "AI background removal on the device", "Blur, pixelate and EXIF removal", "Batch editing with ZIP download"];
+    }
+    if (r.kind === "video" && !r.page) {
+      app.featureList = ["Timeline with split, trim and delete", "Timed text overlays", "Colour looks and correction", "Speed from 0.25x to 8x", "Crop, rotate and vertical 9:16 canvas", "Card on animated or gradient backgrounds", "Resolution and frame rate", "Volume, fades and AI noise removal", "Export to MP4, WebM, MOV, MKV, GIF and audio formats", "Save a frame as PNG"];
+    }
+    graph.push(app);
   }
-  // the editors are applications in their own right, so they describe themselves as such
-  if ((r.kind === "image" || r.kind === "video") && !r.page) {
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "WebApplication",
-      name: r.kind === "image" ? "AllConverter image editor" : "AllConverter video editor",
-      url,
-      description: m.description,
-      applicationCategory: "MultimediaApplication",
-      operatingSystem: "Any",
-      browserRequirements: "Requires a modern browser with JavaScript",
-      isAccessibleForFree: true,
-      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-      featureList:
-        r.kind === "image"
-          ? ["Crop, rotate, flip and straighten", "Resize to pixels, percent or social sizes", "Light, colour and detail adjustments with histogram", "Filters with intensity", "Text layers with bundled fonts", "Pen, highlighter, arrows and shapes", "Borders, rounded corners and shadows", "Text and logo watermarks", "AI background removal on the device", "Blur, pixelate and EXIF removal", "Batch editing with ZIP download"]
-          : ["Timeline with split, trim and delete", "Timed text overlays", "Colour looks and correction", "Speed from 0.25x to 8x", "Crop, rotate and vertical 9:16 canvas", "Resolution and frame rate", "Volume, fades and AI noise removal", "Export to MP4, WebM, MOV, MKV, GIF and audio formats", "Save a frame as PNG"],
-    });
-  }
-  if (m.faq.length) {
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "FAQPage",
-      mainEntity: m.faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: faqAnswer(f.a, null) } })),
-    });
-  }
-  if (r.kind !== "home" && r.kind !== "notfound") {
+
+  if (r.kind !== "home") {
     const trail = [{ name: SITE_NAME, item: SITE_URL + "/" }];
     if (r.kind === "compress" && r.page) trail.push({ name: "Compress files", item: SITE_URL + "/compress" });
     if (r.kind === "pdf" && r.tool) trail.push({ name: "PDF tools", item: SITE_URL + "/pdf" });
@@ -649,104 +704,65 @@ export function jsonLd(r: Route): object[] {
     if (r.kind === "image" && r.page) trail.push({ name: "Image tools", item: SITE_URL + "/image" });
     if (r.kind === "video" && r.page) trail.push({ name: "Video and audio tools", item: SITE_URL + "/video" });
     trail.push({ name: m.h1, item: url });
+    graph.push({ "@type": "BreadcrumbList", "@id": `${url}#breadcrumb`, itemListElement: trail.map((t, i) => ({ "@type": "ListItem", position: i + 1, ...t })) });
+    page.breadcrumb = { "@id": `${url}#breadcrumb` };
+  }
+
+  if (m.faq.length) {
     graph.push({
-      "@context": "https://schema.org",
-      "@type": "BreadcrumbList",
-      itemListElement: trail.map((t, i) => ({ "@type": "ListItem", position: i + 1, ...t })),
+      "@type": "FAQPage",
+      "@id": `${url}#faq`,
+      isPartOf: { "@id": pageId },
+      mainEntity: m.faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: faqAnswer(f.a, null) } })),
     });
   }
+
+  const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
   if (r.kind === "compress" && r.page) {
     const p = r.page;
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "HowTo",
-      name: `How to ${m.h1.replace(/^Compress/, "compress")}`,
-      totalTime: "PT1M",
-      step: [
-        { "@type": "HowToStep", position: 1, name: "Add files", text: `Drop your files on the page or click to choose them.` },
-        { "@type": "HowToStep", position: 2, name: "Compress", text: p.sizeLabel ? `The ${p.sizeLabel} limit is preset. Choose Compress.` : "Keep Balanced, or pick Smallest file or Best quality, then choose Compress." },
-        { "@type": "HowToStep", position: 3, name: "Save", text: "Save each file, or all of them as a ZIP." },
-      ],
-    });
+    graph.push(howTo(`How to ${m.h1.replace(/^Compress/, "compress")}`, [
+      ["Add files", "Drop your files on the page or click to choose them."],
+      ["Compress", p.sizeLabel ? `The ${p.sizeLabel} limit is preset. Choose Compress.` : "Keep Balanced, or pick Smallest file or Best quality, then choose Compress."],
+      ["Save", "Save each file, or all of them as a ZIP."],
+    ]));
   }
   if (r.kind === "pdf" && r.tool) {
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "HowTo",
-      name: `How to ${r.tool.title.charAt(0).toLowerCase() + r.tool.title.slice(1)}`,
-      totalTime: "PT1M",
-      step: [
-        { "@type": "HowToStep", position: 1, name: "Add a PDF", text: "Drop your PDF on the page or click to choose it." },
-        { "@type": "HowToStep", position: 2, name: r.tool.verb, text: `${r.tool.verb} is already open. Set the options and apply.` },
-        { "@type": "HowToStep", position: 3, name: "Save", text: "Save the PDF, or keep going with another tool first." },
-      ],
-    });
+    graph.push(howTo(`How to ${lower(r.tool.title)}`, [
+      ["Add a PDF", "Drop your PDF on the page or click to choose it."],
+      [r.tool.verb, `${r.tool.verb} is already open. Set the options and apply.`],
+      ["Save", "Save the PDF, or keep going with another tool first."],
+    ]));
   }
   if (r.kind === "ai" && r.page) {
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "HowTo",
-      name: `How to ${r.page.title.charAt(0).toLowerCase() + r.page.title.slice(1)}`,
-      totalTime: "PT1M",
-      step: [
-        { "@type": "HowToStep", position: 1, name: "Add files", text: "Drop your files on the page or click to choose them." },
-        { "@type": "HowToStep", position: 2, name: "Start", text: "Check the settings, then choose Start. The AI runs on your device." },
-        { "@type": "HowToStep", position: 3, name: "Save", text: "Preview the result, then save each file or all of them as a ZIP." },
-      ],
-    });
+    graph.push(howTo(`How to ${lower(r.page.title)}`, [
+      ["Add files", "Drop your files on the page or click to choose them."],
+      ["Start", "Check the settings, then choose Start. The AI runs on your device."],
+      ["Save", "Preview the result, then save each file or all of them as a ZIP."],
+    ]));
   }
   if ((r.kind === "image" || r.kind === "video") && r.page) {
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "HowTo",
-      name: `How to ${r.page.title.charAt(0).toLowerCase() + r.page.title.slice(1)}`,
-      totalTime: "PT1M",
-      step: [
-        { "@type": "HowToStep", position: 1, name: "Add files", text: "Drop your files on the page or click to choose them." },
-        { "@type": "HowToStep", position: 2, name: "Edit", text: "The tool is already open. Adjust it while the preview follows along." },
-        { "@type": "HowToStep", position: 3, name: "Save", text: r.kind === "image" ? "Save the image, or all of them as a ZIP." : "Choose the format and save." },
-      ],
-    });
-  }
-  if (r.kind === "tools") {
-    // the whole directory as a list, so search engines see every tool and where it lives
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "ItemList",
-      name: "AllConverter tools",
-      numberOfItems: directory.length,
-      itemListElement: directory.map((t, i) => ({ "@type": "ListItem", position: i + 1, name: t.title, url: SITE_URL + t.href })),
-    });
-  }
-  if (r.kind === "tools" || ((r.kind === "image" || r.kind === "video") && !r.page)) {
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "WebApplication",
-      name: `${SITE_NAME} ${m.h1}`,
-      url,
-      description: m.description,
-      applicationCategory: r.kind === "video" ? "MultimediaApplication" : r.kind === "image" ? "DesignApplication" : "UtilitiesApplication",
-      operatingSystem: "Any",
-      isAccessibleForFree: true,
-      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-    });
+    graph.push(howTo(`How to ${lower(r.page.title)}`, [
+      ["Add files", "Drop your files on the page or click to choose them."],
+      ["Edit", "The tool is already open. Adjust it while the preview follows along."],
+      ["Save", r.kind === "image" ? "Save the image, or all of them as a ZIP." : "Choose the format and save."],
+    ]));
   }
   if (r.kind === "pair") {
     const from = name(r.pair.from);
     const to = name(r.pair.to);
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "HowTo",
-      name: `How to convert ${from} to ${to}`,
-      totalTime: "PT1M",
-      step: [
-        { "@type": "HowToStep", position: 1, name: "Add files", text: `Drop your ${from} files on the page or click to choose them.` },
-        { "@type": "HowToStep", position: 2, name: "Convert", text: `${to} is preselected. Choose Convert.` },
-        { "@type": "HowToStep", position: 3, name: "Save", text: "Save each file, or all of them as a ZIP." },
-      ],
-    });
+    graph.push(howTo(`How to convert ${from} to ${to}`, [
+      ["Add files", `Drop your ${from} files on the page or click to choose them.`],
+      ["Convert", `${to} is preselected. Choose Convert.`],
+      ["Save", "Save each file, or all of them as a ZIP."],
+    ]));
   }
-  return graph;
+  if (r.kind === "tools") {
+    // the whole directory as a list, so search engines see every tool and where it lives
+    const list = { "@type": "ItemList", "@id": `${url}#list`, name: "AllConverter tools", numberOfItems: directory.length, itemListElement: directory.map((t, i) => ({ "@type": "ListItem", position: i + 1, name: t.title, url: SITE_URL + t.href })) };
+    graph.push(list);
+    page.mainEntity = { "@id": `${url}#list` };
+  }
+  return [{ "@context": "https://schema.org", "@graph": graph }];
 }
 
 // tools.ts builds its list from this module, so it hands the list back here instead of being imported

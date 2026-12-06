@@ -211,7 +211,7 @@ test("every AI page is prerendered with its own title, description, canonical an
     expect(html, path).toContain(`<title>${title}`);
     expect(html, path).toContain(`<link rel="canonical" href="https://allconverter.emqnuele.dev${path}" />`);
     descriptions.add(/<meta name="description" content="([^"]+)"/.exec(html)![1]!);
-    const ld = [...html.matchAll(/<script type="application\/ld\+json" data-ld>(.*?)<\/script>/g)].map((m) => JSON.parse(m[1]!));
+    const ld = [...html.matchAll(/<script type="application\/ld\+json" data-ld>(.*?)<\/script>/g)].flatMap((m) => JSON.parse(m[1]!)["@graph"]);
     const types = ld.map((o) => o["@type"]);
     expect(types, path).toContain("FAQPage");
     expect(types, path).toContain("BreadcrumbList");
@@ -228,7 +228,34 @@ test("every AI page is prerendered with its own title, description, canonical an
   for (const [path] of pages) expect(sitemap).toContain(`https://allconverter.emqnuele.dev${path}</loc>`);
   const llms = await (await request.get("/llms.txt")).text();
   expect(llms).toContain("## AI tools");
-  expect(llms).toContain("[Remove wind noise](https://allconverter.emqnuele.dev/ai/remove-wind-noise)");
+  expect(llms).toContain("[Remove wind noise](https://allconverter.emqnuele.dev/ai/remove-wind-noise.md)");
+});
+
+test("every page has a markdown copy, by address and by asking for it, and the catalogue lists them", async ({ request }) => {
+  const html = await (await request.get("/pdf/translate")).text();
+  expect(html).toContain('<link rel="alternate" type="text/markdown" href="https://allconverter.emqnuele.dev/pdf/translate.md"');
+  const graph = JSON.parse(/<script type="application\/ld\+json" data-ld>(.*?)<\/script>/.exec(html)![1]!)["@graph"];
+  const page = graph.find((o: { "@type": string }) => o["@type"] === "WebPage");
+  expect(page.mainEntity["@id"]).toBe("https://allconverter.emqnuele.dev/pdf/translate#app");
+  expect(graph.map((o: { "@id"?: string }) => o["@id"])).toContain(page.mainEntity["@id"]);
+
+  const byAddress = await request.get("/pdf/translate.md");
+  expect(byAddress.headers()["content-type"]).toBe("text/markdown; charset=utf-8");
+  expect(byAddress.headers()["x-robots-tag"]).toBe("noindex");
+  const md = await byAddress.text();
+  expect(md).toContain("# Translate PDF");
+  expect(md).toContain("### Is my PDF uploaded?");
+  expect(md).not.toContain("<svg");
+
+  const asked = await request.get("/pdf/translate", { headers: { Accept: "text/markdown" } });
+  expect(await asked.text()).toBe(md);
+  expect(asked.headers()["vary"]).toContain("Accept");
+
+  const tools = await (await request.get("/tools.json")).json();
+  const translate = tools.tools.find((t: { url: string }) => t.url.endsWith("/pdf/translate"));
+  expect(translate.markdown).toBe("https://allconverter.emqnuele.dev/pdf/translate.md");
+  const full = await (await request.get("/llms-full.txt")).text();
+  expect(full).toContain("<!-- https://allconverter.emqnuele.dev/pdf/translate -->");
 });
 
 test("converter, compressor and home pages link to the AI tools for the same kind of file", async ({ request }) => {

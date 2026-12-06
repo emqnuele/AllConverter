@@ -1,4 +1,4 @@
-import { SITE_NAME, SITE_URL, jsonLd, metaFor, type Route } from "./catalog";
+import { SITE_NAME, SITE_URL, jsonLd, markdownPath, metaFor, type Route } from "./catalog";
 
 const OG_IMAGE = `${SITE_URL}/og-image.png`;
 
@@ -21,6 +21,7 @@ export function headTags(r: Route): string {
     `<meta name="description" content="${esc(m.description)}" />`,
     `<meta name="robots" content="${index ? "index, follow, max-snippet:-1, max-image-preview:large" : "noindex"}" />`,
     index ? `<link rel="canonical" href="${url}" />` : "",
+    index ? `<link rel="alternate" type="text/markdown" href="${SITE_URL}${markdownPath(m.path)}" title="${esc(m.h1)} as Markdown" />` : "",
     `<meta property="og:type" content="website" />`,
     `<meta property="og:site_name" content="${SITE_NAME}" />`,
     `<meta property="og:url" content="${url}" />`,
@@ -71,6 +72,17 @@ export function applyHead(r: Route) {
     }
     canonical.href = url;
   } else canonical?.remove();
+  let alternate = document.head.querySelector<HTMLLinkElement>('link[rel="alternate"][type="text/markdown"]');
+  if (index) {
+    if (!alternate) {
+      alternate = document.createElement("link");
+      alternate.rel = "alternate";
+      alternate.type = "text/markdown";
+      document.head.append(alternate);
+    }
+    alternate.href = SITE_URL + markdownPath(m.path);
+    alternate.title = `${m.h1} as Markdown`;
+  } else alternate?.remove();
   document.head.querySelectorAll("script[data-ld]").forEach((s) => s.remove());
   for (const o of jsonLd(r)) {
     const s = document.createElement("script");
