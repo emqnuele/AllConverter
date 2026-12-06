@@ -12,6 +12,10 @@
 - **Spreadsheets and data.** XLSX, XLS, ODS, Numbers, CSV with any delimiter, TSV, JSON with nested fields flattened, XML.
 - **Compression.** Makes images, GIFs, PDFs, video, audio, Word and PowerPoint files smaller, by quality level or to an exact size such as 100 KB or 10 MB, with a before and after slider for images. Nothing is uploaded, and a file that can't get smaller comes back untouched.
 - **PDF tools.** Over twenty tools that chain on one document: merge with bookmarks, split, organize, rotate, delete and extract pages, edit (text, images, shapes, white-out), sign (draw, type or upload), redact for real, fill and flatten forms, watermark, page numbers, crop with automatic margin trimming, page size, pages per sheet, metadata, repair, extract images, compress, protect with permissions and unlock. Every step can be undone.
+- **Image editor.** Resize (pixels, percent or ready sizes for social networks), crop to a ratio, rotate, flip and straighten, light and colour adjustments with live filter previews, text or logo watermarks, blur or pixelate faces and plates, and remove EXIF and GPS data without re-encoding. One photo or a whole batch, with undo, a before and after view and a ZIP download.
+- **Video and audio editor.** Trim on a filmstrip or waveform, crop, rotate, flip, resize, mute, change the volume, fade in and out and extract the sound, previewed live before exporting with WebCodecs.
+- **More PDF tools.** PDF to PowerPoint and PDF to Excel written in the browser, scan to PDF with the camera (edge detection, perspective correction, clean black and white), compare two versions word by word and page by page, OCR in the languages the server has, and summarize or translate with the AI model built into the browser, so the document never leaves the device.
+- **Find any tool.** A directory of every tool at `/tools`, and a command palette on Ctrl+K or ⌘K.
 - **AI tools.** Removes the background from photos (transparent, white, any colour or blurred like portrait mode) and the noise from voice recordings and videos, wind included. The models run in the browser, so photos and recordings are never uploaded.
 - **Batches.** Drop hundreds of files or whole folders, pick one format for all, download everything as one ZIP. Previews are made only for the rows on screen, and the ZIP is streamed to disk so a batch of large videos never has to fit in memory.
 - **Privacy switch.** Turn the server off in settings and no file ever leaves the device.
@@ -65,6 +69,11 @@ The studio keeps the document as a list of page references into the files you dr
 - **Redaction** flattens each marked page into an image with the boxes burned in, then rebuilds the file from reachable objects only, because pdf-lib otherwise writes the old page content back out. Find and redact locates matches through pdf.js text positions.
 - **Auto crop and blank page detection** render each page small and measure where the ink is.
 - **Pages per sheet and page size** embed pages as form XObjects, choosing the grid and sheet direction that print the pages largest.
+- **PDF to Excel** reads the position of every word with pdf.js, groups words into rows by baseline and into columns by the edges that line up down the page, and turns figures such as `1.234,56` or `(12%)` into numbers before SheetJS writes the workbook.
+- **PDF to PowerPoint** writes the OOXML package by hand: one slide per page, the page drawn at the chosen resolution, its text in the speaker notes.
+- **Compare** runs Myers' diff on paragraphs, then on the words of the paragraphs that changed, and overlays the rendered pages to colour what was removed and added.
+- **Scan** thresholds a small copy of the photo with Otsu's method, takes the largest bright region as the sheet and its extreme points as the corners, then maps the page flat with a homography and bilinear sampling. The clean filters divide by a blurred copy of the paper to remove shadows.
+- **Summarize and translate** use the Summarizer, Translator and Language Detector APIs, which run a model on the device in recent Chrome and Edge. Long documents are summarised in parts first. Other browsers are told the feature is missing instead of the file being sent to an online AI.
 - **Protect** encrypts with AES-256 on the server; when printing, copying or editing is restricted, the owner password is a random secret, since the owner password lifts every restriction.
 
 | Layer | Technology |
@@ -76,7 +85,7 @@ The studio keeps the document as a list of page references into the files you dr
 
 The build writes Brotli and gzip copies of every asset next to the original, and the server picks one by `Accept-Encoding`, so nothing is compressed at request time. Hashed assets are cached for a year.
 
-Every public page (the converter, the compressor, the PDF tools, one page per popular conversion such as `/convert/heic-to-jpg`, one per compression task such as `/compress/image-to-100kb` and one per PDF tool such as `/pdf/sign`, one per AI tool such as `/ai/white-background`) is prerendered at build time with its own title, description, structured data and FAQ, then hydrated. The build also writes `sitemap.xml`, `robots.txt` and `llms.txt`.
+Every public page (the converter, the compressor, the PDF tools, one page per popular conversion such as `/convert/heic-to-jpg`, one per compression task such as `/compress/image-to-100kb` and one per PDF tool such as `/pdf/sign`, one per AI tool such as `/ai/white-background`, one per image and video tool such as `/image/resize` and `/video/trim-video`, and the `/tools` directory) is prerendered at build time with its own title, description, structured data and FAQ, then hydrated. The build also writes `sitemap.xml`, `robots.txt` and `llms.txt`.
 
 ## Development
 
@@ -177,7 +186,7 @@ app/
 frontend/
   src/engine/              routing between engines, worker pools, server client
   src/engine/workers/      image, media, office and pdf workers, shared codecs, compression
-  src/components/          converter, compressor, PDF tools, AI tools, shared UI
+  src/components/          converter, compressor, PDF, image, video and AI tools, shared UI
   src/seo/                 page catalog shared by the app and the prerenderer
   scripts/prerender.mjs    writes one static page per route after the build
   scripts/compress.mjs     writes brotli and gzip copies of every asset
