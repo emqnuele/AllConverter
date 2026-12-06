@@ -2,7 +2,7 @@ import { LazyMotion, MotionConfig } from "motion/react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { clearOpfs } from "@/engine/opfs";
 import { fetchCapabilities } from "@/engine/server";
-import { useLegacyHashRedirect, useHydrated, usePath } from "@/lib/router";
+import { Link, useLegacyHashRedirect, useHydrated, usePath } from "@/lib/router";
 import { useDropTarget } from "@/lib/useDropTarget";
 import { useLaunchedFiles } from "@/lib/useLaunchedFiles";
 import { metaFor, parseRoute, relatedPairs } from "@/seo/catalog";
@@ -15,6 +15,7 @@ import { VIDEO_GROUPS, relatedVideo, videoPath } from "@/seo/video";
 import { useImageStudio } from "@/state/imageStudio";
 import { isEditableMedia, useVideoStudio } from "@/state/videoStudio";
 import { applyHead } from "@/seo/head";
+import { TOOLS } from "@/seo/tools";
 import { useAi } from "@/state/ai";
 import { useCompress } from "@/state/compress";
 import { useStore } from "@/state/store";
@@ -33,7 +34,7 @@ import Header from "./components/Header";
 import History from "./components/History";
 import StudioDropZone from "./components/StudioDropZone";
 import { LinkDirectory, RelatedLinks } from "./components/ToolLinks";
-import ToolsGrid from "./components/ToolsGrid";
+import ToolsGrid, { MoreTools } from "./components/ToolsGrid";
 import { Film, Images } from "lucide-react";
 
 /** The kind of file a compression page is about, for suggesting the AI tool that fits it. */
@@ -127,6 +128,8 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const studioPlaceholder = <PdfDropZone tool={route.kind === "pdf" ? (route.tool?.id ?? null) : null} dragging={dragging} />;
   // the reading content steps aside once files arrive, so the list stays the focus
   const showContent = studio || mode === "tools" || !hasItems;
+  // the home page lists every family already; the other pages point to the families they are not
+  const moreFrom = route.kind === "pair" ? "convert" : mode !== "convert" && mode !== "tools" ? mode : null;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -193,12 +196,18 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
               {route.kind === "pair" && <RelatedAi title="Clean it up with AI" pages={aiFor(categoryOf(route.pair.from))} />}
               {(route.kind === "home" || route.kind === "notfound") && (
                 <>
-                  <ToolsGrid compact />
                   <Formats />
                   <PopularConversions />
                   <CompressDirectory title="Make files smaller" />
                   <PdfDirectory title="Work with PDFs" />
+                  <LinkDirectory id="image-dir" title="Edit images" groups={IMAGE_DIR} />
+                  <LinkDirectory id="video-dir" title="Edit video and audio" groups={VIDEO_DIR} />
                   <AiDirectory title="Clean up with AI" />
+                  <p className="mt-10 text-[0.86rem]">
+                    <Link href="/tools" className="font-medium text-accent underline-offset-[3px] hover:underline">
+                      Browse all {TOOLS.length} tools
+                    </Link>
+                  </p>
                 </>
               )}
               {route.kind === "compress" && (route.page ? <HowItWorks text={route.page.how} /> : <CompressDirectory />)}
@@ -218,6 +227,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
                 <RelatedLinks id="related-video" title="More video and audio tools" links={relatedVideo(route.page).map((p) => ({ href: videoPath(p), label: p.title }))} all={{ href: "/video", label: "See every video and audio tool" }} />
               )}
               {route.kind === "video" && <RelatedAi title="Clean up the sound with AI" pages={aiFor(route.page?.accepts === "audio" ? "audio" : "video")} />}
+              {moreFrom && <MoreTools current={moreFrom} />}
               <Faq items={meta.faq} />
             </>
           )}

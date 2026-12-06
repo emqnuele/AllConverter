@@ -2,19 +2,19 @@
 import { AI_PAGES, aiPath } from "./ai";
 import { COMPRESS_PAGES, compressPath, compressTitle } from "./compress";
 import { IMAGE_PAGES, imagePath } from "./image";
-import { PDF_TOOLS, pdfToolPath, type PdfToolId } from "./pdf";
+import { PDF_TOOLS, pdfToolPath } from "./pdf";
 import { VIDEO_PAGES, videoPath } from "./video";
 import { PAIRS, name, pairPath } from "./catalog";
 
 export type ToolCat = "pdf" | "image" | "video" | "ai" | "compress" | "convert";
 
-export const CATS: { id: ToolCat; label: string; href: string }[] = [
-  { id: "pdf", label: "PDF", href: "/pdf" },
-  { id: "image", label: "Image", href: "/image" },
-  { id: "video", label: "Video and audio", href: "/video" },
-  { id: "ai", label: "AI", href: "/ai" },
-  { id: "compress", label: "Compress", href: "/compress" },
-  { id: "convert", label: "Convert", href: "/" },
+export const CATS: { id: ToolCat; label: string; href: string; blurb: string }[] = [
+  { id: "pdf", label: "PDF", href: "/pdf", blurb: "Merge, sign, edit and compress PDFs" },
+  { id: "image", label: "Image", href: "/image", blurb: "Resize, crop, retouch and clean photos" },
+  { id: "video", label: "Video and audio", href: "/video", blurb: "Trim, crop and fix the sound" },
+  { id: "ai", label: "AI", href: "/ai", blurb: "Cut out backgrounds, clean up noise" },
+  { id: "compress", label: "Compress", href: "/compress", blurb: "Make any file smaller" },
+  { id: "convert", label: "Convert", href: "/", blurb: "Turn one format into another" },
 ];
 
 export interface ToolEntry {
@@ -26,12 +26,9 @@ export interface ToolEntry {
   /** a pdf tool id, an image or video tool id, or a kind of file, for picking the icon */
   icon: string;
   server?: boolean;
-  isNew?: boolean;
   /** extra words people type for it */
   words?: string;
 }
-
-const NEW_PDF = new Set<PdfToolId>(["pptx", "excel", "scan", "compare", "summarize", "translate", "ocr"]);
 
 export const TOOLS: ToolEntry[] = [
   ...PDF_TOOLS.map((t) => ({
@@ -42,7 +39,6 @@ export const TOOLS: ToolEntry[] = [
     cat: "pdf" as const,
     icon: `pdf:${t.id}`,
     server: t.server,
-    isNew: NEW_PDF.has(t.id),
     words: `${t.verb} pdf`,
   })),
   ...IMAGE_PAGES.map((p) => ({
@@ -52,7 +48,6 @@ export const TOOLS: ToolEntry[] = [
     desc: p.why,
     cat: "image" as const,
     icon: `image:${p.tool}`,
-    isNew: true,
     words: `${p.short} photo picture jpg png`,
   })),
   ...VIDEO_PAGES.map((p) => ({
@@ -62,7 +57,6 @@ export const TOOLS: ToolEntry[] = [
     desc: p.why,
     cat: "video" as const,
     icon: `video:${p.tool}`,
-    isNew: true,
     words: `${p.short} ${p.accepts} mp4 mp3`,
   })),
   ...AI_PAGES.map((p) => ({
@@ -109,6 +103,13 @@ export const POPULAR_KEYS = [
   "convert-heic-jpg",
   "image-photo-editor",
 ];
+
+/** The few tools a family is best known for, popular ones first. */
+export function picksFor(cat: ToolCat, n = 4): ToolEntry[] {
+  const own = TOOLS.filter((t) => t.cat === cat);
+  const popular = POPULAR_KEYS.map((k) => own.find((t) => t.key === k)).filter(Boolean) as ToolEntry[];
+  return [...new Set([...popular, ...own])].slice(0, n);
+}
 
 /** Matches every word of the query against the title, description and extra words, best title hits first. */
 export function searchTools(query: string, list: ToolEntry[] = TOOLS): ToolEntry[] {
