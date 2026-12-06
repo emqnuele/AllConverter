@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ChevronDown, FileText, Film, Images, LayoutGrid, Minimize2, Moon, Search, SlidersHorizontal, Sparkles, Sun, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, FileText, Film, Images, LayoutGrid, Minimize2, Moon, Search, SlidersHorizontal, Smartphone, Sparkles, Sun, type LucideIcon } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link } from "@/lib/router";
@@ -9,7 +9,7 @@ import Toggle from "./ui/Toggle";
 
 const CommandPalette = lazy(() => import("./CommandPalette"));
 
-export type Mode = "convert" | "compress" | "pdf" | "image" | "video" | "ai" | "tools";
+export type Mode = "convert" | "compress" | "pdf" | "image" | "video" | "mockup" | "ai" | "tools";
 
 function LogoMark() {
   return (
@@ -26,6 +26,7 @@ const MODES: { id: Mode; label: string; short: string; href: string; icon: Lucid
   { id: "pdf", label: "PDF", short: "PDF", href: "/pdf", icon: FileText, blurb: "Merge, sign, edit and compress PDFs" },
   { id: "image", label: "Image", short: "Image", href: "/image", icon: Images, blurb: "Resize, crop, retouch and clean photos" },
   { id: "video", label: "Video", short: "Video", href: "/video", icon: Film, blurb: "Cut, zoom, caption and fix the sound" },
+  { id: "mockup", label: "Mockup", short: "Mockup", href: "/mockup", icon: Smartphone, blurb: "Screenshots in 3D devices, as images or videos" },
   { id: "ai", label: "AI", short: "AI", href: "/ai", icon: Sparkles, blurb: "Cut out backgrounds, clean up noise" },
   { id: "tools", label: "All tools", short: "All tools", href: "/tools", icon: LayoutGrid, blurb: "Every tool on one page" },
 ];

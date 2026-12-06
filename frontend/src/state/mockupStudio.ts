@@ -1,0 +1,220 @@
+import { create } from "zustand";
+import { applyLayout, newItem, newSlide, newText, ratioOf, uid, type Layout } from "@/engine/mockup/defaults";
+import type { Item, Slide, TextItem } from "@/engine/mockup/types";
+
+export type MockupTool = "device" | "background" | "layout" | "canvas" | "camera" | "scene" | "text" | "animate";
+
+interface Snapshot {
+  slides: Slide[];
+  active: string;
+}
+
+interface State extends Snapshot {
+  tool: MockupTool;
+  /** the item or text being edited */
+  selected: string | null;
+  past: Snapshot[];
+  future: Snapshot[];
+  /** the clip's playhead in seconds, and whether it runs */
+  time: number;
+  playing: boolean;
+  /** true once something has been dropped in, so the empty start screen steps aside */
+  started: boolean;
+
+  setTool(t: MockupTool): void;
+  select(id: string | null): void;
+  setTime(t: number): void;
+  setPlaying(p: boolean): void;
+  start(): void;
+
+  /** consecutive changes with the same key, such as one slider drag, are one undo step */
+  setSlide(patch: Partial<Slide> | ((s: Slide) => Partial<Slide>), key?: string): void;
+  setItem(id: string, patch: Partial<Item> | ((i: Item) => Partial<Item>), key?: string): void;
+  setText(id: string, patch: Partial<TextItem> | ((t: TextItem) => Partial<TextItem>), key?: string): void;
+  addItem(device: string, media?: string | null): void;
+  addText(t?: Partial<TextItem>): void;
+  removeSelected(): void;
+  duplicateSelected(): void;
+  /** moves the selected item one step towards the front (+1) or back (-1) */
+  restack(dir: 1 | -1): void;
+  placeMedia(media: string): void;
+  layout(l: Layout): void;
+  setRatio(id: string, w?: number, h?: number): void;
+
+  addSlide(copy: boolean): void;
+  removeSlide(id: string): void;
+  setActive(id: string): void;
+  moveSlide(id: string, dir: 1 | -1): void;
+
+  undo(): void;
+  redo(): void;
+  reset(): void;
+}
+
+const HISTORY = 100;
+
+export const activeSlide = (s: Pick<State, "slides" | "active">) => s.slides.find((x) => x.id === s.active) ?? s.slides[0]!;
+
+export const useMockup = create<State>()((set, get) => {
+  let lastKey: string | null = null;
+  let lastAt = 0;
+
+  const commit = (slides: Slide[], key?: string, active = get().active) => {
+    const t = performance.now();
+    const merge = key && key === lastKey && t - lastAt < 1200;
+    lastKey = key ?? null;
+    lastAt = t;
+    set((s) => (merge ? { slides, active, future: [] } : { slides, active, past: [...s.past.slice(-HISTORY), { slides: s.slides, active: s.active }], future: [] }));
+  };
+
+  const editActive = (f: (s: Slide) => Slide, key?: string) => {
+    const st = get();
+    const cur = activeSlide(st);
+    commit(
+      st.slides.map((x) => (x.id === cur.id ? f(x) : x)),
+      key,
+    );
+  };
+
+  const first = newSlide();
+
+  return {
+    slides: [first],
+    active: first.id,
+    tool: "device",
+    selected: first.items[0]!.id,
+    past: [],
+    future: [],
+    time: 0,
+    playing: false,
+    started: false,
+
+    setTool: (tool) => set({ tool }),
+    select: (selected) => set({ selected }),
+    setTime: (time) => set({ time }),
+    setPlaying: (playing) => set({ playing }),
+    start: () => set({ started: true }),
+
+    setSlide(patch, key) {
+      editActive((s) => ({ ...s, ...(typeof patch === "function" ? patch(s) : patch) }), key);
+    },
+    setItem(id, patch, key) {
+      editActive((s) => ({ ...s, items: s.items.map((i) => (i.id === id ? { ...i, ...(typeof patch === "function" ? patch(i) : patch) } : i)) }), key);
+    },
+    setText(id, patch, key) {
+      editActive((s) => ({ ...s, texts: s.texts.map((t) => (t.id === id ? { ...t, ...(typeof patch === "function" ? patch(t) : patch) } : t)) }), key);
+    },
+    addItem(device, media = null) {
+      const cur = activeSlide(get());
+      const sel = cur.items.find((i) => i.id === get().selected);
+      const it = newItem(device, media ?? sel?.media ?? null, cur.items.length ? { x: 0.5 + 0.08 * (cur.items.length % 3), y: 0.5 } : {});
+      editActive((s) => ({ ...s, items: [...s.items, it] }));
+      set({ selected: it.id, started: true });
+    },
+    addText(t) {
+      const cur = activeSlide(get());
+      const dark = cur.bg.kind === "solid" && /^#(f|e|d)/i.test(cur.bg.color);
+      const text = newText(undefined, { color: dark ? "#111114" : "#ffffff", ...t });
+      editActive((s) => ({ ...s, texts: [...s.texts, text] }));
+      set({ selected: text.id, tool: "text" });
+    },
+    removeSelected() {
+      const id = get().selected;
+      if (!id) return;
+      editActive((s) => ({ ...s, items: s.items.filter((i) => i.id !== id), texts: s.texts.filter((t) => t.id !== id), anim: { ...s.anim, enter: Object.fromEntries(Object.entries(s.anim.enter).filter(([k]) => k !== id)) } }));
+      set({ selected: null });
+    },
+    duplicateSelected() {
+      const id = get().selected;
+      const cur = activeSlide(get());
+      const it = cur.items.find((i) => i.id === id);
+      const tx = cur.texts.find((t) => t.id === id);
+      if (it) {
+        const copy = { ...structuredClone(it), id: uid("i"), x: it.x + 0.04, y: it.y + 0.04 };
+        editActive((s) => ({ ...s, items: [...s.items, copy] }));
+        set({ selected: copy.id });
+      } else if (tx) {
+        const copy = { ...structuredClone(tx), id: uid("t"), y: tx.y + 0.06 };
+        editActive((s) => ({ ...s, texts: [...s.texts, copy] }));
+        set({ selected: copy.id });
+      }
+    },
+    restack(dir) {
+      const id = get().selected;
+      editActive((s) => {
+        const i = s.items.findIndex((x) => x.id === id);
+        const j = i + dir;
+        if (i < 0 || j < 0 || j >= s.items.length) return s;
+        const items = [...s.items];
+        [items[i], items[j]] = [items[j]!, items[i]!];
+        return { ...s, items };
+      });
+    },
+    placeMedia(media) {
+      const st = get();
+      const cur = activeSlide(st);
+      // the selected device takes it first, then the first empty screen, then a new device
+      const target = cur.items.find((i) => i.id === st.selected && !i.media) ?? cur.items.find((i) => !i.media) ?? (st.started ? null : cur.items[0]);
+      if (target) {
+        get().setItem(target.id, { media });
+        set({ selected: target.id, started: true });
+      } else get().addItem(cur.items.find((i) => i.id === st.selected)?.device ?? "screenshot", media);
+    },
+    layout(l) {
+      editActive((s) => ({ ...s, items: applyLayout(s.items, l) }));
+    },
+    setRatio(id, w, h) {
+      const r = ratioOf(id);
+      editActive((s) => ({ ...s, ratio: id, w: Math.round(w ?? r?.w ?? s.w), h: Math.round(h ?? r?.h ?? s.h) }), "ratio");
+    },
+
+    addSlide(copy) {
+      const st = get();
+      const cur = activeSlide(st);
+      const next: Slide = copy
+        ? { ...structuredClone(cur), id: uid("sl"), items: cur.items.map((i) => ({ ...i, id: uid("i") })), texts: cur.texts.map((t) => ({ ...t, id: uid("t") })), anim: { ...cur.anim, enter: {} } }
+        : { ...newSlide([]), ratio: cur.ratio, w: cur.w, h: cur.h, bg: structuredClone(cur.bg) };
+      const at = st.slides.findIndex((x) => x.id === cur.id) + 1;
+      commit([...st.slides.slice(0, at), next, ...st.slides.slice(at)], undefined, next.id);
+      set({ selected: next.items[0]?.id ?? null });
+    },
+    removeSlide(id) {
+      const st = get();
+      if (st.slides.length < 2) return;
+      const at = st.slides.findIndex((x) => x.id === id);
+      const slides = st.slides.filter((x) => x.id !== id);
+      commit(slides, undefined, st.active === id ? slides[Math.max(0, at - 1)]!.id : st.active);
+    },
+    setActive(id) {
+      set({ active: id, selected: get().slides.find((x) => x.id === id)?.items[0]?.id ?? null, time: 0 });
+    },
+    moveSlide(id, dir) {
+      const st = get();
+      const i = st.slides.findIndex((x) => x.id === id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= st.slides.length) return;
+      const slides = [...st.slides];
+      [slides[i], slides[j]] = [slides[j]!, slides[i]!];
+      commit(slides);
+    },
+
+    undo() {
+      const { past, slides, active, future } = get();
+      if (!past.length) return;
+      lastKey = null;
+      const prev = past[past.length - 1]!;
+      set({ ...prev, past: past.slice(0, -1), future: [{ slides, active }, ...future] });
+    },
+    redo() {
+      const { past, slides, active, future } = get();
+      if (!future.length) return;
+      lastKey = null;
+      const next = future[0]!;
+      set({ ...next, past: [...past, { slides, active }], future: future.slice(1) });
+    },
+    reset() {
+      const s = newSlide();
+      set({ slides: [s], active: s.id, selected: s.items[0]!.id, past: [], future: [], time: 0, playing: false, started: false });
+    },
+  };
+});
