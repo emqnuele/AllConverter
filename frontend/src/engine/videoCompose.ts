@@ -1,16 +1,117 @@
 // one frame of the edited video, drawn the same way by the live preview and by the encoder so what plays is what saves
 import { applyLayers, applyTexts, type Layer, type Rect, type TextLayer } from "./imageEdit";
 
+export type AnimKind = "none" | "fade" | "left" | "right" | "up" | "down" | "pop" | "spin" | "drop";
+
+/** how an overlay arrives, leaves and travels while it is on screen */
+export interface Anim {
+  in?: AnimKind;
+  out?: AnimKind;
+  /** seconds each of the entrance and exit takes */
+  len?: number;
+  /** where the overlay ends up when it leaves: a second keyframe it glides to over its whole time */
+  end?: { x: number; y: number; scale: number; rotate: number } | null;
+}
+
 /** a text layer that shows between two moments of the source */
 export interface VideoText extends TextLayer {
   from: number;
   to: number;
+  anim?: Anim;
 }
 
 /** a picture, shape or gradient that shows between two moments of the source */
 export interface VideoLayer extends Layer {
   from: number;
   to: number;
+  anim?: Anim;
+}
+
+export const ANIMS: { id: AnimKind; label: string }[] = [
+  { id: "none", label: "None" },
+  { id: "fade", label: "Fade" },
+  { id: "left", label: "Slide in from left" },
+  { id: "right", label: "Slide in from right" },
+  { id: "up", label: "Rise" },
+  { id: "down", label: "Fall in" },
+  { id: "pop", label: "Pop" },
+  { id: "spin", label: "Spin" },
+  { id: "drop", label: "Drop and bounce" },
+];
+
+const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
+const easeOutBack = (t: number) => 1 + 2.70158 * Math.pow(t - 1, 3) + 1.70158 * Math.pow(t - 1, 2);
+const easeOutBounce = (t: number) => {
+  const n = 7.5625;
+  const d = 2.75;
+  if (t < 1 / d) return n * t * t;
+  if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75;
+  if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375;
+  return n * (t -= 2.625 / d) * t + 0.984375;
+};
+
+/** An overlay with its own entrance or exit has no default fade. */
+const hasAnim = (a: Anim | undefined) => Boolean(a && ((a.in && a.in !== "none") || (a.out && a.out !== "none")));
+
+/** The pose of an overlay at a moment: offsets in fractions of the frame, a size factor, a turn and its own visibility. */
+export function poseAt(a: Anim | undefined, from: number, to: number, at: number, x: number, y: number, rotate: number) {
+  const pose = { x, y, scale: 1, rotate, alpha: null as number | null };
+  if (!a) return pose;
+  const len = Math.max(0.05, Math.min(a.len ?? 0.6, (to - from) / 2));
+  // travel between the two keyframes, smooth at both ends
+  if (a.end) {
+    const k = Math.max(0, Math.min(1, (at - from) / Math.max(0.01, to - from)));
+    const e = k * k * (3 - 2 * k);
+    pose.x = x + (a.end.x - x) * e;
+    pose.y = y + (a.end.y - y) * e;
+    pose.scale *= 1 + (a.end.scale - 1) * e;
+    pose.rotate = rotate + (a.end.rotate - rotate) * e;
+  }
+  const apply = (kind: AnimKind | undefined, p: number, leaving: boolean) => {
+    if (!kind || kind === "none" || p >= 1) return;
+    const sign = leaving ? 1 : -1;
+    // arriving eases out from the offset; leaving mirrors it, speeding up as it goes
+    const e = leaving ? Math.pow(1 - p, 3) : 1 - easeOut(p);
+    const soft = Math.min(1, p * 2);
+    const prev = pose.alpha ?? 1;
+    switch (kind) {
+      case "fade":
+        pose.alpha = prev * p;
+        break;
+      case "left":
+        pose.x += sign * 0.35 * e;
+        pose.alpha = prev * soft;
+        break;
+      case "right":
+        pose.x -= sign * 0.35 * e;
+        pose.alpha = prev * soft;
+        break;
+      case "up":
+        pose.y -= sign * 0.25 * e;
+        pose.alpha = prev * soft;
+        break;
+      case "down":
+        pose.y += sign * 0.25 * e;
+        pose.alpha = prev * soft;
+        break;
+      case "pop":
+        pose.scale *= leaving ? Math.max(0, 1 - e) : Math.max(0, easeOutBack(p));
+        pose.alpha = prev * Math.min(1, p * 3);
+        break;
+      case "spin":
+        pose.rotate += sign * -180 * e;
+        pose.scale *= Math.max(0, leaving ? 1 - e : easeOut(p));
+        pose.alpha = prev * soft;
+        break;
+      case "drop":
+        pose.y += leaving ? e * 0.5 : -0.5 * (1 - easeOutBounce(p));
+        pose.alpha = prev * Math.min(1, p * 4);
+        break;
+    }
+  };
+  apply(a.in, (at - from) / len, false);
+  apply(a.out, (to - at) / len, true);
+  return pose;
 }
 
 export type CanvasFill = "blur" | "black" | "white";
@@ -336,15 +437,19 @@ export class Composer {
 
     if (S.layers?.length) {
       const live = S.layers.flatMap((l) => {
-        const a = envelope(l.from, l.to, at);
-        return a > 0 ? [{ ...l, opacity: l.opacity * a }] : [];
+        if (at < l.from || at >= l.to) return [];
+        const p = poseAt(l.anim, l.from, l.to, at, l.x, l.y, l.rotate);
+        const a = hasAnim(l.anim) ? (p.alpha ?? 1) : envelope(l.from, l.to, at);
+        return a > 0 ? [{ ...l, x: p.x, y: p.y, w: l.w * p.scale, rotate: p.rotate, opacity: l.opacity * a }] : [];
       });
       applyLayers(this.out, live, S.assets ?? {});
     }
 
     const shown = S.texts.flatMap((t) => {
-      const a = textAlpha(t, at);
-      return a > 0 ? [{ ...t, opacity: t.opacity * a }] : [];
+      if (at < t.from || at >= t.to) return [];
+      const p = poseAt(t.anim, t.from, t.to, at, t.x, t.y, t.rotate);
+      const a = hasAnim(t.anim) ? (p.alpha ?? 1) : textAlpha(t, at);
+      return a > 0 ? [{ ...t, x: p.x, y: p.y, size: t.size * p.scale, rotate: p.rotate, opacity: t.opacity * a }] : [];
     });
     applyTexts(this.out, shown);
     this.washes(o, outAt);
