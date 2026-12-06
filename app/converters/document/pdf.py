@@ -209,8 +209,31 @@ def repair(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> 
     progress(1, "rebuilt")
 
 
+# fewer characters than this and the page is treated as a picture of text; a stamp or a page number alone doesn't count
+_OCR_MIN_CHARS = 32
+
+
+def _needs_ocr(page: pymupdf.Page) -> bool:
+    return len("".join(page.get_text().split())) < _OCR_MIN_CHARS
+
+
+def _text_layer(page: pymupdf.Page, lang: str) -> pymupdf.Document:
+    """A one page pdf holding only the recognised words, invisible and placed where they are on the page."""
+    # rendered without the page's rotation, so the layer lines up with the unrotated content it is stamped on
+    rotation = page.rotation
+    page.set_rotation(0)
+    try:
+        pix = page.get_pixmap(dpi=safe_dpi(page, 300))
+    finally:
+        page.set_rotation(rotation)
+    layer = pymupdf.open("pdf", pix.pdfocr_tobytes(language=lang))
+    for img in layer[0].get_images(full=True):
+        layer[0].delete_image(img[0])
+    return layer
+
+
 def ocr(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> None:
-    """Add an invisible text layer via tesseract when it is installed."""
+    """Add an invisible text layer to the pages that are pictures, leaving every page itself untouched."""
     import shutil
 
     if shutil.which("tesseract") is None:
@@ -219,10 +242,13 @@ def ocr(src: Path, out: Path, opts: dict[str, Any], progress: ProgressFn) -> Non
     with open_pdf(src, opts.get("password")) as doc:
         if doc.page_count > 500:
             raise ConversionError("OCR is limited to 500 pages per document.")
-        result = pymupdf.open()
-        for i, page in enumerate(doc):
-            pix = page.get_pixmap(dpi=safe_dpi(page, 300))
-            ocr_pdf = pymupdf.open("pdf", pix.pdfocr_tobytes(language=lang))
-            result.insert_pdf(ocr_pdf)
-            progress((i + 1) / doc.page_count, "recognising text")
-        result.save(str(out), garbage=4, deflate=True)
+        todo = [page.number for page in doc if _needs_ocr(page)]
+        if not todo:
+            raise ConversionError("Every page already has text you can select and copy, so there is nothing to recognise.")
+        for i, number in enumerate(todo):
+            page = doc[number]
+            with _text_layer(page, lang) as layer:
+                # stamped on the unrotated page, so it turns with the page as the reader shows it
+                page.show_pdf_page(page.cropbox, layer, 0, overlay=True)
+            progress((i + 1) / len(todo), f"recognising text, page {i + 1} of {len(todo)}")
+        doc.save(str(out), garbage=4, deflate=True)
