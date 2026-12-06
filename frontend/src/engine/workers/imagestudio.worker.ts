@@ -1,0 +1,79 @@
+/// <reference lib="webworker" />
+import * as Comlink from "comlink";
+import { renderEdit, type ImageEdit } from "../imageEdit";
+import { readMetadata, stripMetadata, type MetaReport } from "../metadata";
+import type { ProgressFn } from "../types";
+import { encodeAvif, encodeJpeg, encodeWebp, hasAlpha, optimisePng } from "./codecs";
+import { decode } from "./raster";
+
+export type StudioFormat = "jpg" | "png" | "webp" | "avif";
+
+export interface StudioOutput {
+  blob: Blob;
+  width: number;
+  height: number;
+  ext: StudioFormat | string;
+  /** metadata was cut out without re-encoding */
+  lossless?: boolean;
+}
+
+const api = {
+  async render(file: Blob, ext: string, edit: ImageEdit, logo: Blob | null, format: StudioFormat, quality: number, progress: ProgressFn): Promise<StudioOutput> {
+    progress(0.05, "decoding");
+    const bitmap = await decode(file, ext);
+    const logoBitmap = logo ? await createImageBitmap(logo) : null;
+    progress(0.25, "editing");
+    let out = renderEdit(bitmap, bitmap.width, bitmap.height, edit, { scale: 1, fullW: bitmap.width, fullH: bitmap.height, logo: logoBitmap });
+    bitmap.close();
+    logoBitmap?.close();
+    progress(0.6, "encoding");
+    if (format === "jpg") {
+      // jpeg has no transparency; white reads better than the black a raw encoder would give
+      const flat = new OffscreenCanvas(out.width, out.height);
+      const x = flat.getContext("2d")!;
+      x.fillStyle = "#fff";
+      x.fillRect(0, 0, flat.width, flat.height);
+      x.drawImage(out, 0, 0);
+      out = flat;
+    }
+    const img = out.getContext("2d")!.getImageData(0, 0, out.width, out.height);
+    let data: ArrayBuffer | Blob;
+    if (format === "jpg") data = await encodeJpeg(img, quality);
+    else if (format === "webp") data = await encodeWebp(img, quality);
+    else if (format === "avif") data = await encodeAvif(img, quality);
+    else {
+      const png = await out.convertToBlob({ type: "image/png" });
+      data = (out.width * out.height) / 1e6 <= 16 ? await optimisePng(await png.arrayBuffer(), quality >= 95 ? 2 : 3) : png;
+    }
+    progress(1, "done");
+    return { blob: data instanceof Blob ? data : new Blob([data], { type: `image/${format === "jpg" ? "jpeg" : format}` }), width: out.width, height: out.height, ext: format };
+  },
+
+  /** What a file gives away, plus its pixel size. */
+  async inspect(file: Blob, ext: string): Promise<{ meta: MetaReport; alpha: boolean }> {
+    const buf = await file.arrayBuffer();
+    const meta = readMetadata(buf, ext);
+    let alpha = false;
+    if (ext === "png" || ext === "webp" || ext === "avif" || ext === "gif") {
+      try {
+        const bm = await createImageBitmap(file);
+        const c = new OffscreenCanvas(Math.min(256, bm.width), Math.min(256, bm.height));
+        c.getContext("2d")!.drawImage(bm, 0, 0, c.width, c.height);
+        alpha = hasAlpha(c.getContext("2d")!.getImageData(0, 0, c.width, c.height));
+        bm.close();
+      } catch {
+        alpha = false;
+      }
+    }
+    return { meta, alpha };
+  },
+
+  /** Metadata cut out of the file, the picture copied byte for byte; null when the format can't be cleaned that way. */
+  async strip(file: Blob, ext: string): Promise<Blob | null> {
+    const out = stripMetadata(await file.arrayBuffer(), ext);
+    return out ? new Blob([out as Uint8Array<ArrayBuffer>], { type: file.type }) : null;
+  },
+};
+
+export type ImageStudioApi = typeof api;
+Comlink.expose(api);

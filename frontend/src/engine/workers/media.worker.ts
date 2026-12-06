@@ -3,6 +3,8 @@ import * as Comlink from "comlink";
 import {
   ALL_FORMATS,
   AdtsOutputFormat,
+  AudioSample,
+  AudioSampleSink,
   BlobSource,
   BufferTarget,
   CanvasSink,
@@ -293,7 +295,182 @@ async function denoiseMedia(file: Blob, srcExt: string, s: DenoiseSettings, prog
   }
 }
 
+export interface EditPlan {
+  start: number;
+  end: number;
+  rotate: 0 | 90 | 180 | 270;
+  flip: boolean;
+  /** pixels of the turned frame */
+  crop: { left: number; top: number; width: number; height: number } | null;
+  height: number | null;
+  mute: boolean;
+  /** decibels */
+  volume: number;
+  fadeIn: number;
+  fadeOut: number;
+  format: string;
+  tier: "high" | "balanced" | "small";
+  /** keep packets as they are where possible: instant, but cuts land on key frames */
+  fast: boolean;
+}
+
+/** Gain, fades and a soft limiter, so a louder file rounds off its peaks instead of clipping. */
+function shaper(plan: EditPlan) {
+  const gain = Math.pow(10, plan.volume / 20);
+  const length = plan.end - plan.start;
+  let first: number | null = null;
+  return (sample: AudioSample): AudioSample => {
+    first ??= sample.timestamp;
+    const n = sample.numberOfFrames;
+    const ch = sample.numberOfChannels;
+    const rate = sample.sampleRate;
+    const data = new Float32Array(n * ch);
+    for (let c = 0; c < ch; c++) sample.copyTo(data.subarray(c * n, (c + 1) * n), { planeIndex: c, format: "f32-planar" });
+    const t0 = sample.timestamp - first;
+    const ts = sample.timestamp;
+    sample.close();
+    for (let i = 0; i < n; i++) {
+      const t = t0 + i / rate;
+      let g = gain;
+      if (plan.fadeIn > 0 && t < plan.fadeIn) g *= Math.pow(t / plan.fadeIn, 2);
+      if (plan.fadeOut > 0 && t > length - plan.fadeOut) g *= Math.pow(Math.max(0, length - t) / plan.fadeOut, 2);
+      for (let c = 0; c < ch; c++) {
+        let v = data[c * n + i]! * g;
+        const a = Math.abs(v);
+        if (a > 0.89) v = Math.sign(v) * (0.89 + 0.11 * Math.tanh((a - 0.89) / 0.11));
+        data[c * n + i] = v;
+      }
+    }
+    return new AudioSample({ data, format: "f32-planar", numberOfChannels: ch, sampleRate: rate, timestamp: ts });
+  };
+}
+
 const api = {
+  /** Trim, turn, crop, resize and reshape the sound in one pass. */
+  async edit(file: Blob, srcExt: string, plan: EditPlan, progress: ProgressFn, tab: string): Promise<WorkerResult & { ext: string }> {
+    progress(0.01, "reading");
+    const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+    try {
+      try {
+        await input.getFormat();
+      } catch {
+        throw new LocalUnsupported(`the browser cannot read .${srcExt}`);
+      }
+      const target = plan.format;
+      if (target === "gif") {
+        return { blob: await toGif(input, { trim_start: plan.start, trim_end: plan.end, height: plan.height ?? undefined }, progress), ext: "gif" };
+      }
+      await ensureEncoder(target);
+      const { target: out, streaming, finish } = await makeTarget(file.size, target, tab);
+      const output = new Output({ format: outputFormat(target, streaming), target: out });
+      const audioOnly = AUDIO_ONLY.has(target);
+      const quality = QUALITY[plan.tier];
+      const shaped = plan.volume !== 0 || plan.fadeIn > 0 || plan.fadeOut > 0;
+      const reframed = Boolean(plan.rotate || plan.flip || plan.crop || plan.height);
+      const conversion = await Conversion.init({
+        input,
+        output,
+        tracks: "primary",
+        showWarnings: false,
+        trim: { start: plan.start, end: plan.end },
+        copy: plan.fast && !reframed ? { boundaryPolicy: "expand" } : undefined,
+        video: audioOnly
+          ? { discard: true }
+          : (track) => ({
+              codec: VIDEO_CODEC[target],
+              rotate: plan.rotate,
+              flip: plan.flip,
+              crop: plan.crop ?? undefined,
+              height: plan.height && plan.height < (plan.crop?.height ?? track.displayHeight) ? Math.round(plan.height / 2) * 2 : undefined,
+              quality,
+              // turned frames are baked in, so every player shows them the same way
+              allowTransformationMetadata: false,
+              forceTranscode: reframed || !plan.fast,
+            }),
+        audio: plan.mute && !audioOnly
+          ? { discard: true }
+          : {
+              codec: AUDIO_CODEC[target],
+              sampleRate: target === "opus" || target === "webm" || target === "ogg" ? 48000 : undefined,
+              quality,
+              forceTranscode: shaped || undefined,
+              process: shaped ? shaper(plan) : undefined,
+            },
+      });
+      if (!conversion.isValid) {
+        throw new LocalUnsupported(`browser codecs cannot handle this file (${conversion.discardedTracks.map((t) => t.reason).join(", ")})`);
+      }
+      const essential = audioOnly ? "audio" : "video";
+      if (!conversion.utilizedTracks.some((t) => t.type === essential)) throw new Error(audioOnly ? "This file has no sound to keep." : "This file has no picture to keep.");
+      conversion.onProgress = (p) => progress(Math.min(0.99, p), "encoding");
+      await conversion.execute();
+      progress(1, "done");
+      return { blob: await finish(), ext: target };
+    } finally {
+      input.dispose();
+    }
+  },
+
+  /** The loudest point of each slice of the sound, for drawing a waveform. */
+  async peaks(file: Blob, buckets: number): Promise<number[] | null> {
+    const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+    try {
+      const track = await input.getPrimaryAudioTrack();
+      if (!track || !(await track.canDecode())) return null;
+      const start = await track.getFirstTimestamp();
+      const duration = (await track.computeDuration()) - start;
+      if (!(duration > 0)) return null;
+      const out = new Array<number>(buckets).fill(0);
+      const sink = new AudioSampleSink(track);
+      let plane = new Float32Array(0);
+      for await (const sample of sink.samples()) {
+        const n = sample.numberOfFrames;
+        if (plane.length < n) plane = new Float32Array(n);
+        sample.copyTo(plane, { planeIndex: 0, format: "f32-planar" });
+        const t0 = sample.timestamp - start;
+        const rate = sample.sampleRate;
+        sample.close();
+        // every 8th frame is plenty for a picture a few hundred pixels wide
+        for (let i = 0; i < n; i += 8) {
+          const b = Math.min(buckets - 1, Math.floor(((t0 + i / rate) / duration) * buckets));
+          const v = Math.abs(plane[i]!);
+          if (b >= 0 && v > out[b]!) out[b] = v;
+        }
+      }
+      const max = Math.max(0.05, ...out);
+      return out.map((v) => v / max);
+    } catch {
+      return null;
+    } finally {
+      input.dispose();
+    }
+  },
+
+  /** Evenly spaced stills for the timeline. */
+  async frames(file: Blob, count: number, height: number): Promise<Blob[]> {
+    const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+    try {
+      const track = await input.getPrimaryVideoTrack();
+      if (!track || !(await track.canDecode())) return [];
+      const start = await track.getFirstTimestamp();
+      const end = await track.computeDuration();
+      const width = Math.max(2, Math.round((track.displayWidth / track.displayHeight) * height));
+      const sink = new CanvasSink(track, { width, height, fit: "cover", poolSize: 1 });
+      const times = Array.from({ length: count }, (_, i) => start + ((end - start) * (i + 0.5)) / count);
+      const out: Blob[] = [];
+      for await (const frame of sink.canvasesAtTimestamps(times)) {
+        if (!frame) continue;
+        const c = frame.canvas as OffscreenCanvas;
+        out.push(await c.convertToBlob({ type: "image/jpeg", quality: 0.7 }));
+      }
+      return out;
+    } catch {
+      return [];
+    } finally {
+      input.dispose();
+    }
+  },
+
   denoise(file: Blob, srcExt: string, settings: DenoiseSettings, progress: ProgressFn, tab: string): Promise<AiResult> {
     return denoiseMedia(file, srcExt, settings, progress, tab);
   },

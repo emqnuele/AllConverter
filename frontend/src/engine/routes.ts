@@ -38,6 +38,8 @@ export interface Capabilities {
   categories: Record<string, string>;
   operations: { pdf: string[] };
   max_file_size: number;
+  /** tesseract languages installed on the server, missing on servers older than this field */
+  ocr_languages?: string[];
 }
 
 export interface Plan {

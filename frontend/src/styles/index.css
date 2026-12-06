@@ -209,6 +209,20 @@
     }
   }
 
+  /* tool cards rise in once and lift under the pointer, tinted with their family's colour */
+  .tool-card {
+    animation: card-in 0.5s var(--ease-out-soft) both;
+    transition: transform 0.25s var(--ease-out-soft), box-shadow 0.25s ease, border-color 0.2s ease;
+  }
+  .tool-card:hover {
+    transform: translateY(-3px);
+    border-color: color-mix(in srgb, var(--tool) 35%, var(--color-line));
+    box-shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 18px 36px -16px color-mix(in srgb, var(--tool) 45%, transparent);
+  }
+  .tool-card:active {
+    transform: translateY(-1px) scale(0.99);
+  }
+
   /* the usual editor checkerboard, so transparent areas read as transparent rather than white */
   .checker {
     background-color: #fff;
@@ -245,6 +259,13 @@
   }
 }
 
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
 @property --fade-start {
   syntax: "<length>";
   inherits: false;
@@ -269,4 +290,39 @@
     --fade-start: 1.5rem;
     --fade-end: 0px;
   }
+}
+
+/* the redline of compare: additions underlined in green, removals struck in red */
+.diff ins {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+  text-decoration: none;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.diff del {
+  background: var(--color-bad-soft);
+  color: var(--color-bad);
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.prose-ai h1,
+.prose-ai h2,
+.prose-ai h3 {
+  font-weight: 600;
+  margin: 0.6em 0 0.3em;
+}
+.prose-ai ul {
+  list-style: disc;
+  padding-left: 1.2em;
+}
+.prose-ai ol {
+  list-style: decimal;
+  padding-left: 1.2em;
+}
+.prose-ai li + li {
+  margin-top: 0.35em;
+}
+.prose-ai p + p {
+  margin-top: 0.6em;
 }
