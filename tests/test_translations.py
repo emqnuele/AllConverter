@@ -15,7 +15,9 @@ OTHER = "main-workspace/translations-models-v2/00000000-0000-0000-0000-000000000
 
 def _records(body: bytes) -> bytes:
     attachment = {"hash": hashlib.sha256(body).hexdigest(), "size": len(body), "location": LOCATION}
-    return json.dumps({"data": [{"name": "model.enit.intgemm.alphas.bin", "attachment": attachment}]}).encode()
+    record = {"name": "model.enit.intgemm.alphas.bin", "version": "3.0", "fileType": "model", "sourceLanguage": "en", "targetLanguage": "it"}
+    old = {**record, "version": "2.0", "attachment": {**attachment, "location": OTHER, "hash": "0" * 64}}
+    return json.dumps({"data": [{**record, "attachment": attachment}, old]}).encode()
 
 
 @pytest.fixture()
@@ -52,7 +54,7 @@ def test_mirrors_a_listed_model_once(mirror) -> None:
     assert sum(1 for c in calls if c.endswith(".zst")) == 1
 
 
-def test_refuses_files_mozilla_does_not_list(mirror) -> None:
+def test_refuses_files_nobody_uses(mirror) -> None:
     client, calls, _ = mirror
     assert client.get(f"/api/translations/files/{OTHER}").status_code == 404
     assert client.get("/api/translations/files/../../etc/passwd").status_code == 404

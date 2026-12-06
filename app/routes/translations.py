@@ -16,10 +16,11 @@ import time
 from pathlib import Path
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 
 from app.config import settings
+from app.ratelimit import limiter
 
 logger = logging.getLogger("allconverter.translations")
 
@@ -30,6 +31,10 @@ CDN = "https://firefox-settings-attachments.cdn.mozilla.net/"
 # new models are published every few weeks; a few hours late is fine
 RECORDS_TTL = 6 * 3600
 LOCATION = re.compile(r"^main-workspace/translations-models-v2/[0-9a-f-]{36}\.zst$")
+# the same choice the browser makes (translate.worker.ts), so only files someone can use are ever mirrored
+MODEL_MAJOR = 3
+FILE_TYPES = {"model", "lex", "vocab", "srcvocab", "trgvocab"}
+RELEASE = re.compile(r"^\d+(\.\d+)*$")
 
 _records: tuple[float, bytes, dict[str, dict]] | None = None
 _records_lock = asyncio.Lock()
@@ -40,6 +45,30 @@ def _dir() -> Path:
     d = settings.TRANSLATIONS_DIR
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def _version(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in v.split("."))
+
+
+def _current(records: list[dict]) -> dict[str, dict]:
+    """The attachments of the newest released file of each pair and kind, by location."""
+    best: dict[tuple[str, str, str], dict] = {}
+    for r in records:
+        version = str(r.get("version", ""))
+        if not RELEASE.match(version) or _version(version)[0] != MODEL_MAJOR or r.get("fileType") not in FILE_TYPES:
+            continue
+        slot = (r.get("sourceLanguage", ""), r.get("targetLanguage", ""), r["fileType"])
+        if slot not in best or _version(version) > _version(best[slot]["version"]):
+            best[slot] = r
+    return {r["attachment"]["location"]: r["attachment"] for r in best.values()}
+
+
+def _evict(keep: set[str]) -> None:
+    # files mozilla has replaced are never asked for again
+    for f in _dir().iterdir():
+        if f.name != "records.json" and f.stem not in keep and f.name not in keep:
+            f.unlink(missing_ok=True)
 
 
 async def _catalogue() -> tuple[bytes, dict[str, dict]]:
@@ -54,7 +83,7 @@ async def _catalogue() -> tuple[bytes, dict[str, dict]]:
                 res = await client.get(RECORDS_URL)
                 res.raise_for_status()
             body = res.content
-            files = {r["attachment"]["location"]: r["attachment"] for r in json.loads(body)["data"]}
+            files = _current(json.loads(body)["data"])
             saved.write_bytes(body)
         except (httpx.HTTPError, ValueError, KeyError) as e:
             # mozilla being unreachable must not take down languages already on disk
@@ -62,8 +91,9 @@ async def _catalogue() -> tuple[bytes, dict[str, dict]]:
                 logger.warning("translation records unavailable: %s", e)
                 raise HTTPException(status_code=502, detail="The list of translation languages is unavailable.") from e
             body = saved.read_bytes()
-            files = {r["attachment"]["location"]: r["attachment"] for r in json.loads(body)["data"]}
+            files = _current(json.loads(body)["data"])
         _records = (time.monotonic(), body, files)
+        _evict({a["hash"] for a in files.values()})
         return body, files
 
 
@@ -74,7 +104,8 @@ async def records() -> Response:
 
 
 @router.get("/translations/files/{location:path}", include_in_schema=False)
-async def model_file(location: str) -> FileResponse:
+@limiter.limit("60/minute")
+async def model_file(request: Request, location: str) -> FileResponse:
     if not LOCATION.match(location):
         raise HTTPException(status_code=404)
     _, files = await _catalogue()
