@@ -380,7 +380,8 @@ export function TranslatePanel() {
     return () => void (live = false);
   }, [from, to]);
 
-  const usable = state !== null && state !== "unsupported";
+  // with detect the real pair is only known after reading, so it may still work
+  const usable = state !== null && state !== "unsupported" && (state !== "unavailable" || from === "auto");
   return (
     <>
       <Row label="From">
@@ -433,6 +434,7 @@ export function TranslatePanel() {
               }
               const ready = translator;
               translator = null;
+              say("Getting the translation model ready");
               const out = await translate(
                 paragraphs,
                 ready.then((t) => (say("Translating"), t)),

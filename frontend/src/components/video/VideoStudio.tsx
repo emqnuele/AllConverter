@@ -843,7 +843,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
               )}
               {out && !busy && (
                 <div className="mt-2 rounded-xl border border-line bg-surface p-2.5">
-                  <p className="tabular flex items-center gap-1.5 text-[0.76rem] text-ink-2">
+                  <div className="tabular flex items-center gap-1.5 text-[0.76rem] text-ink-2">
                     <Check className="h-3.5 w-3.5 text-ok" strokeWidth={3} />
                     <span className="min-w-0 flex-1 truncate">
                       Saved, {bytes(file.size)} to {bytes(out.blob.size)}
@@ -852,7 +852,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                       Again
                     </button>
                     <NextSteps blob={out.blob} name={out.name} from="video" />
-                  </p>
+                  </div>
                   {/* the saved file itself, to check it */}
                   {out.ext === "gif" ? (
                     <img src={out.url} alt="Preview of the GIF" className="mt-2 max-h-40 w-full rounded-lg object-contain" />

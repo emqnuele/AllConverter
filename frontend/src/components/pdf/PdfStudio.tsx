@@ -240,6 +240,8 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
   const pick = (id: StudioTool | null) => {
     setTool(id);
     setError(null);
+    // the last result belongs to the tool that made it; the document keeps the change either way
+    if (id) setShown(null);
     editor.setDraw(id === "redact" ? "redact" : "none");
     if (id && id !== "convert" && EDITOR_TOOLS.has(id)) {
       const first = selected.size ? api.selectedIndexes()[0]! : 0;

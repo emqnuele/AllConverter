@@ -28,6 +28,7 @@ import {
   WebMOutputFormat,
   canEncodeAudio,
   type AudioCodec,
+  type InputAudioTrack,
   type OutputFormat,
   type Target,
   type VideoCodec,
@@ -285,6 +286,12 @@ const DENOISE_OUT: Record<string, string> = {
   mp3: "mp3", m4a: "m4a", aac: "m4a", ogg: "ogg", oga: "ogg", opus: "ogg", weba: "ogg", flac: "flac", wav: "wav",
 };
 
+/** Follows the source's bitrate, with headroom for the second lossy pass, so a small voice memo stays small. */
+async function cleanBitrate(track: InputAudioTrack): Promise<Quality> {
+  const { averageBitrate } = await track.computePacketStats(500);
+  return new Quality({ bitrate: Math.round(Math.min(192_000, Math.max(64_000, averageBitrate * 1.5))) });
+}
+
 async function denoiseMedia(file: Blob, srcExt: string, s: DenoiseSettings, progress: ProgressFn, tab: string): Promise<AiResult> {
   progress(0.01, "reading");
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
@@ -295,7 +302,8 @@ async function denoiseMedia(file: Blob, srcExt: string, s: DenoiseSettings, prog
     } catch {
       throw new LocalUnsupported(`the browser cannot demux .${srcExt}`);
     }
-    if (!(await input.getPrimaryAudioTrack())) throw new Error("This file has no sound to clean up.");
+    const track = await input.getPrimaryAudioTrack();
+    if (!track) throw new Error("This file has no sound to clean up.");
     const ext = DENOISE_OUT[srcExt] ?? "wav";
     await ensureEncoder(ext);
     const { target: out, streaming, finish } = await makeTarget(file.size, ext, tab);
@@ -311,7 +319,7 @@ async function denoiseMedia(file: Blob, srcExt: string, s: DenoiseSettings, prog
       audio: {
         codec: AUDIO_CODEC[ext],
         sampleRate: DENOISE_RATE,
-        quality: QUALITY_HIGH,
+        quality: await cleanBitrate(track),
         forceTranscode: true,
         process: (sample) => denoiser.process(sample),
         processedSampleRate: DENOISE_RATE,

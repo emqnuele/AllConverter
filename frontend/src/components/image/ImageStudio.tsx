@@ -974,7 +974,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
               </p>
             )}
             {result && !busy && (
-              <p className="tabular mt-2 flex items-center gap-1.5 text-[0.76rem] text-ink-2" role="status">
+              <div className="tabular mt-2 flex items-center gap-1.5 text-[0.76rem] text-ink-2" role="status">
                 <Check className="h-3.5 w-3.5 text-ok" strokeWidth={3} />
                 <span className="min-w-0 flex-1 truncate">
                   {result.note}, {bytes(result.blob.size)}
@@ -984,7 +984,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
                   Again
                 </button>
                 <NextSteps blob={result.blob} name={result.name} from="image" />
-              </p>
+              </div>
             )}
           </div>
         </aside>
