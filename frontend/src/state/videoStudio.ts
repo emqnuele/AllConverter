@@ -3,6 +3,7 @@ import { canonical, categoryOf, extOf, stemOf } from "@/engine/formats";
 import type { Rect } from "@/engine/imageEdit";
 import { FLAT_EQ, type Eq } from "@/engine/audioFx";
 import { NO_DIP, NO_KEY, NO_LOOK, NO_MOTION, timeMap, type CanvasFill, type ChromaKey, type Dip, type Look, type Motion, type Segment, type VideoLayer, type VideoText } from "@/engine/videoCompose";
+import { NO_HIGHLIGHT, NO_STYLE, type FrameStyle, type Highlight, type Levels, type Track, type Zoom } from "@/engine/videoSmart";
 import type { VideoPreset, VideoToolId } from "@/seo/video";
 
 export interface MediaInfo {
@@ -14,7 +15,7 @@ export interface MediaInfo {
 }
 
 /** The panels in the editor's rail; several public pages open the same one. */
-export type VideoTool = "cut" | "frame" | "resize" | "colour" | "text" | "layers" | "motion" | "speed" | "audio";
+export type VideoTool = "cut" | "zoom" | "style" | "frame" | "resize" | "colour" | "text" | "layers" | "motion" | "speed" | "audio";
 
 export interface VideoSettings {
   /** the parts of the source that are kept, in source seconds */
@@ -36,6 +37,12 @@ export interface VideoSettings {
   motion: Motion;
   key: ChromaKey;
   dip: Dip;
+  zooms: Zoom[];
+  /** seconds a zoom takes to arrive and leave */
+  zoomEase: number;
+  zoomBlur: boolean;
+  highlight: Highlight;
+  style: FrameStyle;
   /** seconds the picture fades up from and down to black */
   vfadeIn: number;
   vfadeOut: number;
@@ -71,6 +78,11 @@ const DEFAULTS: VideoSettings = {
   motion: NO_MOTION,
   key: NO_KEY,
   dip: NO_DIP,
+  zooms: [],
+  zoomEase: 0.7,
+  zoomBlur: true,
+  highlight: NO_HIGHLIGHT,
+  style: NO_STYLE,
   vfadeIn: 0,
   vfadeOut: 0,
   eq: FLAT_EQ,
@@ -106,6 +118,12 @@ interface State {
   /** pictures that image layers show, by key; only ever added to */
   assets: Record<string, Blob>;
   addAsset(b: Blob): string;
+  /** what the analysis of this file found: where the action is and how loud it is */
+  track: Track | null;
+  levels: Levels | null;
+  /** parts of the source shown hatched on the timeline while a smart cut is being chosen */
+  marks: [number, number][];
+  setAnalysis(p: Partial<Pick<State, "track" | "levels" | "marks">>): void;
   load(file: File): void;
   setInfo(info: MediaInfo): void;
   setError(e: string | null): void;
@@ -183,6 +201,10 @@ export const useVideoStudio = create<State>((set, get) => {
     selected: null,
     preset: undefined,
     assets: {},
+    track: null,
+    levels: null,
+    marks: [],
+    setAnalysis: (p) => set(p),
     addAsset(b) {
       const key = `v${++seq}`;
       set((st) => ({ assets: { ...st.assets, [key]: b } }));
@@ -190,7 +212,7 @@ export const useVideoStudio = create<State>((set, get) => {
     },
     load(file) {
       lastKey = null;
-      set({ assets: {}, file, ext: canonical(extOf(file.name)), stem: stemOf(file.name), info: null, error: null, selected: null, past: [], future: [], s: { ...DEFAULTS, mute: get().preset?.mute ?? false } });
+      set({ assets: {}, track: null, levels: null, marks: [], file, ext: canonical(extOf(file.name)), stem: stemOf(file.name), info: null, error: null, selected: null, past: [], future: [], s: { ...DEFAULTS, mute: get().preset?.mute ?? false } });
     },
     setInfo(info) {
       const { ext, preset, s } = get();
@@ -201,7 +223,7 @@ export const useVideoStudio = create<State>((set, get) => {
       });
     },
     setError: (error) => set({ error }),
-    clear: () => set({ file: null, info: null, error: null, s: DEFAULTS, past: [], future: [], selected: null }),
+    clear: () => set({ track: null, levels: null, marks: [], file: null, info: null, error: null, s: DEFAULTS, past: [], future: [], selected: null }),
     setTool: (tool) => set({ tool }),
     select: (selected) => set({ selected }),
     set(p, key) {

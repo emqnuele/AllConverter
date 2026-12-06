@@ -56,3 +56,49 @@ test("the video editor joins a second clip after the first", async ({ page }) =>
   await expect(page.getByText("-joined.webm").or(page.getByText(/joined/))).toBeVisible({ timeout: 60_000 });
   expect(before).toBeTruthy();
 });
+
+test("the video editor sets the video on a gradient card, zooms in and finds the pauses", async ({ page }) => {
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.getByRole("button", { name: "Style", exact: true }).click();
+  await page.getByRole("radio", { name: "Dusk" }).click();
+  await page.getByRole("button", { name: "Zoom", exact: true }).click();
+  await page.keyboard.press("z");
+  await expect(page.getByRole("button", { name: /^Zoom 1/ })).toBeVisible();
+  await page.getByRole("button", { name: "Cut", exact: true }).click();
+  await page.getByRole("button", { name: "Find the pauses" }).click();
+  await expect(page.getByText(/pauses? ?,|No pauses left/).first()).toBeVisible();
+  await page.getByLabel("Format").selectOption("webm");
+  const out = await save(page, "Save video", "card");
+  const still = join(WORK, "..", "outputs", "card-frame.png");
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", "1", "-i", out, "-frames:v", "1", still]);
+  const img = rgba(still);
+  // the corners show the warm gradient, not the test picture
+  expect(mean(img, 0, 0, 0, 0.03, 0.03)).toBeGreaterThan(200);
+  expect(mean(img, 2, 0, 0, 0.03, 0.03)).toBeLessThan(170);
+});
+
+test("auto zoom finds where the action is in a screen recording", async ({ page }) => {
+  // a still white screen where only a small dark pointer moves, near the top left
+  const screen = join(WORK, "screen.webm");
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=white:size=640x360:rate=25:duration=8", "-f", "lavfi", "-i", "color=black:size=10x14:rate=25", "-filter_complex", "[0][1]overlay=x='40+60*mod(t,2)':y='50+30*mod(t,1.5)':enable='between(t,1,6)':shortest=1", "-c:v", "libvpx-vp9", "-b:v", "200k", "-deadline", "realtime", screen]);
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(screen);
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.getByRole("button", { name: "Zoom", exact: true }).click();
+  await page.getByRole("button", { name: "Zoom on the action" }).click();
+  await expect(page.getByText(/Added \d+ zoom/)).toBeVisible();
+  await expect(page.getByTitle(/^Zoom [\d.]+×/).first()).toBeVisible();
+  // the zoom holds the top left, where the pointer moves, so a saved frame is mostly that corner, magnified
+  await page.getByRole("button", { name: /^Zoom 1/ }).click();
+  await page.getByLabel("Format").selectOption("webm");
+  const out = await save(page, "Save video", "zoomed");
+  const still = join(WORK, "..", "outputs", "zoomed-frame.png");
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", "3", "-i", out, "-frames:v", "1", still]);
+  const img = rgba(still);
+  let dark = 0;
+  for (let i = 0; i < img.data.length; i += 4) if (img.data[i]! < 80) dark++;
+  // a 10 × 14 pointer is 0.06% of the plain frame; zoomed 2× it covers about four times as much
+  expect(dark / (img.w * img.h)).toBeGreaterThan(0.0012);
+});

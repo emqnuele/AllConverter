@@ -6,9 +6,12 @@ import {
   Crop,
   Download,
   Film,
+  Focus,
   Gauge,
+  Keyboard,
   Layers as LayersIcon,
   Move3d,
+  Palette,
   Pause,
   Play,
   Redo2,
@@ -41,6 +44,9 @@ import { newText } from "../image/ImagePanels";
 import StudioDropZone from "../StudioDropZone";
 import Timeline from "./Timeline";
 import { AudioPanel, ColourPanel, CutPanel, FramePanel, MotionPanel, ResizePanel, SpeedPanel, VideoLayersPanel, VideoTextPanel, type FrameMode } from "./VideoPanels";
+import { StylePanel, ZoomPanel } from "./SmartPanels";
+import ZoomOverlay from "./ZoomOverlay";
+import { addZoom } from "./smart";
 import { clock, createClock, type Clock } from "./time";
 
 interface RailItem {
@@ -53,6 +59,8 @@ interface RailItem {
 
 const RAIL: RailItem[] = [
   { id: "cut", label: "Cut", title: "Cut and trim", icon: Scissors, video: false },
+  { id: "zoom", label: "Zoom", title: "Auto zoom and highlight", icon: Focus, video: true },
+  { id: "style", label: "Style", title: "Background and card", icon: Palette, video: true },
   { id: "frame", label: "Frame", title: "Crop, rotate and shape", icon: Crop, video: true },
   { id: "resize", label: "Resize", title: "Resolution and frame rate", icon: Scaling, video: true },
   { id: "colour", label: "Colour", title: "Looks and colour", icon: SunMedium, video: true },
@@ -130,6 +138,41 @@ function Clockface({ playhead, total, toOut }: { playhead: Clock; total: number;
   );
 }
 
+const KEYS: [string, string][] = [
+  ["Space", "Play or pause"],
+  ["J  K  L", "Back 2 s, pause, play"],
+  ["← →", "One frame, with Shift one second"],
+  ["↑ ↓", "Previous or next cut"],
+  ["S", "Split at the playhead"],
+  ["I  O", "Clip starts or ends here"],
+  ["Z", "Zoom in at the playhead"],
+  ["Delete", "Remove the selection"],
+  ["Ctrl Z", "Undo, with Shift redo"],
+  ["1 – 0", "Switch tools"],
+  ["Ctrl scroll", "Zoom the timeline"],
+];
+
+function Shortcuts({ onClose }: { onClose(): void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const away = (e: PointerEvent) => !ref.current?.parentElement?.contains(e.target as Node) && onClose();
+    window.addEventListener("pointerdown", away);
+    return () => window.removeEventListener("pointerdown", away);
+  }, [onClose]);
+  return (
+    <div ref={ref} role="dialog" aria-label="Keyboard shortcuts" className="surface absolute right-0 bottom-full z-50 mb-2 w-72 rounded-xl p-3 shadow-xl">
+      <ul className="space-y-1">
+        {KEYS.map(([k, label]) => (
+          <li key={k} className="flex items-center justify-between gap-3 text-[0.76rem] text-ink-2">
+            <span>{label}</span>
+            <kbd className="rounded bg-sunken px-1.5 py-0.5 text-[0.68rem] font-semibold whitespace-nowrap text-ink">{k}</kbd>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const { file, ext, stem, info, error, tool, s, selected } = useVideoStudio();
   const load = useVideoStudio((st) => st.load);
@@ -162,6 +205,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const [progress, setProgress] = useState(0);
   const [out, setOut] = useState<Output | null>(null);
   const [now, setNow] = useState(0);
+  const [keys, setKeys] = useState(false);
   const playhead = useMemo(createClock, []);
   const assets = useVideoStudio((st) => st.assets);
   const [assetBitmaps, setAssetBitmaps] = useState<Record<string, ImageBitmap>>({});
@@ -227,6 +271,9 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const span = spanOf(s);
   // while framing with a crop, the whole picture shows so the frame can be dragged over it
   const uncropped = tool === "frame" && !s.aspect;
+  const track = useVideoStudio((st) => st.track);
+  // while a zoom is being placed the whole frame shows, with the zoom's window drawn over it
+  const placing = tool === "zoom" && !playing && s.zooms.some((z) => z.id === selected);
   const spec = useMemo<ComposeSpec>(
     () => ({
       rotate: s.rotate,
@@ -246,8 +293,14 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       total: spanOf(s).duration,
       fadeIn: s.vfadeIn || undefined,
       fadeOut: s.vfadeOut || undefined,
+      style: uncropped ? undefined : s.style,
+      zooms: uncropped || placing ? [] : s.zooms,
+      zoomEase: s.zoomEase,
+      zoomBlur: s.zoomBlur,
+      track,
+      highlight: uncropped ? undefined : s.highlight,
     }),
-    [s.rotate, s.flipH, s.flipV, s.crop, s.aspect, s.fill, s.look, s.texts, s.layers, assetBitmaps, s.motion, s.key, s.dip, s.segments, s.speed, s.vfadeIn, s.vfadeOut, uncropped, tool],
+    [s.rotate, s.flipH, s.flipV, s.crop, s.aspect, s.fill, s.look, s.texts, s.layers, assetBitmaps, s.motion, s.key, s.dip, s.segments, s.speed, s.vfadeIn, s.vfadeOut, s.style, s.zooms, s.zoomEase, s.zoomBlur, s.highlight, track, placing, uncropped, tool],
   );
   const pk = Math.min(1, PREVIEW_SIDE / Math.max(vw, vh));
   const pw = Math.max(2, Math.round(vw * pk));
@@ -384,10 +437,11 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
 
   const removeSelected = () => {
     if (!selected) return;
-    if (s.texts.some((t) => t.id === selected)) {
-      set((st) => ({ texts: st.texts.filter((t) => t.id !== selected) }));
-      select(null);
-    } else removeSegment(selected);
+    if (s.texts.some((t) => t.id === selected)) set((st) => ({ texts: st.texts.filter((t) => t.id !== selected) }));
+    else if (s.layers.some((l) => l.id === selected)) set((st) => ({ layers: st.layers.filter((l) => l.id !== selected) }));
+    else if (s.zooms.some((z) => z.id === selected)) set((st) => ({ zooms: st.zooms.filter((z) => z.id !== selected) }));
+    else return removeSegment(selected);
+    select(null);
   };
 
   useEffect(() => {
@@ -420,6 +474,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       else if (k === "l") void play();
       else if (k === "j") seek(Math.max(0, playhead.get() - 2));
       else if (k === "s") split(playhead.get());
+      else if (k === "z" && isVideo) addZoom(playhead.get(), info.duration);
+      else if (e.key === "?") setKeys((v) => !v);
       else if (k === "i") setEdge("start");
       else if (k === "o") setEdge("end");
       else if (e.key === "Delete" || e.key === "Backspace") {
@@ -441,8 +497,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
         e.preventDefault();
         media.current?.pause();
         seek(Math.max(0, Math.min(info.duration, playhead.get() + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30))));
-      } else if (/^[1-9]$/.test(e.key)) {
-        const r = rail[Number(e.key) - 1];
+      } else if (/^[0-9]$/.test(e.key)) {
+        const r = rail[(Number(e.key) + 9) % 10];
         if (r) setTool(r.id);
       }
     };
@@ -452,8 +508,11 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
 
   const composeFor = (): ComposeSpec | null => {
     const layers = s.layers.filter((l) => l.visible);
-    const moved = s.rotate || s.flipH || s.flipV || s.crop || s.aspect || !isNeutralLook(s.look) || s.texts.length || layers.length || !isNoMotion(s.motion) || s.key.enabled || s.dip.kind !== "none" || s.vfadeIn || s.vfadeOut;
-    return moved ? { rotate: s.rotate, flipH: s.flipH, flipV: s.flipV, crop: s.crop, aspect: s.aspect, fill: s.fill, look: s.look, texts: s.texts, layers, motion: s.motion, key: s.key, dip: s.dip } : null;
+    const smart = s.zooms.length > 0 || s.style.padding > 0 || (s.highlight.kind !== "none" && Boolean(track));
+    const moved = smart || s.rotate || s.flipH || s.flipV || s.crop || s.aspect || !isNeutralLook(s.look) || s.texts.length || layers.length || !isNoMotion(s.motion) || s.key.enabled || s.dip.kind !== "none" || s.vfadeIn || s.vfadeOut;
+    return moved
+      ? { rotate: s.rotate, flipH: s.flipH, flipV: s.flipV, crop: s.crop, aspect: s.aspect, fill: s.fill, look: s.look, texts: s.texts, layers, motion: s.motion, key: s.key, dip: s.dip, style: s.style, zooms: s.zooms, zoomEase: s.zoomEase, zoomBlur: s.zoomBlur, track, highlight: s.highlight }
+      : null;
   };
 
   const joinInput = useRef<HTMLInputElement>(null);
@@ -485,7 +544,12 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     const plan: EditPlan = {
       segments: span.map.segments.map((g) => ({ start: g.start, end: g.end, speed: g.speed })),
       speed: s.speed,
-      assets: Object.fromEntries(s.layers.filter((l) => l.visible && l.asset && useVideoStudio.getState().assets[l.asset]).map((l) => [l.asset!, useVideoStudio.getState().assets[l.asset!]!])),
+      assets: Object.fromEntries(
+        [...s.layers.filter((l) => l.visible && l.asset).map((l) => l.asset!), ...(s.fill.startsWith("i:") ? [s.fill.slice(2)] : [])].flatMap((k) => {
+          const b = useVideoStudio.getState().assets[k];
+          return b ? [[k, b] as const] : [];
+        }),
+      ),
       vfadeIn: s.vfadeIn,
       vfadeOut: s.vfadeOut,
       eq: isFlatEq(s.eq) ? undefined : s.eq,
@@ -518,7 +582,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const snapshot = async () => {
     const el = media.current;
     if (!el || !info?.width || !info.height) return;
-    const full: ComposeSpec = { ...spec, crop: s.crop, aspect: s.aspect, texts: s.texts, layers: s.layers.filter((l) => l.visible), motion: s.motion };
+    const full: ComposeSpec = { ...spec, crop: s.crop, aspect: s.aspect, texts: s.texts, layers: s.layers.filter((l) => l.visible), motion: s.motion, style: s.style, zooms: s.zooms, highlight: s.highlight };
     const c = new Composer(layoutFor(info.width, info.height, full, null), full, info.width, info.height).render((ctx, w, h) => ctx.drawImage(el, 0, 0, w, h), el.currentTime, span.map.toOut(el.currentTime) ?? 0);
     const blob = await c.convertToBlob({ type: "image/png" });
     download(blob, `${stem}-${clock(el.currentTime).replace(/[:.]/g, "-")}.png`);
@@ -632,6 +696,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                   />
                 )}
                 {tool === "layers" && <LiveLayers playhead={playhead} />}
+                {placing && <ZoomOverlay playhead={playhead} box={{ x: layout.dst.x * fit, y: layout.dst.y * fit, w: layout.dst.w * fit, h: layout.dst.h * fit }} source={{ w: vw, h: vh }} />}
                 {tool === "text" && !uncropped && (
                   <LiveTexts
                     playhead={playhead}
@@ -676,9 +741,17 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                 <button type="button" disabled={!selected || (Boolean(selectedClip) && s.segments.length < 2)} onClick={removeSelected} title="Delete the selected clip or text (Delete)" className={`${barBtn} px-2`}>
                   <Trash2 className="h-3.5 w-3.5" /> Delete
                 </button>
-                <span className="ml-auto hidden text-[0.72rem] text-faint xl:inline">
-                  <kbd className={kbd}>Space</kbd> play, <kbd className={kbd}>←</kbd> <kbd className={kbd}>→</kbd> frame, <kbd className={kbd}>I</kbd> <kbd className={kbd}>O</kbd> trim
-                </span>
+                {isVideo && (
+                  <button type="button" onClick={() => addZoom(playhead.get(), info.duration)} title="Zoom in at the playhead (Z)" className={`${barBtn} px-2`}>
+                    <Focus className="h-3.5 w-3.5" /> Zoom <kbd className={kbd}>Z</kbd>
+                  </button>
+                )}
+                <div className="relative ml-auto">
+                  <button type="button" onClick={() => setKeys((v) => !v)} aria-expanded={keys} title="Keyboard shortcuts (?)" className={`${barBtn} px-2`}>
+                    <Keyboard className="h-4 w-4" /> <span className="hidden xl:inline">Shortcuts</span>
+                  </button>
+                  {keys && <Shortcuts onClose={() => setKeys(false)} />}
+                </div>
               </div>
               <Timeline duration={info.duration} frames={frames} peaks={peaks} playhead={playhead} onSeek={seek} isVideo={isVideo} />
             </div>
@@ -692,7 +765,9 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
               <p className="animate-pulse pt-2 text-[0.84rem] text-mute">{error ? "" : "Reading the file…"}</p>
             ) : (
               <>
-                {railItem.id === "cut" && <CutPanel now={now} duration={info.duration} isVideo={isVideo} onJoin={() => joinInput.current?.click()} busy={busy} />}
+                {railItem.id === "cut" && <CutPanel now={now} duration={info.duration} isVideo={isVideo} hasAudio={info.hasAudio} onJoin={() => joinInput.current?.click()} busy={busy} />}
+                {railItem.id === "zoom" && <ZoomPanel now={now} duration={info.duration} source={{ w: vw, h: vh }} />}
+                {railItem.id === "style" && <StylePanel />}
                 {railItem.id === "frame" && <FramePanel ratio={s.aspect ?? ratio} setRatio={setRatio} mode={s.aspect ? "fit" : frameMode} setMode={setFrameMode} turnedRatio={turnedRatio} />}
                 {railItem.id === "resize" && <ResizePanel outW={final.outW} outH={final.outH} fullH={layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, null).outH} />}
                 {railItem.id === "colour" && <ColourPanel frame={frames[Math.floor(frames.length / 3)]} />}

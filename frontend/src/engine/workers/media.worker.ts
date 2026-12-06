@@ -39,6 +39,7 @@ import { opfsSink } from "../opfs";
 import { DENOISE_RATE, createDenoiser } from "./denoise";
 import { ensureFonts } from "../fonts";
 import { EqFilter, isFlatEq, type Eq } from "../audioFx";
+import { ActionFinder, type Levels, type Track } from "../videoSmart";
 import { Composer, NO_LOOK, filterSupported, isNeutralLook, layoutFor, timeMap, type ComposeSpec } from "../videoCompose";
 
 const registered = new Set<string>();
@@ -672,6 +673,80 @@ const api = {
       }
       const max = Math.max(0.05, ...out);
       return out.map((v) => v / max);
+    } catch {
+      return null;
+    } finally {
+      input.dispose();
+    }
+  },
+
+  /** Where the action is in each moment, from small copies of the frames. */
+  async activity(file: Blob, progress: ProgressFn): Promise<Track | null> {
+    const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+    try {
+      const track = await input.getPrimaryVideoTrack();
+      if (!track || !(await track.canDecode())) return null;
+      const start = await track.getFirstTimestamp();
+      const dur = (await track.computeDuration()) - start;
+      if (!(dur > 0)) return null;
+      const fps = dur > 1200 ? 3 : dur > 300 ? 6 : 10;
+      const W = 384;
+      const H = Math.max(8, Math.round((W * track.displayHeight) / track.displayWidth));
+      const n = Math.max(2, Math.floor(dur * fps));
+      const times = Array.from({ length: n }, (_, i) => start + i / fps);
+      const sink = new CanvasSink(track, { width: W, height: H, fit: "fill", poolSize: 1 });
+      const grey = new OffscreenCanvas(W, H).getContext("2d", { willReadFrequently: true })!;
+      const finder = new ActionFinder(W, H, n);
+      let i = 0;
+      for await (const frame of sink.canvasesAtTimestamps(times)) {
+        if (frame) {
+          grey.drawImage(frame.canvas, 0, 0, W, H);
+          finder.push(i, grey.getImageData(0, 0, W, H).data);
+        }
+        i++;
+        if (i % 8 === 0) progress(Math.min(0.99, i / n), "reading");
+      }
+      progress(1, "done");
+      return finder.finish(start, fps);
+    } finally {
+      input.dispose();
+    }
+  },
+
+  /** How loud the sound is in windows of 50 ms, in decibels. */
+  async levels(file: Blob): Promise<Levels | null> {
+    const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+    try {
+      const track = await input.getPrimaryAudioTrack();
+      if (!track || !(await track.canDecode())) return null;
+      const start = await track.getFirstTimestamp();
+      const duration = (await track.computeDuration()) - start;
+      if (!(duration > 0)) return null;
+      const step = 0.05;
+      const nb = Math.ceil(duration / step);
+      const sum = new Float64Array(nb);
+      const cnt = new Uint32Array(nb);
+      const sink = new AudioSampleSink(track);
+      let plane = new Float32Array(0);
+      for await (const sample of sink.samples()) {
+        const n = sample.numberOfFrames;
+        if (plane.length < n) plane = new Float32Array(n);
+        const t0 = sample.timestamp - start;
+        const rate = sample.sampleRate;
+        for (let ch = 0; ch < sample.numberOfChannels; ch++) {
+          sample.copyTo(plane, { planeIndex: ch, format: "f32-planar" });
+          // every other frame is plenty for a level
+          for (let i = 0; i < n; i += 2) {
+            const b = Math.floor((t0 + i / rate) / step);
+            if (b < 0 || b >= nb) continue;
+            sum[b] += plane[i]! * plane[i]!;
+            cnt[b]++;
+          }
+        }
+        sample.close();
+      }
+      const db = Array.from(sum, (v, b) => Math.round(Math.max(-90, 10 * Math.log10(cnt[b] ? v / cnt[b]! : 0) || -90) * 10) / 10);
+      return { t0: start, step, db };
     } catch {
       return null;
     } finally {
