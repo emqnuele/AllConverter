@@ -11,6 +11,7 @@ import {
   Layers as LayersIcon,
   Aperture,
   Bandage,
+  Wand2,
   MapPin,
   Minus,
   Palette,
@@ -44,6 +45,7 @@ import DrawOverlay from "./DrawOverlay";
 import { DevelopPanel } from "./DevelopPanel";
 import LayerOverlay from "./LayerOverlay";
 import RetouchOverlay from "./RetouchOverlay";
+import WandOverlay from "./WandOverlay";
 import { LayersPanel } from "./LayersPanel";
 import {
   AdjustPanel,
@@ -55,6 +57,7 @@ import {
   PrivacyPanel,
   ResizePanel,
   RetouchPanel,
+  WandPanel,
   TextPanel,
   WatermarkPanel,
   newText,
@@ -87,6 +90,7 @@ const RAIL: RailItem[][] = [
   ],
   [
     { id: "retouch", label: "Retouch", hint: "Heal, clone, smudge, liquify, dodge and burn with a brush", icon: Bandage, key: "j" },
+    { id: "wand", label: "Select", hint: "Magic wand: pick a colour area, then erase, fill or edit it", icon: Wand2, key: "m" },
     { id: "layers", label: "Layers", hint: "Images, shapes and gradients with blend modes", icon: LayersIcon, key: "l" },
     { id: "text", label: "Text", hint: "Titles, captions and labels", icon: Type, key: "t" },
     { id: "draw", label: "Draw", hint: "Arrows, shapes and highlights", icon: PenLine, key: "d" },
@@ -107,6 +111,7 @@ const TITLE: Record<StudioTool, string> = {
   develop: "Curves and colour",
   layers: "Layers",
   retouch: "Retouch",
+  wand: "Magic wand",
   text: "Text",
   draw: "Draw and annotate",
   watermark: "Watermark",
@@ -115,7 +120,7 @@ const TITLE: Record<StudioTool, string> = {
   privacy: "Privacy",
 };
 
-const STAGE: Partial<Record<StudioTool, RenderStage>> = { crop: "uncropped", privacy: "uncropped", retouch: "uncropped", text: "annotate", draw: "annotate", layers: "annotate" };
+const STAGE: Partial<Record<StudioTool, RenderStage>> = { crop: "uncropped", privacy: "uncropped", retouch: "uncropped", wand: "uncropped", text: "annotate", draw: "annotate", layers: "annotate" };
 
 /** Formats kept as they are; the rest are saved as something every app opens. */
 const SAME: Record<string, StudioFormat> = { jpg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "jpg", gif: "png", bmp: "png", tiff: "png" };
@@ -202,6 +207,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   const pen = useImageStudio((s) => s.pen);
   const brush = useImageStudio((s) => s.brush);
   const cloneFrom = useImageStudio((s) => s.cloneFrom);
+  const wand = useImageStudio((s) => s.wand);
   const setCloneFrom = useImageStudio((s) => s.setCloneFrom);
   const { id, img, edit } = useActive();
 
@@ -784,6 +790,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
                   {overlays && tool === "retouch" && (
                     <RetouchOverlay retouch={edit.retouch} brush={brush} cloneFrom={cloneFrom} frameW={cssW} frameH={cssH} onSource={setCloneFrom} onChange={(retouch, key) => setPer(id, { retouch }, key)} />
                   )}
+                  {overlays && tool === "wand" && <WandOverlay selects={edit.selects} wand={wand} onChange={(selects, key) => setPer(id, { selects }, key)} />}
                   {overlays && tool === "layers" && <LayerOverlay layers={edit.layers} selected={selected} onSelect={select} onChange={(layers, key) => setPer(id, { layers }, key)} />}
                   {overlays && tool === "text" && <TextOverlay texts={edit.texts} selected={selected} onSelect={select} onAdd={addText} onChange={(texts, key) => setPer(id, { texts }, key)} />}
                   {overlays && tool === "draw" && (
@@ -858,6 +865,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             {tool === "develop" && <DevelopPanel preview={preview} />}
             {tool === "layers" && <LayersPanel />}
             {tool === "retouch" && <RetouchPanel />}
+            {tool === "wand" && <WandPanel />}
             {tool === "filters" && <FiltersPanel preview={preview} />}
             {tool === "text" && <TextPanel />}
             {tool === "draw" && <DrawPanel mode={drawMode} setMode={setDrawMode} />}

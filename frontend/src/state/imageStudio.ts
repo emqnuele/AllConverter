@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { canonical, categoryOf, extOf, stemOf } from "@/engine/formats";
-import { DEFAULT_EDIT, type RetouchKind, type ImageEdit, type Layer, type Rect, type Region, type Retouch, type Stroke, type StrokeKind, type TextLayer } from "@/engine/imageEdit";
+import { DEFAULT_EDIT, type RetouchKind, type ImageEdit, type Layer, type Rect, type Region, type Retouch, type SelectAction, type Selection, type Stroke, type StrokeKind, type TextLayer } from "@/engine/imageEdit";
 import type { MetaReport } from "@/engine/metadata";
 import type { ImagePreset, ImageToolId } from "@/seo/image";
 import { makeThumbnail } from "@/lib/thumbs";
@@ -22,7 +22,7 @@ export interface StudioImage {
 }
 
 /** The tools in the editor's rail; several public pages open the same one. */
-export type StudioTool = "crop" | "resize" | "adjust" | "filters" | "text" | "draw" | "watermark" | "frame" | "background" | "privacy" | "develop" | "layers" | "retouch";
+export type StudioTool = "crop" | "resize" | "adjust" | "filters" | "text" | "draw" | "watermark" | "frame" | "background" | "privacy" | "develop" | "layers" | "retouch" | "wand";
 
 /** what differs between images in a batch: where to crop, what to hide, and what is written or drawn on each */
 export interface PerImage {
@@ -32,6 +32,7 @@ export interface PerImage {
   strokes: Stroke[];
   layers: Layer[];
   retouch: Retouch[];
+  selects: Selection[];
 }
 
 /** everything else is one setting for the whole batch */
@@ -59,6 +60,18 @@ export interface Brush {
   strength: number;
 }
 
+/** the wand's settings; each click applies them as one pick */
+export interface Wand {
+  tolerance: number;
+  contiguous: boolean;
+  grow: number;
+  feather: number;
+  invert: boolean;
+  action: SelectAction;
+  color: string;
+  amount: number;
+}
+
 interface State {
   images: StudioImage[];
   activeId: string | null;
@@ -80,6 +93,8 @@ interface State {
   brush: Brush;
   /** where the clone brush copies from, set with Alt-click */
   cloneFrom: [number, number] | null;
+  wand: Wand;
+  setWand(w: Partial<Wand>): void;
   setBrush(b: Partial<Brush>): void;
   setCloneFrom(p: [number, number] | null): void;
   add(files: File[]): void;
@@ -103,8 +118,8 @@ interface State {
   setInfo(id: string, info: Partial<StudioImage>): void;
 }
 
-const { crop: _c, regions: _r, texts: _t, strokes: _s, layers: _l, retouch: _rt, ...SHARED_DEFAULT } = DEFAULT_EDIT;
-export const EMPTY_PER: PerImage = { crop: null, regions: [], texts: [], strokes: [], layers: [], retouch: [] };
+const { crop: _c, regions: _r, texts: _t, strokes: _s, layers: _l, retouch: _rt, selects: _sl, ...SHARED_DEFAULT } = DEFAULT_EDIT;
+export const EMPTY_PER: PerImage = { crop: null, regions: [], texts: [], strokes: [], layers: [], retouch: [], selects: [] };
 
 const HISTORY = 100;
 let lastKey: string | null = null;
@@ -174,6 +189,8 @@ export const useImageStudio = create<State>((set, get) => {
     selected: null,
     brush: { kind: "heal", size: 0.05, hardness: 40, strength: 100 },
     cloneFrom: null,
+    wand: { tolerance: 28, contiguous: true, grow: 0, feather: 4, invert: false, action: "delete", color: "#ffffff", amount: 60 },
+    setWand: (w) => set((s) => ({ wand: { ...s.wand, ...w } })),
     setBrush: (b) => set((s) => ({ brush: { ...s.brush, ...b } })),
     setCloneFrom: (cloneFrom) => set({ cloneFrom }),
     pen: { kind: "arrow", color: "#ef4444", width: 0.008, fill: false },

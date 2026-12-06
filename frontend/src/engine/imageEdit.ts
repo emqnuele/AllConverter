@@ -252,6 +252,29 @@ export interface Retouch {
   dy: number;
 }
 
+export type SelectAction = "delete" | "fill" | "blur" | "mono" | "lighten" | "darken" | "saturate";
+
+/**
+ * A magic wand pick: the area of similar colour around a point, with an edit applied to just that area.
+ * It stores the pick, not the pixels, so it stays tiny and is found again at any size.
+ */
+export interface Selection {
+  id: string;
+  /** where the picture was clicked, in fractions of the straightened picture */
+  seed: [number, number];
+  /** 1 to 100, how far from the clicked colour still counts */
+  tolerance: number;
+  /** only the connected area, or every pixel of that colour */
+  contiguous: boolean;
+  /** pixels the area is grown (positive) or shrunk (negative), as a percentage of 1 percent of the shorter side */
+  grow: number;
+  feather: number;
+  invert: boolean;
+  action: SelectAction;
+  color: string;
+  amount: number;
+}
+
 export interface Frame {
   /** border width as a percentage of the picture's shorter side */
   padding: number;
@@ -276,6 +299,7 @@ export interface ImageEdit {
   crop: Rect | null;
   regions: Region[];
   retouch: Retouch[];
+  selects: Selection[];
   /** 1 to 100, for every blurred and pixelated region */
   regionStrength: number;
   resize: Resize;
@@ -300,6 +324,7 @@ export const DEFAULT_EDIT: ImageEdit = {
   crop: null,
   regions: [],
   retouch: [],
+  selects: [],
   regionStrength: 60,
   resize: { mode: "none", width: 1080, height: 1080, percent: 50, pad: "blur", upscale: false },
   adjust: NO_ADJUST,
@@ -1129,6 +1154,140 @@ function paintPixels(layer: Canvas, kind: RetouchKind, strength: number) {
   lx.putImageData(img, 0, 0);
 }
 
+/** The area a wand pick selects, as a canvas whose alpha is the selection. */
+export function selectionMask(c: Canvas, s: Selection): Canvas {
+  const W = c.width;
+  const H = c.height;
+  const d = ctx2d(c).getImageData(0, 0, W, H).data;
+  const sx = Math.max(0, Math.min(W - 1, Math.round(s.seed[0] * W)));
+  const sy = Math.max(0, Math.min(H - 1, Math.round(s.seed[1] * H)));
+  // the average of a few pixels, so a speck of noise under the click doesn't decide
+  let kr = 0;
+  let kg = 0;
+  let kb = 0;
+  let kn = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const x = Math.max(0, Math.min(W - 1, sx + dx));
+      const y = Math.max(0, Math.min(H - 1, sy + dy));
+      const i = (y * W + x) * 4;
+      kr += d[i]!;
+      kg += d[i + 1]!;
+      kb += d[i + 2]!;
+      kn++;
+    }
+  }
+  kr /= kn;
+  kg /= kn;
+  kb /= kn;
+  const limit = Math.pow((s.tolerance / 100) * 255 * Math.sqrt(3), 2);
+  const near = (p: number) => {
+    const i = p * 4;
+    if (d[i + 3]! < 8) return false;
+    const dr = d[i]! - kr;
+    const dg = d[i + 1]! - kg;
+    const db = d[i + 2]! - kb;
+    return dr * dr + dg * dg + db * db <= limit;
+  };
+  const hit = new Uint8Array(W * H);
+  if (s.contiguous) {
+    const seen = new Uint8Array(W * H);
+    const stack = new Int32Array(W * H);
+    let top = 0;
+    const start = sy * W + sx;
+    stack[top++] = start;
+    seen[start] = 1;
+    while (top) {
+      const p = stack[--top]!;
+      if (!near(p)) continue;
+      hit[p] = 1;
+      const x = p % W;
+      const y = (p - x) / W;
+      if (x > 0 && !seen[p - 1]) (seen[p - 1] = 1), (stack[top++] = p - 1);
+      if (x < W - 1 && !seen[p + 1]) (seen[p + 1] = 1), (stack[top++] = p + 1);
+      if (y > 0 && !seen[p - W]) (seen[p - W] = 1), (stack[top++] = p - W);
+      if (y < H - 1 && !seen[p + W]) (seen[p + W] = 1), (stack[top++] = p + W);
+    }
+  } else {
+    for (let p = 0; p < W * H; p++) if (near(p)) hit[p] = 1;
+  }
+  const make = (): { cv: Canvas; img: ImageData } => {
+    const cv = canvas(W, H);
+    return { cv, img: ctx2d(cv).getImageData(0, 0, W, H) };
+  };
+  let { cv, img } = make();
+  for (let p = 0; p < W * H; p++) img.data[p * 4 + 3] = hit[p] ? 255 : 0;
+  ctx2d(cv).putImageData(img, 0, 0);
+  const short = Math.min(W, H);
+  const blurAlpha = (cvIn: Canvas, radius: number): Canvas => blurredCopy(cvIn, 0, 0, W, H, Math.max(1, radius));
+  if (s.grow) {
+    // soften, then cut at a threshold: a high cut shrinks the area, a low one grows it
+    const soft = blurAlpha(cv, Math.max(1, (Math.abs(s.grow) / 100) * short * 0.05 + 1));
+    const g = ctx2d(soft).getImageData(0, 0, W, H);
+    const cut = s.grow > 0 ? 24 : 232;
+    for (let i = 3; i < g.data.length; i += 4) g.data[i] = g.data[i]! >= cut ? 255 : 0;
+    ctx2d(soft).putImageData(g, 0, 0);
+    cv = soft;
+  }
+  if (s.feather > 0) cv = blurAlpha(cv, (s.feather / 100) * short * 0.04 + 1);
+  if (s.invert) {
+    img = ctx2d(cv).getImageData(0, 0, W, H);
+    for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255 - img.data[i]!;
+    ctx2d(cv).putImageData(img, 0, 0);
+  }
+  return cv;
+}
+
+/** Applies each wand pick's edit to the area it selects. */
+export function applySelections(c: Canvas, list: Selection[]) {
+  for (const s of list) {
+    const W = c.width;
+    const H = c.height;
+    const x = ctx2d(c);
+    const mask = selectionMask(c, s);
+    if (s.action === "delete") {
+      x.save();
+      x.globalCompositeOperation = "destination-out";
+      x.drawImage(mask, 0, 0);
+      x.restore();
+      continue;
+    }
+    const layer = canvas(W, H);
+    const lx = ctx2d(layer);
+    const k = s.amount / 100;
+    if (s.action === "fill") {
+      lx.fillStyle = s.color;
+      lx.fillRect(0, 0, W, H);
+    } else if (s.action === "blur") {
+      lx.drawImage(blurredCopy(c, 0, 0, W, H, Math.max(1, k * Math.min(W, H) * 0.04)), 0, 0);
+    } else {
+      lx.drawImage(c, 0, 0);
+      const img = lx.getImageData(0, 0, W, H);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const g = 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
+        if (s.action === "mono") {
+          d[i] = d[i + 1] = d[i + 2] = g;
+        } else if (s.action === "saturate") {
+          const f = 1 + k * 1.2;
+          d[i] = g + (d[i]! - g) * f;
+          d[i + 1] = g + (d[i + 1]! - g) * f;
+          d[i + 2] = g + (d[i + 2]! - g) * f;
+        } else if (s.action === "lighten") {
+          for (let q = 0; q < 3; q++) d[i + q] = d[i + q]! + (255 - d[i + q]!) * k * 0.6;
+        } else {
+          for (let q = 0; q < 3; q++) d[i + q] = d[i + q]! * (1 - k * 0.6);
+        }
+      }
+      lx.putImageData(img, 0, 0);
+    }
+    lx.globalCompositeOperation = "destination-in";
+    lx.drawImage(mask, 0, 0);
+    // the new pixels replace the old ones under the area, keeping the picture's own transparency where the area is partial
+    x.drawImage(layer, 0, 0);
+  }
+}
+
 /** Every retouch brush, applied in order to the straightened photo. */
 export function applyRetouch(c: Canvas, list: Retouch[]) {
   const W = c.width;
@@ -1466,6 +1625,7 @@ export function renderEdit(src: CanvasImageSource, sw: number, sh: number, e: Im
   const base = o.matte && e.background.mode !== "keep" ? composeBackground(src, sw, sh, o.matte, e.background) : src;
   let c = orient(base, sw, sh, e);
   applyRetouch(c, e.retouch);
+  applySelections(c, e.selects);
   applyRegions(c, e.regions, e.regionStrength);
   if (stage === "uncropped") return applyAdjust(c, e.adjust, e.filter, e.filterStrength, e.develop);
   c = cropTo(c, e.crop);
@@ -1558,6 +1718,7 @@ export function isIdentity(e: ImageEdit): boolean {
     !e.crop &&
     !e.regions.length &&
     !e.retouch.length &&
+    !e.selects.length &&
     e.resize.mode === "none" &&
     isNeutral(e.adjust, e.filterStrength > 0 ? e.filter : "none") &&
     developIsNeutral(e.develop) &&

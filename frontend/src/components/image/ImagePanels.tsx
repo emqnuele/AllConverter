@@ -47,6 +47,7 @@ import {
   type Resize,
   type ResizeMode,
   type RetouchKind,
+  type SelectAction,
   type StrokeKind,
   type TextLayer,
   type Watermark,
@@ -1079,6 +1080,65 @@ export function RetouchPanel() {
           <Note>{n ? `${n} stroke${n > 1 ? "s" : ""} on this photo. Each one can be undone.` : "Nothing painted yet."}</Note>
           {n > 0 && (
             <button type="button" onClick={() => id && setPer(id, { retouch: [] })} className={`${linkBtn} flex items-center gap-1`}>
+              <Eraser className="h-3.5 w-3.5" /> Clear
+            </button>
+          )}
+        </div>
+      </Section>
+    </>
+  );
+}
+
+
+/* ------------------------------------------------------------------ magic wand */
+
+const WAND_ACTIONS: { id: SelectAction; label: string; hint: string }[] = [
+  { id: "delete", label: "Erase", hint: "Make the area transparent; save as PNG, WebP or AVIF to keep it" },
+  { id: "fill", label: "Fill", hint: "Paint the area in one colour" },
+  { id: "blur", label: "Blur", hint: "Soften just that area" },
+  { id: "mono", label: "Grey", hint: "Take the colour out of that area" },
+  { id: "saturate", label: "Pop", hint: "Make the colour in that area richer" },
+  { id: "lighten", label: "Lighten", hint: "Brighten just that area" },
+  { id: "darken", label: "Darken", hint: "Darken just that area" },
+];
+
+export function WandPanel() {
+  const { id, edit } = useActive();
+  const wand = useImageStudio((s) => s.wand);
+  const setWand = useImageStudio((s) => s.setWand);
+  const setPer = useImageStudio((s) => s.setPer);
+  const n = edit.selects.length;
+  const cur = WAND_ACTIONS.find((a) => a.id === wand.action)!;
+  return (
+    <>
+      <Section title="What a click does">
+        <div className="grid grid-cols-4 gap-1" role="radiogroup" aria-label="Wand action">
+          {WAND_ACTIONS.map((a) => (
+            <button key={a.id} type="button" role="radio" aria-checked={wand.action === a.id} onClick={() => setWand({ action: a.id })} className={`press rounded-lg py-2 text-[0.72rem] font-medium ${wand.action === a.id ? "bg-accent-soft text-accent ring-1 ring-accent/30" : "bg-sunken text-ink-2 hover:text-ink"}`}>
+              {a.label}
+            </button>
+          ))}
+        </div>
+        <Note>{cur.hint}. Click the picture to pick an area of similar colour.</Note>
+        {wand.action === "fill" && (
+          <Row label="Colour">
+            <ColorField label="Fill colour" value={wand.color} onChange={(c) => setWand({ color: c })} />
+          </Row>
+        )}
+        {wand.action !== "delete" && wand.action !== "fill" && wand.action !== "mono" && <Dial label="Amount" min={5} max={100} value={wand.amount} reset={60} unit="%" onChange={(v) => setWand({ amount: v })} />}
+      </Section>
+      <Section title="Pick">
+        <Dial label="Tolerance" min={1} max={100} value={wand.tolerance} reset={28} onChange={(v) => setWand({ tolerance: v })} />
+        <Dial label="Grow / shrink" min={-30} max={30} signed value={wand.grow} reset={0} onChange={(v) => setWand({ grow: v })} />
+        <Dial label="Feather" min={0} max={100} value={wand.feather} reset={4} onChange={(v) => setWand({ feather: v })} />
+        <Switch label="Only touching colour" checked={wand.contiguous} onChange={(v) => setWand({ contiguous: v })} />
+        <Switch label="Everything except the pick" checked={wand.invert} onChange={(v) => setWand({ invert: v })} />
+      </Section>
+      <Section title="Picks">
+        <div className="flex items-center justify-between">
+          <Note>{n ? `${n} pick${n > 1 ? "s" : ""} on this photo. Each one can be undone.` : "Nothing picked yet."}</Note>
+          {n > 0 && (
+            <button type="button" onClick={() => id && setPer(id, { selects: [] })} className={`${linkBtn} flex items-center gap-1`}>
               <Eraser className="h-3.5 w-3.5" /> Clear
             </button>
           )}
