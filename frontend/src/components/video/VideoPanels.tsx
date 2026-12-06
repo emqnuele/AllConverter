@@ -1,4 +1,4 @@
-import { Blend, Copy, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Heart, ImagePlus, Plus, RotateCcw, RotateCw, Scissors, Square, Circle, Star, Trash2, Triangle, Wand2, type LucideIcon } from "lucide-react";
+import { Blend, Copy, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Heart, ImagePlus, Plus, RotateCcw, RotateCw, Scissors, Square, Circle, Star, Trash2, Triangle, Video, Wand2, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EQ_PRESETS } from "@/engine/audioFx";
 import { BLEND_MODES, type BlendMode, type ShapeKind } from "@/engine/imageEdit";
@@ -53,7 +53,7 @@ function AnimSection({ anim, x, y, rotate, onChange }: { anim: Anim | undefined;
 
 /* ------------------------------------------------------------------ cut */
 
-export function CutPanel({ now, duration, isVideo, hasAudio, onJoin, busy }: { now: number; duration: number; isVideo: boolean; hasAudio: boolean; onJoin(): void; busy: boolean }) {
+export function CutPanel({ now, duration, isVideo, hasAudio, onJoin, onRecord, busy }: { now: number; duration: number; isVideo: boolean; hasAudio: boolean; onJoin(): void; onRecord(): void; busy: boolean }) {
   const s = useVideoStudio((st) => st.s);
   const set = useVideoStudio((st) => st.set);
   const split = useVideoStudio((st) => st.split);
@@ -81,9 +81,14 @@ export function CutPanel({ now, duration, isVideo, hasAudio, onJoin, busy }: { n
       {hasAudio && <SmartCut duration={duration} />}
       {isVideo && (
         <Section title="Join">
-          <button type="button" disabled={busy} onClick={onJoin} className={`${iconBtn} w-full disabled:opacity-40`}>
-            <Plus className="h-4 w-4" /> Add clips after this one
-          </button>
+          <div className="flex gap-2">
+            <button type="button" disabled={busy} onClick={onJoin} className={`${iconBtn} disabled:opacity-40`}>
+              <Plus className="h-4 w-4" /> Add clips
+            </button>
+            <button type="button" disabled={busy} onClick={onRecord} className={`${iconBtn} disabled:opacity-40`}>
+              <Video className="h-4 w-4" /> Record one
+            </button>
+          </div>
           <Note>Pick one or more videos. They are put one after another, fitted to this video's frame, and you carry on editing the joined result. Cuts, overlays and looks made so far are not kept, so join first.</Note>
         </Section>
       )}
@@ -394,6 +399,16 @@ export function VideoTextPanel({ now, duration }: { now: number; duration: numbe
               To {clock(t.to)}
             </button>
           </div>
+          <div className="mt-1.5 flex gap-1" role="group" aria-label="Show for">
+            {[1, 2, 3, 5, 10].map((sec) => {
+              const len = Math.min(sec, duration - t.from);
+              return (
+                <button key={sec} type="button" onClick={() => setT({ to: t.from + len }, "text-to")} className={`${chip(Math.abs(t.to - t.from - sec) < 0.01)} flex-1 px-0!`} title={`Show for ${sec} seconds`}>
+                  {sec}s
+                </button>
+              );
+            })}
+          </div>
           <p className="mt-1.5 text-[0.74rem] text-faint">Click From or To to move that end to the playhead. Shown for {clock(t.to - t.from)}.</p>
           <button type="button" onClick={() => setT({ from: 0, to: duration })} className={`${linkBtn} mt-1`}>
             Show for the whole video
@@ -687,12 +702,18 @@ const MOTIONS: { label: string; m: Motion }[] = [
   { label: "Push in, drift up", m: { ...NO_MOTION, zoomTo: 1.35, panFromY: 0.6, panToY: -0.4 } },
 ];
 
-const DIPS: { id: DipKind; label: string }[] = [
-  { id: "none", label: "Hard cut" },
-  { id: "black", label: "Dip to black" },
-  { id: "white", label: "Dip to white" },
-  { id: "flash", label: "Flash" },
+const DIPS: { id: DipKind; label: string; hint: string }[] = [
+  { id: "none", label: "Hard cut", hint: "Straight from one clip to the next" },
+  { id: "black", label: "Dip to black", hint: "Fades out and back in through black" },
+  { id: "white", label: "Dip to white", hint: "Fades out and back in through white" },
+  { id: "flash", label: "Flash cut", hint: "A burst of light on the cut" },
+  { id: "wipe", label: "Wipe", hint: "A dark edge sweeps across, covering one clip and uncovering the next" },
+  { id: "defocus", label: "Defocus", hint: "The picture blurs out of focus and back on the cut" },
+  { id: "hitchcock", label: "Hitchcock", hint: "Tones give way one by one, from the highlights or from the shadows" },
 ];
+
+/** sensible lengths when a transition is picked, so a flash stays a flash */
+const DIP_LENGTH: Partial<Record<DipKind, number>> = { flash: 0.25, wipe: 0.8, defocus: 0.8, hitchcock: 1.2, black: 0.5, white: 0.5 };
 
 export function MotionPanel({ clips }: { clips: number }) {
   const s = useVideoStudio((st) => st.s);
@@ -722,13 +743,35 @@ export function MotionPanel({ clips }: { clips: number }) {
       <Section title="Transitions">
         <div className="grid grid-cols-2 gap-1.5">
           {DIPS.map((d) => (
-            <button key={d.id} type="button" onClick={() => set({ dip: { ...s.dip, kind: d.id } })} className={chip(s.dip.kind === d.id)}>
+            <button key={d.id} type="button" title={d.hint} onClick={() => set({ dip: { ...s.dip, kind: d.id, length: DIP_LENGTH[d.id] ?? s.dip.length } })} className={chip(s.dip.kind === d.id)}>
               {d.label}
             </button>
           ))}
         </div>
-        {s.dip.kind !== "none" && s.dip.kind !== "flash" && <Dial label="Length" min={0.2} max={2} step={0.1} value={s.dip.length} reset={0.5} unit=" s" onChange={(length) => set({ dip: { ...s.dip, length } }, "dip-len")} />}
-        <Note>{clips > 1 ? `Applied at each of the ${clips - 1} cut${clips > 2 ? "s" : ""} between your clips.` : "Split the video into clips on the Cut tab and the transition plays at every cut."}</Note>
+        {s.dip.kind !== "none" && (
+          <>
+            <p className="mt-2 text-[0.74rem] text-faint">{DIPS.find((d) => d.id === s.dip.kind)?.hint}.</p>
+            <Dial label="Length" min={s.dip.kind === "flash" ? 0.1 : 0.2} max={s.dip.kind === "flash" ? 1 : 3} step={0.05} value={s.dip.length} reset={DIP_LENGTH[s.dip.kind] ?? 0.5} unit=" s" onChange={(length) => set({ dip: { ...s.dip, length } }, "dip-len")} />
+          </>
+        )}
+        {(s.dip.kind === "flash" || s.dip.kind === "defocus") && (
+          <Dial label={s.dip.kind === "flash" ? "Brightness" : "Blur"} min={10} max={100} value={s.dip.strength ?? (s.dip.kind === "flash" ? 90 : 60)} reset={s.dip.kind === "flash" ? 90 : 60} unit="%" onChange={(strength) => set({ dip: { ...s.dip, strength } }, "dip-str")} />
+        )}
+        {s.dip.kind === "hitchcock" && (
+          <div className="mt-1 grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Where it starts">
+            {(
+              [
+                ["shadows", "From the shadows"],
+                ["lights", "From the lights"],
+              ] as const
+            ).map(([v, label]) => (
+              <button key={v} type="button" role="radio" aria-checked={(s.dip.from ?? "shadows") === v} onClick={() => set({ dip: { ...s.dip, from: v } })} className={chip((s.dip.from ?? "shadows") === v)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        <Note>{clips > 1 ? `Applied at each of the ${clips - 1} cut${clips > 2 ? "s" : ""} between your clips. Press R by a cut to watch two seconds either side of it.` : "Split the video into clips on the Cut tab and the transition plays at every cut."}</Note>
       </Section>
       <Section title="Fade the picture">
         <Dial label="From black" min={0} max={5} step={0.1} value={s.vfadeIn} onChange={(v) => set({ vfadeIn: v }, "vfi")} unit=" s" />
@@ -757,7 +800,7 @@ export function EqSection() {
       <Dial label="Bass" min={-12} max={12} step={0.5} signed value={eq.low} unit=" dB" onChange={(v) => put({ low: v }, "l")} />
       <Dial label="Voice" min={-12} max={12} step={0.5} signed value={eq.mid} unit=" dB" onChange={(v) => put({ mid: v }, "m")} />
       <Dial label="Treble" min={-12} max={12} step={0.5} signed value={eq.high} unit=" dB" onChange={(v) => put({ high: v }, "h")} />
-      <p className="mt-1 text-[0.74rem] text-faint">Applied on save; the preview plays the original sound.</p>
+      <p className="mt-1 text-[0.74rem] text-faint">You hear it as you play, and the saved file gets the same.</p>
     </Section>
   );
 }

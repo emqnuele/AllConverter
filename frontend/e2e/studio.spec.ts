@@ -64,6 +64,28 @@ test("the video editor adds an overlay and a transition and still saves", async 
   expect(dur).toBeGreaterThan(1);
 });
 
+test("the video editor recolours a stretch with a palette, pastes it again and saves through a hitchcock cut", async ({ page }) => {
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.getByRole("button", { name: "Effects", exact: true }).click();
+  await page.getByRole("button", { name: /Pocket green/ }).click();
+  await expect(page.getByTitle("Open it to change it")).toHaveText("Pocket green");
+  // copy the selected effect and paste it a second later
+  await page.keyboard.press("ControlOrMeta+c");
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(page.getByTitle(/^Pocket green:/)).toHaveCount(2);
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("s");
+  await page.getByRole("button", { name: "Motion", exact: true }).click();
+  await page.getByRole("button", { name: "Hitchcock" }).click();
+  await page.getByLabel("Format").selectOption("webm");
+  const out = await save(page, "Save video", "palette");
+  const dur = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).toString());
+  expect(dur).toBeGreaterThan(1);
+});
+
 test("the video editor joins a second clip after the first", async ({ page }) => {
   await page.goto("/video");
   await page.locator("input[type=file]:not([multiple])").first().setInputFiles(join(WORK, "talk.webm"));

@@ -1,6 +1,6 @@
-import { AudioLines, Film, Focus, Layers, Type, ZoomIn, ZoomOut } from "lucide-react";
+import { AudioLines, Film, Focus, Layers, Magnet, Sparkles, Type, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from "react";
-import { cssFilter } from "@/engine/videoCompose";
+import { cssFilter, fxLabel } from "@/engine/videoCompose";
 import { useVideoStudio } from "@/state/videoStudio";
 import { addZoom } from "./smart";
 import { clock, type Clock } from "./time";
@@ -8,6 +8,9 @@ import { clock, type Clock } from "./time";
 type Grab = "seek" | "seg-start" | "seg-end" | "seg-move" | "text-move" | "text-start" | "text-end";
 
 const MAX_ZOOM = 48;
+/** the closest view always shows at least this many seconds */
+const MIN_VIEW = 5;
+const DB_RANGE = 20;
 /** tick spacings, in seconds, from fine to coarse */
 const STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -25,6 +28,83 @@ function HoverCard({ bind, frames, duration }: { bind: { current: (h: { t: numbe
       <div className="overflow-hidden rounded-lg bg-ink shadow-lg ring-1 ring-black/20">
         {f && <img src={f} alt="" className="block h-16 w-auto max-w-40 object-cover" />}
         <p className="tabular px-1.5 py-0.5 text-center text-[0.68rem] font-medium text-canvas">{clock(h.t)}</p>
+      </div>
+    </div>
+  );
+}
+
+let rememberedDb = 6;
+
+/**
+ * The level of the sound as a line over its waveform: drag it up or down, double-click to flip
+ * between unity and the last level you set, so a good setting is one gesture away.
+ */
+function VolumeLine() {
+  const volume = useVideoStudio((st) => st.s.volume);
+  const mute = useVideoStudio((st) => st.s.mute);
+  const set = useVideoStudio((st) => st.set);
+  const [drag, setDrag] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const y = (1 - (clamp(volume, -DB_RANGE, DB_RANGE) + DB_RANGE) / (DB_RANGE * 2)) * 100;
+  const fromY = (clientY: number) => {
+    const bb = box.current!.getBoundingClientRect();
+    const k = clamp((clientY - bb.top) / bb.height, 0, 1);
+    // half decibel steps, with a pull to unity
+    const db = Math.round((DB_RANGE - k * DB_RANGE * 2) * 2) / 2;
+    return Math.abs(db) < 0.75 ? 0 : db;
+  };
+  if (mute) return null;
+  return (
+    <div ref={box} className="pointer-events-none absolute inset-0 z-20">
+      <div
+        role="slider"
+        tabIndex={0}
+        aria-label="Volume"
+        aria-valuemin={-DB_RANGE}
+        aria-valuemax={DB_RANGE}
+        aria-valuenow={volume}
+        aria-valuetext={`${volume > 0 ? "+" : ""}${volume} dB`}
+        title="Drag to set the volume; double-click to flip between 0 dB and your last level"
+        className="group pointer-events-auto absolute inset-x-0 h-3 -translate-y-1/2 cursor-ns-resize outline-none"
+        style={{ top: `${y}%` }}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setDrag(true);
+        }}
+        onPointerMove={(e) => {
+          if (!drag) return;
+          e.stopPropagation();
+          const v = fromY(e.clientY);
+          if (v !== 0) rememberedDb = v;
+          set({ volume: v }, "volume");
+        }}
+        onPointerUp={() => setDrag(false)}
+        onPointerCancel={() => setDrag(false)}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          if (volume !== 0) rememberedDb = volume;
+          set({ volume: volume !== 0 ? 0 : rememberedDb });
+        }}
+        onKeyDown={(e) => {
+          const d = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
+          if (!d) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const v = clamp(volume + d * (e.shiftKey ? 3 : 0.5), -DB_RANGE, DB_RANGE);
+          if (v !== 0) rememberedDb = v;
+          set({ volume: v }, "volume");
+        }}
+      >
+        <span className={`absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full ${volume === 0 ? "bg-white/45" : "bg-amber-400"} group-hover:h-[3px] group-focus-visible:h-[3px]`} />
+        <span
+          className={`tabular pointer-events-none absolute -top-5 right-1 rounded-md bg-ink px-1.5 py-0.5 text-[0.68rem] font-medium whitespace-nowrap text-canvas transition-opacity ${drag ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+        >
+          {volume > 0 ? "+" : ""}
+          {volume.toFixed(1)} dB
+        </span>
       </div>
     </div>
   );
@@ -66,6 +146,9 @@ export default function Timeline({
   const select = useVideoStudio((st) => st.select);
   const setTool = useVideoStudio((st) => st.setTool);
   const marks = useVideoStudio((st) => st.marks);
+  const snapOn = useVideoStudio((st) => st.snap);
+  const setSnap = useVideoStudio((st) => st.setSnap);
+  const [scrollX, setScrollX] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const lastLanePress = useRef(0);
   const hover = useRef<(h: { t: number; x: number } | null) => void>(() => {});
@@ -96,9 +179,10 @@ export default function Timeline({
   const pxPerSec = () => (track.current?.clientWidth ?? 1) / duration;
 
   /** Zooms keeping the moment under the pointer (or the playhead) where it is on screen. */
+  const maxZoom = Math.max(MAX_ZOOM, duration / MIN_VIEW);
   const zoomTo = (next: number, anchorX?: number) => {
     const el = scroller.current;
-    const z = clamp(next, 1, MAX_ZOOM);
+    const z = clamp(next, 1, maxZoom);
     if (!el || z === zoom) return;
     const bb = el.getBoundingClientRect();
     const x = anchorX ?? clamp((now / duration) * el.scrollWidth - el.scrollLeft, 0, bb.width);
@@ -120,6 +204,13 @@ export default function Timeline({
     return () => el.removeEventListener("wheel", onWheel);
   });
 
+  // the editor's + and - keys arrive as an event, since the zoom lives here
+  useEffect(() => {
+    const onZoom = (e: Event) => zoomTo(zoom * (e as CustomEvent<number>).detail);
+    window.addEventListener("ac-timeline-zoom", onZoom);
+    return () => window.removeEventListener("ac-timeline-zoom", onZoom);
+  });
+
   // while playing zoomed in, the view pages along with the playhead
   useEffect(() => {
     const el = scroller.current;
@@ -130,7 +221,9 @@ export default function Timeline({
 
   /** Edges pull towards the playhead and the other clips' edges, the way editors snap. */
   const snap = (t: number, except: string) => {
-    const points = [now, 0, duration, ...segs.filter((g) => g.id !== except).flatMap((g) => [g.start, g.end])];
+    if (!snapOn) return t;
+    const timed = [...s.texts, ...s.layers, ...s.zooms, ...s.effects].filter((x) => x.id !== except);
+    const points = [now, 0, duration, ...segs.filter((g) => g.id !== except).flatMap((g) => [g.start, g.end]), ...timed.flatMap((x) => [x.from, x.to])];
     const k = pxPerSec();
     let best = t;
     let dist = SNAP_PX;
@@ -189,13 +282,16 @@ export default function Timeline({
     } else if (g.kind === "text-move") {
       const len = g.to - g.from;
       const d = timeAt(e.clientX) - g.at;
-      const from = clamp(snap(g.from + d, ""), 0, duration - len);
+      // either end of the bar may be the one that snaps
+      const lead = snap(g.from + d, g.id);
+      const tail = snap(g.to + d, g.id) - len;
+      const from = clamp(lead !== g.from + d ? lead : tail, 0, duration - len);
       const shift = <T extends { id: string; from: number; to: number }>(x: T) => (x.id === g.id ? { ...x, from, to: from + len } : x);
-      set((st) => ({ texts: st.texts.map(shift), layers: st.layers.map(shift), zooms: st.zooms.map(shift) }), key);
+      set((st) => ({ texts: st.texts.map(shift), layers: st.layers.map(shift), zooms: st.zooms.map(shift), effects: st.effects.map(shift) }), key);
     } else {
-      const t = snap(raw, "");
+      const t = snap(raw, g.id);
       const edge = <T extends { id: string; from: number; to: number }>(x: T) => (x.id === g.id ? (g.kind === "text-start" ? { ...x, from: Math.min(t, x.to - minLen) } : { ...x, to: Math.max(t, x.from + minLen) }) : x);
-      set((st) => ({ texts: st.texts.map(edge), layers: st.layers.map(edge), zooms: st.zooms.map(edge) }), key);
+      set((st) => ({ texts: st.texts.map(edge), layers: st.layers.map(edge), zooms: st.zooms.map(edge), effects: st.effects.map(edge) }), key);
       onSeek(t);
     }
   };
@@ -207,8 +303,16 @@ export default function Timeline({
 
   const inner = Math.max(1, width * zoom);
   const step = STEPS.find((st) => (st / duration) * inner >= 72) ?? STEPS[STEPS.length - 1]!;
+  // only the ticks in view, so a long video zoomed far in stays light
+  const viewFrom = (scrollX / inner) * duration;
+  const viewTo = ((scrollX + width) / inner) * duration;
   const ticks: number[] = [];
-  for (let t = 0; t <= duration + 1e-6 && ticks.length < 600; t += step) ticks.push(t);
+  for (let t = Math.max(0, Math.floor(viewFrom / step) - 1) * step; t <= Math.min(duration, viewTo + step) + 1e-6 && ticks.length < 400; t += step) ticks.push(t);
+  const view = width > 0 ? duration / zoom : duration;
+  const scales: { label: string; title: string; z: number }[] = [
+    { label: "Fit", title: "Show the whole project", z: 1 },
+    ...[60, 10].filter((sec) => duration / sec > 1.5).map((sec) => ({ label: sec >= 60 ? "1 min" : `${sec} s`, title: `Show ${sec >= 60 ? "one minute" : `${sec} seconds`} across`, z: duration / sec })),
+  ];
 
   // the parts between kept clips, which the edit leaves out
   const gaps: [number, number][] = [];
@@ -233,7 +337,7 @@ export default function Timeline({
   return (
     <div ref={root} className="relative select-none">
       <HoverCard bind={hover} frames={isVideo ? frames : []} duration={duration} />
-      <div ref={scroller} className="scrollbar-none overflow-x-auto overflow-y-hidden pr-4 pl-12">
+      <div ref={scroller} onScroll={(e) => setScrollX(e.currentTarget.scrollLeft)} className="scrollbar-none overflow-x-auto overflow-y-hidden pr-4 pl-12">
         <div ref={track} className="relative touch-none" style={{ width: `${zoom * 100}%` }} onPointerDown={down("seek")} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => hover.current(null)}>
           {/* ruler */}
           <div className="relative h-6 cursor-pointer">
@@ -264,6 +368,7 @@ export default function Timeline({
                 ))}
                 {quiet("v")}
               </div>
+              {!isVideo && peaks && <VolumeLine />}
               {segs.map((g, i) => {
                 const on = selected === g.id;
                 return (
@@ -343,6 +448,32 @@ export default function Timeline({
               </Lane>
             )}
 
+            {/* range effects */}
+            {isVideo && (
+              <Lane icon={<Sparkles className="h-3.5 w-3.5" />} label="Effects" className="h-7">
+                <div className="absolute inset-0 rounded-md bg-sunken" />
+                {s.effects.length === 0 && (
+                  <span className="pointer-events-none absolute inset-0 flex items-center px-2 text-[0.7rem] text-faint">Effects like black and white or a palette apply to the stretch you choose</span>
+                )}
+                {s.effects.map((fx) => {
+                  const on = selected === fx.id;
+                  return (
+                    <div
+                      key={fx.id}
+                      onPointerDown={(e) => (setTool("fx"), down("text-move", fx.id, fx.from, fx.to)(e))}
+                      className={`absolute inset-y-0.5 z-10 flex cursor-grab items-center overflow-hidden rounded-md px-2.5 text-[0.7rem] font-semibold whitespace-nowrap ${on ? "bg-violet-500 text-white" : "bg-violet-500/20 text-violet-600 ring-1 ring-violet-500/35 ring-inset hover:bg-violet-500/30 dark:text-violet-300"}`}
+                      style={{ left: pct(fx.from), width: `calc(${pct(fx.to)} - ${pct(fx.from)})` }}
+                      title={`${fxLabel(fx)}: ${clock(fx.from)} to ${clock(fx.to)}`}
+                    >
+                      <span className="truncate">{fxLabel(fx)}</span>
+                      <span onPointerDown={(e) => (setTool("fx"), down("text-start", fx.id, fx.from, fx.to)(e))} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" />
+                      <span onPointerDown={(e) => (setTool("fx"), down("text-end", fx.id, fx.from, fx.to)(e))} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" />
+                    </div>
+                  );
+                })}
+              </Lane>
+            )}
+
             {/* titles */}
             {isVideo && (
               <Lane icon={<Type className="h-3.5 w-3.5" />} label="Text" className="h-7">
@@ -396,12 +527,14 @@ export default function Timeline({
             {isVideo && (
               <Lane icon={<AudioLines className="h-3.5 w-3.5" />} label="Sound" className="h-9">
                 <div className={`absolute inset-0 overflow-hidden rounded-md bg-sunken ${s.mute ? "opacity-30" : ""}`}>
-                  {waveform ?? <span className="absolute inset-0 flex items-center px-2 text-[0.7rem] text-faint">{peaks === null ? "No sound" : ""}</span>}
+                  {waveform && <div className="absolute inset-0 origin-center" style={{ transform: `scaleY(${Math.min(2, Math.pow(10, s.volume / 20)).toFixed(3)})` }}>{waveform}</div>}
+                  {!waveform && <span className="absolute inset-0 flex items-center px-2 text-[0.7rem] text-faint">{peaks === null ? "No sound" : ""}</span>}
                   {gaps.map(([a, b]) => (
                     <div key={a} className="pointer-events-none absolute inset-y-0 bg-surface/75" style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})` }} />
                   ))}
                   {quiet("a")}
                 </div>
+                {peaks && <VolumeLine />}
               </Lane>
             )}
           </div>
@@ -413,23 +546,44 @@ export default function Timeline({
         </div>
       </div>
 
-      <div className="mt-1.5 flex items-center justify-end gap-0.5 px-4">
-        <button type="button" onClick={() => zoomTo(zoom / 2)} disabled={zoom <= 1} aria-label="Zoom out" title="Zoom out (Ctrl and scroll)" className="press flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-sunken disabled:opacity-30">
-          <ZoomOut className="h-3.5 w-3.5" />
+      <div className="mt-1.5 flex items-center gap-0.5 px-4">
+        <button
+          type="button"
+          onClick={() => setSnap(!snapOn)}
+          aria-pressed={snapOn}
+          title={snapOn ? "Snapping is on: edges pull to the playhead and to each other (N)" : "Snapping is off (N)"}
+          className={`press flex h-7 items-center gap-1 rounded-md px-2 text-[0.72rem] font-medium ${snapOn ? "bg-accent-soft text-accent" : "text-mute hover:bg-sunken hover:text-ink"}`}
+        >
+          <Magnet className="h-3.5 w-3.5" /> Snap
         </button>
-        <input
-          type="range"
-          min={0}
-          max={Math.log2(MAX_ZOOM)}
-          step={0.01}
-          value={Math.log2(zoom)}
-          onChange={(e) => zoomTo(2 ** Number(e.target.value))}
-          aria-label="Timeline zoom"
-          className="w-24 accent-[var(--color-accent)]"
-        />
-        <button type="button" onClick={() => zoomTo(zoom * 2)} disabled={zoom >= MAX_ZOOM} aria-label="Zoom in" title="Zoom in (Ctrl and scroll)" className="press flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-sunken disabled:opacity-30">
-          <ZoomIn className="h-3.5 w-3.5" />
-        </button>
+        <span className="tabular ml-2 hidden text-[0.7rem] text-faint sm:inline">{clock(view, view < 10)} in view</span>
+        <div className="ml-auto flex items-center gap-0.5">
+          {scales.map((sc) => {
+            const on = Math.abs(Math.log(clamp(sc.z, 1, maxZoom) / zoom)) < 0.05;
+            return (
+              <button key={sc.label} type="button" onClick={() => zoomTo(sc.z)} title={sc.title} aria-pressed={on} className={`press h-7 rounded-md px-2 text-[0.72rem] font-medium ${on ? "bg-sunken text-ink" : "text-mute hover:bg-sunken hover:text-ink"}`}>
+                {sc.label}
+              </button>
+            );
+          })}
+          <span className="mx-1 h-4 w-px bg-line" />
+          <button type="button" onClick={() => zoomTo(zoom / 2)} disabled={zoom <= 1} aria-label="Zoom out" title="Zoom out (Ctrl and scroll, or -)" className="press flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-sunken disabled:opacity-30">
+            <ZoomOut className="h-3.5 w-3.5" />
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={Math.log2(maxZoom)}
+            step={0.01}
+            value={Math.log2(zoom)}
+            onChange={(e) => zoomTo(2 ** Number(e.target.value))}
+            aria-label="Timeline zoom"
+            className="w-24 accent-[var(--color-accent)]"
+          />
+          <button type="button" onClick={() => zoomTo(zoom * 2)} disabled={zoom >= maxZoom} aria-label="Zoom in" title="Zoom in (Ctrl and scroll, or +)" className="press flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-sunken disabled:opacity-30">
+            <ZoomIn className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
     </div>
   );
