@@ -74,6 +74,16 @@ test("the video editor joins a second clip after the first", async ({ page }) =>
   expect(before).toBeTruthy();
 });
 
+test("the video editor shortcuts keep working after a control is clicked", async ({ page }) => {
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.getByLabel("Timeline zoom").click();
+  await page.keyboard.press("s");
+  await expect(page.getByTitle(/^Clip 2:/)).toBeVisible();
+});
+
 test("the video editor sets the video on a gradient card, zooms in and finds the pauses", async ({ page }) => {
   await page.goto("/video");
   await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
