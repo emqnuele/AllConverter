@@ -119,3 +119,21 @@ test("auto zoom finds where the action is in a screen recording", async ({ page 
   // a 10 × 14 pointer is 0.06% of the plain frame; zoomed 2× it covers about four times as much
   expect(dark / (img.w * img.h)).toBeGreaterThan(0.0012);
 });
+
+test("a converted photo opens in the image editor, and its landing pages open the right tool", async ({ page, request }) => {
+  await page.goto("/");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(FIXTURES, "astronaut.jpg"));
+  await page.getByRole("button", { name: /^Convert 1 file/ }).click();
+  await page.getByRole("button", { name: /in another tool/ }).click();
+  await page.getByRole("menuitem", { name: "Edit in the image editor" }).click();
+  await expect(page).toHaveURL(/\/image$/);
+  await expect(page.getByRole("img", { name: /Preview of astronaut/ })).toBeVisible();
+
+  await page.goto("/image/remove-objects");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(FIXTURES, "astronaut.jpg"));
+  await expect(page.getByRole("heading", { name: "Retouch", level: 2 })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Clone", exact: true })).toHaveAttribute("aria-checked", "true");
+
+  const sitemap = await (await request.get("/sitemap.xml")).text();
+  for (const path of ["/image/remove-objects", "/image/curves", "/video/zoom-screen-recording", "/video/remove-silence"]) expect(sitemap).toContain(`${path}</loc>`);
+});

@@ -1,6 +1,6 @@
 // every video and audio editing tool, its public page and the words people search for it with
 
-export type VideoToolId = "trim" | "crop" | "rotate" | "resize" | "colour" | "text" | "speed" | "audio";
+export type VideoToolId = "trim" | "crop" | "rotate" | "resize" | "colour" | "text" | "speed" | "audio" | "zoom" | "style" | "layers" | "motion";
 
 export type VideoGroup = "Video" | "Audio";
 
@@ -41,6 +41,10 @@ export const VIDEO_TOOLS: { id: VideoToolId; verb: string }[] = [
   { id: "text", verb: "Add text" },
   { id: "speed", verb: "Speed" },
   { id: "audio", verb: "Sound" },
+  { id: "zoom", verb: "Zoom" },
+  { id: "style", verb: "Background and style" },
+  { id: "layers", verb: "Overlays" },
+  { id: "motion", verb: "Transitions and motion" },
 ];
 
 const LOCAL =
@@ -60,6 +64,103 @@ export const VIDEO_PAGES: VideoPage[] = [
       { q: "Is there a length or size limit?", a: "No fixed limit. The video is read from your disk as it plays and the result is streamed back to disk, so even hour-long recordings work." },
       { q: "Does trimming lower the quality?", a: "The kept part is re-encoded at high quality by your device's hardware encoder, which keeps the cut exact to the frame. The difference is not visible at normal viewing." },
     ],
+  },
+  {
+    slug: "zoom-screen-recording",
+    tool: "zoom",
+    group: "Video",
+    title: "Auto zoom for screen recordings",
+    short: "Auto zoom",
+    why: "Zoom in on where things happen in a screen recording, and follow the pointer, without editing every move by hand.",
+    how: `Press Zoom on the action and the recording is scanned for the places where the pointer or the typing stays a while; each one gets a smooth zoom that follows it and eases out when it moves on. Add your own zooms with the Z key, set how close each goes, follow the action or hold one spot, and add motion blur and a glow, ring or spotlight on the action. ${LOCAL}`,
+    accepts: "video",
+    faq: [
+      { q: "Does it need a special recorder?", a: "No. The action is found from the picture itself, so it works with recordings from any app: macOS, Windows, OBS, Loom or a phone." },
+      { q: "Can I change a zoom it made?", a: "Yes. Every zoom is a bar on the timeline: drag it to move it, pull its ends to change its length, or delete it." },
+    ],
+  },
+  {
+    slug: "video-background",
+    tool: "style",
+    group: "Video",
+    title: "Add a background to a video",
+    short: "Video background",
+    why: "Set a video on a gradient, a colour or your own picture, with padding, rounded corners and a shadow, like a polished product demo.",
+    how: `Pick one of twelve gradients, a solid colour, a blurred copy of the video or your own picture, then set the padding, the corner rounding and the shadow. Change the shape to 16:9, 9:16, 1:1 or 4:5 to fit the video on any platform. ${LOCAL}`,
+    accepts: "video",
+    faq: [{ q: "Can I use my own wallpaper?", a: "Yes. Choose Your picture and pick any image; it fills the background behind the video." }],
+  },
+  {
+    slug: "remove-silence",
+    tool: "trim",
+    group: "Video",
+    title: "Remove silence from a video",
+    short: "Remove silence",
+    why: "Cut out the pauses in a talk, a tutorial or a podcast in one click.",
+    how: `Find the pauses listens to the sound and marks every quiet stretch on the timeline. Set how quiet and how long a pause must be, then cut them all or speed them up four times so the video stays continuous. Each pause becomes its own clip, so you can bring one back by dragging its edge. ${LOCAL}`,
+    accepts: "media",
+    faq: [
+      { q: "Will it cut words?", a: "A short margin of sound is kept on each side of a pause, so words aren't clipped. Raise Longer than if it cuts too much." },
+      { q: "Does it work on audio files?", a: "Yes. Drop an MP3, WAV or any recording and the pauses are found the same way." },
+    ],
+  },
+  {
+    slug: "add-subtitles-to-video",
+    tool: "text",
+    group: "Video",
+    title: "Add subtitles to a video",
+    short: "Add subtitles",
+    why: "Burn subtitles into a video from an SRT or WebVTT file, or type captions yourself.",
+    how: `Import an .srt or .vtt file and each caption becomes a timed text on the timeline, in the style you pick. Edit the words, move a caption's bar to retime it, and export the captions again as SRT. ${LOCAL}`,
+    accepts: "video",
+    faq: [
+      { q: "Are the subtitles burned in?", a: "Yes. They are drawn into the picture, so they show in every player and on every social network." },
+      { q: "Can I write the captions myself?", a: "Yes. Add a text at the playhead, type it, and drag its bar on the timeline to set when it shows." },
+    ],
+  },
+  {
+    slug: "merge-videos",
+    tool: "trim",
+    group: "Video",
+    title: "Merge videos",
+    short: "Merge videos",
+    why: "Join several videos into one, one after the other, right in your browser.",
+    how: `Open the first video, then press Join and pick the videos to add: they are joined after it into one video, in the order you picked them. Then trim, cut and title the result on the timeline like any other video. ${LOCAL}`,
+    accepts: "video",
+    faq: [{ q: "Do the videos need the same size?", a: "No. The second video is fitted into the frame of the first, so they play as one." }],
+  },
+  {
+    slug: "add-image-to-video",
+    tool: "layers",
+    group: "Video",
+    title: "Add an image or logo to a video",
+    short: "Add image to video",
+    why: "Put a logo, a sticker, a picture or a shape on a video, for the whole video or just a stretch of it.",
+    how: `Add an image or a shape as an overlay, drag it on the picture to place it and pull its corner to resize it. Each overlay has its own opacity, blend mode and time on the timeline, and can fade, slide, pop or spin in and out. ${LOCAL}`,
+    accepts: "video",
+    faq: [{ q: "Does a PNG logo keep its transparency?", a: "Yes. The see-through parts of a PNG or WebP logo stay see-through over the video." }],
+  },
+  {
+    slug: "green-screen",
+    tool: "colour",
+    group: "Video",
+    title: "Remove a green screen from a video",
+    short: "Green screen",
+    why: "Take out a green or blue backdrop and put a colour, a picture or a gradient behind the subject.",
+    how: `Turn on Remove a colour, pick the backdrop's colour and set how strict the key is and how soft its edge. Show a colour behind the subject, or put a picture or a gradient in an overlay underneath to replace the scene. ${LOCAL}`,
+    accepts: "video",
+    faq: [{ q: "Does it need a perfect green screen?", a: "Evenly lit backdrops key best. Raise the tolerance for uneven light and soften the edge to hide a fringe around hair." }],
+  },
+  {
+    slug: "video-transitions",
+    tool: "motion",
+    group: "Video",
+    title: "Add transitions to a video",
+    short: "Video transitions",
+    why: "Smooth the cuts between clips with a dip to black, a dip to white or a flash, and add a slow camera move.",
+    how: `Split the video into clips on the timeline, then pick a transition and its length; it plays at every cut. A camera move slowly zooms and pans over the whole video, and the picture can fade in and out at the start and end. ${LOCAL}`,
+    accepts: "video",
+    faq: [{ q: "Can text and logos animate too?", a: "Yes. Texts and overlays can fade, slide, pop, spin or drop in and out on their own." }],
   },
   {
     slug: "cut-audio",

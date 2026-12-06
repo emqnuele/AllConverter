@@ -1,6 +1,9 @@
 import {
+  Aperture,
   ArrowLeftRight,
   AudioLines,
+  Bandage,
+  Blend,
   Crop,
   FileArchive,
   FileAudio,
@@ -9,11 +12,14 @@ import {
   FileText,
   FileVideo,
   Film,
+  Focus,
   Frame,
   Gauge,
   Images,
+  Layers,
   MapPinOff,
   Minimize2,
+  Palette,
   PenLine,
   RotateCw,
   Scaling,
@@ -44,11 +50,29 @@ export const IMAGE_ICON: Record<ImageToolId, LucideIcon> = {
   draw: PenLine,
   frame: Frame,
   watermark: Stamp,
+  curves: Aperture,
+  filters: Palette,
+  layers: Layers,
+  retouch: Bandage,
+  wand: Wand2,
   blur: ScanFace,
   metadata: MapPinOff,
 };
 
-export const VIDEO_ICON: Record<VideoToolId, LucideIcon> = { trim: Scissors, crop: Crop, rotate: RotateCw, resize: Scaling, colour: SunMedium, text: Type, speed: Gauge, audio: Volume2 };
+export const VIDEO_ICON: Record<VideoToolId, LucideIcon> = {
+  trim: Scissors,
+  crop: Crop,
+  rotate: RotateCw,
+  resize: Scaling,
+  colour: SunMedium,
+  text: Type,
+  speed: Gauge,
+  audio: Volume2,
+  zoom: Focus,
+  style: Palette,
+  layers: Layers,
+  motion: Blend,
+};
 
 const FILE_ICON: Record<string, LucideIcon> = { image: FileImage, video: FileVideo, audio: FileAudio, document: FileText, data: FileSpreadsheet };
 

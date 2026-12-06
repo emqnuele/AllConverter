@@ -11,7 +11,7 @@ export type ToolCat = "pdf" | "image" | "video" | "ai" | "compress" | "convert";
 export const CATS: { id: ToolCat; label: string; href: string; blurb: string }[] = [
   { id: "pdf", label: "PDF", href: "/pdf", blurb: "Merge, sign, edit and compress PDFs" },
   { id: "image", label: "Image", href: "/image", blurb: "Resize, crop, retouch and clean photos" },
-  { id: "video", label: "Video and audio", href: "/video", blurb: "Trim, crop and fix the sound" },
+  { id: "video", label: "Video and audio", href: "/video", blurb: "Cut, zoom, caption and fix the sound" },
   { id: "ai", label: "AI", href: "/ai", blurb: "Cut out backgrounds, clean up noise" },
   { id: "compress", label: "Compress", href: "/compress", blurb: "Make any file smaller" },
   { id: "convert", label: "Convert", href: "/", blurb: "Turn one format into another" },

@@ -1,5 +1,5 @@
 import { LazyMotion, MotionConfig } from "motion/react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
 import { clearOpfs } from "@/engine/opfs";
 import { fetchCapabilities } from "@/engine/server";
 import { Link, useLegacyHashRedirect, useHydrated, usePath } from "@/lib/router";
@@ -18,6 +18,7 @@ import { applyHead } from "@/seo/head";
 import { TOOLS } from "@/seo/tools";
 import { useAi } from "@/state/ai";
 import { useCompress } from "@/state/compress";
+import { usePdfInbox } from "@/state/inbox";
 import { useStore } from "@/state/store";
 import { PopularConversions, RelatedConversions } from "./components/Conversions";
 import { CompressDirectory, HowItWorks, RelatedCompress } from "./components/compress/CompressLinks";
@@ -75,7 +76,9 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const studio = mode === "pdf" || mode === "image" || mode === "video";
   const hydrated = useHydrated();
 
-  const [pdfInbox, setPdfInbox] = useState<File[]>([]);
+  const pdfInbox = usePdfInbox((s) => s.files);
+  const setPdfInbox = usePdfInbox((s) => s.put);
+  const takePdfInbox = usePdfInbox((s) => s.take);
   const addFiles = useStore((s) => s.addFiles);
   const setCaps = useStore((s) => s.setCaps);
   const setPreferred = useStore((s) => s.setPreferred);
@@ -187,7 +190,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
             // the studio is code-split, so prerender and hydration both show its placeholder
             hydrated ? (
               <Suspense fallback={studioPlaceholder}>
-                <PdfStudio dragging={dragging} inbox={pdfInbox} onInboxTaken={() => setPdfInbox([])} initialTool={route.kind === "pdf" ? (route.tool?.id ?? null) : null} />
+                <PdfStudio dragging={dragging} inbox={pdfInbox} onInboxTaken={takePdfInbox} initialTool={route.kind === "pdf" ? (route.tool?.id ?? null) : null} />
               </Suspense>
             ) : (
               studioPlaceholder

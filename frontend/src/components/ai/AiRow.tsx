@@ -5,6 +5,7 @@ import { bytes, download, seconds } from "@/lib/format";
 import { useAi, type AiJob } from "@/state/ai";
 import { Thumb } from "../FileRow";
 import { ROW_EXIT } from "@/lib/rowMotion";
+import NextSteps from "../NextSteps";
 
 const VERB = { cutout: "Removing background", denoise: "Removing noise" } as const;
 
@@ -133,6 +134,7 @@ function AiRow({ job, animateLayout, onPreview }: { job: AiJob; animateLayout: b
               <Download className="h-3.5 w-3.5" />
               Save
             </button>
+            <NextSteps blob={job.result!.blob} name={job.result!.name} from="ai" />
           </>
         )}
         {job.status === "error" ? (

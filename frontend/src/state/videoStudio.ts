@@ -165,6 +165,10 @@ export function toolForPage(tool: VideoToolId | null): VideoTool {
     case "text":
     case "speed":
     case "audio":
+    case "zoom":
+    case "style":
+    case "layers":
+    case "motion":
       return tool;
     default:
       return "cut";
