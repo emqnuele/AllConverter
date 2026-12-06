@@ -75,7 +75,10 @@ const RAIL: RailItem[] = [
 const PREVIEW_SIDE = 1280;
 const barBtn = "press flex h-8 items-center justify-center gap-1.5 rounded-lg text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
 const kbd = "rounded bg-sunken px-1 text-[0.66rem] font-semibold text-faint";
-const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.getAttribute("role") === "slider");
+const isRange = (el: EventTarget | null) => el instanceof HTMLInputElement && el.type === "range";
+const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) && !isRange(el);
+// a select or colour well is chosen from a popup that moving focus would close
+const popsUp = (el: Element) => el instanceof HTMLSelectElement || (el instanceof HTMLInputElement && el.type === "color");
 
 interface Output {
   blob: Blob;
@@ -193,6 +196,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const media = useRef<HTMLVideoElement>(null);
   const view = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
   const audioGraph = useRef<{ ctx: AudioContext; gain: GainNode } | null>(null);
   const dirty = useRef(true);
   const [url, setUrl] = useState<string | null>(null);
@@ -449,6 +453,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!file || !info || typing(e.target)) return;
+      if (isRange(e.target) && /^(Arrow|Home|End|Page)/.test(e.key)) return;
       const k = e.key.toLowerCase();
       const mod = e.metaKey || e.ctrlKey;
       if (mod && k === "z") {
@@ -507,6 +512,43 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  // whatever opened the editor would otherwise keep focus and take the first space
+  useEffect(() => {
+    const el = root.current;
+    if (!el || el.contains(document.activeElement) || typing(document.activeElement)) return;
+    el.focus({ preventScroll: true });
+  }, [file]);
+
+  // a mouse click leaves focus on the control, which would then swallow the shortcuts
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const handBack = (picked: boolean) => {
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement) || active === el || !el.contains(active)) return;
+      if (active.closest("[data-keep-focus]") || (popsUp(active) && !picked)) return;
+      if (typing(active) && !popsUp(active)) return;
+      // reached with tab: the keyboard user keeps the focus where they put it
+      if (active.matches(":focus-visible")) return;
+      el.focus({ preventScroll: true });
+    };
+    // moving focus while the release is still being dispatched can leave a drag stuck
+    const later = (picked: boolean) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => handBack(picked));
+    };
+    const onPointerUp = (e: PointerEvent) => e.pointerType === "mouse" && later(false);
+    const onChange = (e: Event) => e.target instanceof Element && popsUp(e.target) && later(true);
+    document.addEventListener("pointerup", onPointerUp, true);
+    el.addEventListener("change", onChange);
+    return () => {
+      document.removeEventListener("pointerup", onPointerUp, true);
+      el.removeEventListener("change", onChange);
+      clearTimeout(timer);
+    };
+  }, [file]);
 
   const composeFor = (): ComposeSpec | null => {
     const layers = s.layers.filter((l) => l.visible);
@@ -620,7 +662,9 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
 
   return (
     <section
-      className={`surface flex flex-col overflow-clip rounded-[1.6rem] lg:h-[max(40rem,calc(100dvh-6.5rem))] ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}
+      ref={root}
+      tabIndex={-1}
+      className={`surface flex flex-col overflow-clip outline-none rounded-[1.6rem] lg:h-[max(40rem,calc(100dvh-6.5rem))] ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}
       style={{ width: wide, marginLeft: `calc((100% - ${wide}) / 2)` }}
       aria-label="Video editor"
     >
