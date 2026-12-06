@@ -10,14 +10,30 @@ async function save(page: Page, button: string, to: string): Promise<string> {
   return path;
 }
 
+/** mean of one channel over a patch of the live preview, in fractions of the canvas */
+const shown = (page: Page, channel: number, x0: number, y0: number, x1: number, y1: number) =>
+  page.getByRole("img", { name: /Preview of/ }).evaluate(
+    (c: HTMLCanvasElement, [ch, a, b, e, f]) => {
+      const d = c.getContext("2d")!.getImageData(Math.round(a * c.width), Math.round(b * c.height), Math.max(1, Math.round((e - a) * c.width)), Math.max(1, Math.round((f - b) * c.height))).data;
+      let sum = 0;
+      for (let i = ch; i < d.length; i += 4) sum += d[i]!;
+      return sum / (d.length / 4);
+    },
+    [channel, x0, y0, x1, y1] as const,
+  );
+
 test("the image editor inverts a photo with the curve and fills it with a blended layer", async ({ page }) => {
   await page.goto("/image");
   await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(FIXTURES, "astronaut.jpg"));
   await expect(page.getByRole("img", { name: /Preview of/ })).toBeVisible();
   const plain = rgba(await save(page, "Save image", "plain"));
+  await expect.poll(() => shown(page, 1, 0.1, 0.1, 0.3, 0.3)).toBeGreaterThan(0);
+  const before = await shown(page, 1, 0.1, 0.1, 0.3, 0.3);
 
   await page.getByRole("button", { name: "Curves", exact: true }).click();
   await page.getByRole("button", { name: "Invert" }).click();
+  // the preview is drawn by a worker, so it catches up a moment later
+  await expect.poll(async () => Math.abs(before + (await shown(page, 1, 0.1, 0.1, 0.3, 0.3)) - 255)).toBeLessThan(12);
   const inverted = rgba(await save(page, "Save image", "inverted"));
   // the curve maps black to white, so a mid grey patch lands on the opposite side of 128
   const a = mean(plain, 1, 0.1, 0.1, 0.3, 0.3);
@@ -28,6 +44,7 @@ test("the image editor inverts a photo with the curve and fills it with a blende
   await page.getByRole("button", { name: "Layers", exact: true }).click();
   await page.getByRole("button", { name: "Add rectangle" }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "Rectangle" })).toBeVisible();
+  await expect.poll(() => shown(page, 2, 0.45, 0.45, 0.55, 0.55)).toBeGreaterThan(mean(plain, 2, 0.45, 0.45, 0.55, 0.55) + 20);
   const layered = rgba(await save(page, "Save image", "layered"));
   // a 35% wide blue rectangle sits in the middle of the frame
   expect(mean(layered, 2, 0.45, 0.45, 0.55, 0.55)).toBeGreaterThan(mean(plain, 2, 0.45, 0.45, 0.55, 0.55) + 20);

@@ -37,6 +37,7 @@ import {
   finalSize,
   histogram,
   orientedSize,
+  RenderCache,
   renderEdit,
   type Adjust,
   type Background,
@@ -403,15 +404,16 @@ function useTiny(preview: Preview | null, edit: ImageEdit, side: number, neutral
     return () => void (live = false);
   }, [preview, side]);
   useEffect(() => () => small?.close(), [small]);
+  const cache = useMemo(() => new RenderCache(), [small]);
   useEffect(() => {
     if (!small || !preview) return;
     const t = setTimeout(() => {
       const e: ImageEdit = neutral ? { ...edit, adjust: NO_ADJUST, filter: "none" } : edit;
-      const c = renderEdit(small, small.width, small.height, e, { scale: small.width / preview.fullW, fullW: preview.fullW, fullH: preview.fullH, stage: "annotate", logo: null });
+      const c = renderEdit(small, small.width, small.height, e, { scale: small.width / preview.fullW, fullW: preview.fullW, fullH: preview.fullH, stage: "annotate", logo: null, cache });
       setImg(c.getContext("2d")!.getImageData(0, 0, c.width, c.height));
     }, 60);
     return () => clearTimeout(t);
-  }, [small, edit, neutral, preview]);
+  }, [small, edit, neutral, preview, cache]);
   return img;
 }
 

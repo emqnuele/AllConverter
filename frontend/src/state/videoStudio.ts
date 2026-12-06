@@ -172,11 +172,19 @@ export function toolForPage(tool: VideoToolId | null): VideoTool {
 }
 
 /** The kept span, first to last clip, and the length of the edited result. */
-export function spanOf(s: Pick<VideoSettings, "segments" | "speed">) {
-  const m = timeMap(s.segments, s.speed);
+let lastSpan: { segments: VideoSettings["segments"]; speed: number; span: ReturnType<typeof makeSpan> } | null = null;
+
+function makeSpan(segments: VideoSettings["segments"], speed: number) {
+  const m = timeMap(segments, speed);
   const first = m.segments[0];
   const last = m.segments[m.segments.length - 1];
   return { start: first?.start ?? 0, end: last?.end ?? 0, duration: m.duration, map: m };
+}
+
+/** asked for many times a frame by the player loop and the timeline, so the last one is kept */
+export function spanOf(s: Pick<VideoSettings, "segments" | "speed">) {
+  if (lastSpan?.segments !== s.segments || lastSpan.speed !== s.speed) lastSpan = { segments: s.segments, speed: s.speed, span: makeSpan(s.segments, s.speed) };
+  return lastSpan.span;
 }
 
 export const useVideoStudio = create<State>((set, get) => {

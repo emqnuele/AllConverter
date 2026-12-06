@@ -1246,11 +1246,85 @@ function paintPixels(layer: Canvas, kind: RetouchKind, strength: number) {
   lx.putImageData(img, 0, 0);
 }
 
-/** The area a wand pick selects, as a canvas whose alpha is the selection. */
-export function selectionMask(c: Canvas, s: Selection): Canvas {
-  const W = c.width;
-  const H = c.height;
-  const d = ctx2d(c).getImageData(0, 0, W, H).data;
+/**
+ * A single-channel plane made soft: averaged down until the radius is a few cells, box blurred three times
+ * there, then read back at full size. Working on one channel of plain numbers keeps it far cheaper than canvases.
+ */
+function softPlane(src: Float32Array, W: number, H: number, radius: number): Float32Array {
+  const k = Math.max(1, radius / 3);
+  const w = Math.max(2, Math.round(W / k));
+  const h = Math.max(2, Math.round(H / k));
+  const small = new Float32Array(w * h);
+  const count = new Float32Array(w * h);
+  const col = new Int32Array(W);
+  for (let x = 0; x < W; x++) col[x] = Math.min(w - 1, Math.floor((x * w) / W));
+  for (let y = 0; y < H; y++) {
+    const row = Math.min(h - 1, Math.floor((y * h) / H)) * w;
+    const at = y * W;
+    for (let x = 0; x < W; x++) {
+      const q = row + col[x]!;
+      small[q]! += src[at + x]!;
+      count[q]!++;
+    }
+  }
+  for (let q = 0; q < small.length; q++) small[q] = count[q] ? small[q]! / count[q]! : 0;
+  const tmp = new Float32Array(w * h);
+  const r = 3;
+  const span = 2 * r + 1;
+  for (let pass = 0; pass < 3; pass++) {
+    for (let y = 0; y < h; y++) {
+      const at = y * w;
+      let acc = 0;
+      for (let i = -r; i <= r; i++) acc += small[at + Math.min(w - 1, Math.max(0, i))]!;
+      for (let x = 0; x < w; x++) {
+        tmp[at + x] = acc / span;
+        acc += small[at + Math.min(w - 1, x + r + 1)]! - small[at + Math.max(0, x - r)]!;
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let acc = 0;
+      for (let i = -r; i <= r; i++) acc += tmp[Math.min(h - 1, Math.max(0, i)) * w + x]!;
+      for (let y = 0; y < h; y++) {
+        small[y * w + x] = acc / span;
+        acc += tmp[Math.min(h - 1, y + r + 1) * w + x]! - tmp[Math.max(0, y - r) * w + x]!;
+      }
+    }
+  }
+  const out = new Float32Array(W * H);
+  const x0 = new Int32Array(W);
+  const x1 = new Int32Array(W);
+  const tx = new Float32Array(W);
+  for (let x = 0; x < W; x++) {
+    const f = Math.max(0, Math.min(w - 1, ((x + 0.5) * w) / W - 0.5));
+    x0[x] = Math.floor(f);
+    x1[x] = Math.min(w - 1, x0[x]! + 1);
+    tx[x] = f - x0[x]!;
+  }
+  for (let y = 0; y < H; y++) {
+    const f = Math.max(0, Math.min(h - 1, ((y + 0.5) * h) / H - 0.5));
+    const ra = Math.floor(f) * w;
+    const rb = Math.min(h - 1, Math.floor(f) + 1) * w;
+    const ty = f - Math.floor(f);
+    const at = y * W;
+    for (let x = 0; x < W; x++) {
+      const a = small[ra + x0[x]!]!;
+      const b = small[ra + x1[x]!]!;
+      const c = small[rb + x0[x]!]!;
+      const e = small[rb + x1[x]!]!;
+      // most of a mask is flat, where the four neighbours agree and there is nothing to blend
+      if (a === b && c === e && a === c) {
+        out[at + x] = a;
+        continue;
+      }
+      const t = tx[x]!;
+      out[at + x] = (a + (b - a) * t) * (1 - ty) + (c + (e - c) * t) * ty;
+    }
+  }
+  return out;
+}
+
+/** The area a wand pick selects in these pixels, from 0 outside to 1 inside. */
+function selectionPlane(d: Uint8ClampedArray, W: number, H: number, s: Selection): Float32Array {
   const sx = Math.max(0, Math.min(W - 1, Math.round(s.seed[0] * W)));
   const sy = Math.max(0, Math.min(H - 1, Math.round(s.seed[1] * H)));
   // the average of a few pixels, so a speck of noise under the click doesn't decide
@@ -1281,7 +1355,7 @@ export function selectionMask(c: Canvas, s: Selection): Canvas {
     const db = d[i + 2]! - kb;
     return dr * dr + dg * dg + db * db <= limit;
   };
-  const hit = new Uint8Array(W * H);
+  let m: Float32Array = new Float32Array(W * H);
   if (s.contiguous) {
     const seen = new Uint8Array(W * H);
     const stack = new Int32Array(W * H);
@@ -1292,91 +1366,93 @@ export function selectionMask(c: Canvas, s: Selection): Canvas {
     while (top) {
       const p = stack[--top]!;
       if (!near(p)) continue;
-      hit[p] = 1;
+      m[p] = 1;
       const x = p % W;
-      const y = (p - x) / W;
       if (x > 0 && !seen[p - 1]) (seen[p - 1] = 1), (stack[top++] = p - 1);
       if (x < W - 1 && !seen[p + 1]) (seen[p + 1] = 1), (stack[top++] = p + 1);
-      if (y > 0 && !seen[p - W]) (seen[p - W] = 1), (stack[top++] = p - W);
-      if (y < H - 1 && !seen[p + W]) (seen[p + W] = 1), (stack[top++] = p + W);
+      if (p >= W && !seen[p - W]) (seen[p - W] = 1), (stack[top++] = p - W);
+      if (p < W * (H - 1) && !seen[p + W]) (seen[p + W] = 1), (stack[top++] = p + W);
     }
   } else {
-    for (let p = 0; p < W * H; p++) if (near(p)) hit[p] = 1;
+    for (let p = 0; p < W * H; p++) if (near(p)) m[p] = 1;
   }
-  const make = (): { cv: Canvas; img: ImageData } => {
-    const cv = canvas(W, H);
-    return { cv, img: ctx2d(cv).getImageData(0, 0, W, H) };
-  };
-  let { cv, img } = make();
-  for (let p = 0; p < W * H; p++) img.data[p * 4 + 3] = hit[p] ? 255 : 0;
-  ctx2d(cv).putImageData(img, 0, 0);
   const short = Math.min(W, H);
-  const blurAlpha = (cvIn: Canvas, radius: number): Canvas => blurredCopy(cvIn, 0, 0, W, H, Math.max(1, radius));
   if (s.grow) {
     // soften, then cut at a threshold: a high cut shrinks the area, a low one grows it
-    const soft = blurAlpha(cv, Math.max(1, (Math.abs(s.grow) / 100) * short * 0.05 + 1));
-    const g = ctx2d(soft).getImageData(0, 0, W, H);
-    const cut = s.grow > 0 ? 24 : 232;
-    for (let i = 3; i < g.data.length; i += 4) g.data[i] = g.data[i]! >= cut ? 255 : 0;
-    ctx2d(soft).putImageData(g, 0, 0);
-    cv = soft;
+    const soft = softPlane(m, W, H, Math.max(1, (Math.abs(s.grow) / 100) * short * 0.05 + 1));
+    const cut = (s.grow > 0 ? 24 : 232) / 255;
+    for (let p = 0; p < m.length; p++) m[p] = soft[p]! >= cut ? 1 : 0;
   }
-  if (s.feather > 0) cv = blurAlpha(cv, (s.feather / 100) * short * 0.04 + 1);
-  if (s.invert) {
-    img = ctx2d(cv).getImageData(0, 0, W, H);
-    for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255 - img.data[i]!;
-    ctx2d(cv).putImageData(img, 0, 0);
-  }
-  return cv;
+  if (s.feather > 0) m = softPlane(m, W, H, Math.max(1, (s.feather / 100) * short * 0.04 + 1));
+  if (s.invert) for (let p = 0; p < m.length; p++) m[p] = 1 - m[p]!;
+  return m;
 }
 
-/** Applies each wand pick's edit to the area it selects. */
+/** Any css colour as rgba numbers, resolved the way a canvas would draw it. */
+function rgbaOf(color: string): [number, number, number, number] {
+  const c = canvas(1, 1);
+  const x = c.getContext("2d", { willReadFrequently: true })!;
+  x.fillStyle = color;
+  x.fillRect(0, 0, 1, 1);
+  const d = x.getImageData(0, 0, 1, 1).data;
+  return [d[0]!, d[1]!, d[2]!, d[3]!];
+}
+
+/** Applies each wand pick's edit to the area it selects, in one read and one write of the pixels per pick. */
 export function applySelections(c: Canvas, list: Selection[]) {
   for (const s of list) {
     const W = c.width;
     const H = c.height;
     const x = ctx2d(c);
-    const mask = selectionMask(c, s);
-    if (s.action === "delete") {
-      x.save();
-      x.globalCompositeOperation = "destination-out";
-      x.drawImage(mask, 0, 0);
-      x.restore();
-      continue;
-    }
-    const layer = canvas(W, H);
-    const lx = ctx2d(layer);
+    const img = x.getImageData(0, 0, W, H);
+    const d = img.data;
+    const m = selectionPlane(d, W, H, s);
     const k = s.amount / 100;
-    if (s.action === "fill") {
-      lx.fillStyle = s.color;
-      lx.fillRect(0, 0, W, H);
-    } else if (s.action === "blur") {
-      lx.drawImage(blurredCopy(c, 0, 0, W, H, Math.max(1, k * Math.min(W, H) * 0.04)), 0, 0);
-    } else {
-      lx.drawImage(c, 0, 0);
-      const img = lx.getImageData(0, 0, W, H);
-      const d = img.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const g = 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
-        if (s.action === "mono") {
-          d[i] = d[i + 1] = d[i + 2] = g;
-        } else if (s.action === "saturate") {
-          const f = 1 + k * 1.2;
-          d[i] = g + (d[i]! - g) * f;
-          d[i + 1] = g + (d[i + 1]! - g) * f;
-          d[i + 2] = g + (d[i + 2]! - g) * f;
-        } else if (s.action === "lighten") {
-          for (let q = 0; q < 3; q++) d[i + q] = d[i + q]! + (255 - d[i + q]!) * k * 0.6;
-        } else {
-          for (let q = 0; q < 3; q++) d[i + q] = d[i + q]! * (1 - k * 0.6);
-        }
+    const blurred = s.action === "blur" ? ctx2d(blurredCopy(c, 0, 0, W, H, Math.max(1, k * Math.min(W, H) * 0.04))).getImageData(0, 0, W, H).data : null;
+    const fill = s.action === "fill" ? rgbaOf(s.color) : null;
+    const sat = 1 + k * 1.2;
+    for (let p = 0; p < m.length; p++) {
+      const a = m[p]!;
+      if (a <= 0) continue;
+      const i = p * 4;
+      const R = d[i]!;
+      const G = d[i + 1]!;
+      const B = d[i + 2]!;
+      const A = d[i + 3]!;
+      if (s.action === "delete") {
+        d[i + 3] = A * (1 - a);
+        continue;
       }
-      lx.putImageData(img, 0, 0);
+      let lr: number;
+      let lg: number;
+      let lb: number;
+      let la = A;
+      if (fill) [lr, lg, lb, la] = fill;
+      else if (blurred) [lr, lg, lb, la] = [blurred[i]!, blurred[i + 1]!, blurred[i + 2]!, blurred[i + 3]!];
+      else {
+        const g = 0.2126 * R + 0.7152 * G + 0.0722 * B;
+        if (s.action === "mono") lr = lg = lb = g;
+        else if (s.action === "saturate") [lr, lg, lb] = [g + (R - g) * sat, g + (G - g) * sat, g + (B - g) * sat];
+        else if (s.action === "lighten") [lr, lg, lb] = [R + (255 - R) * k * 0.6, G + (255 - G) * k * 0.6, B + (255 - B) * k * 0.6];
+        else [lr, lg, lb] = [R * (1 - k * 0.6), G * (1 - k * 0.6), B * (1 - k * 0.6)];
+        lr = Math.max(0, Math.min(255, lr));
+        lg = Math.max(0, Math.min(255, lg));
+        lb = Math.max(0, Math.min(255, lb));
+      }
+      // the edited pixel laid over the old one through the area, keeping the picture's own transparency where the area is partial
+      const top = (la / 255) * a;
+      const under = (A / 255) * (1 - top);
+      const out = top + under;
+      if (out <= 0) {
+        d[i + 3] = 0;
+        continue;
+      }
+      d[i] = (lr * top + R * under) / out;
+      d[i + 1] = (lg * top + G * under) / out;
+      d[i + 2] = (lb * top + B * under) / out;
+      d[i + 3] = out * 255;
     }
-    lx.globalCompositeOperation = "destination-in";
-    lx.drawImage(mask, 0, 0);
-    // the new pixels replace the old ones under the area, keeping the picture's own transparency where the area is partial
-    x.drawImage(layer, 0, 0);
+    x.putImageData(img, 0, 0);
   }
 }
 
@@ -1709,10 +1785,13 @@ export interface RenderOptions {
   assets?: Record<string, CanvasImageSource>;
   /** the photo with its background cut away, when the background tool has run */
   matte?: CanvasImageSource | null;
+  /** kept between preview frames; the result is then shared with the cache and must not be drawn on */
+  cache?: RenderCache;
 }
 
 /** Geometry, private areas and crop; then colour, text and marks on the frame; size, stamps and borders last. */
 export function renderEdit(src: CanvasImageSource, sw: number, sh: number, e: ImageEdit, o: RenderOptions): Canvas {
+  if (o.cache) return renderCached(src, sw, sh, e, o, o.cache);
   const stage = o.stage ?? "full";
   const base = o.matte && e.background.mode !== "keep" ? composeBackground(src, sw, sh, o.matte, e.background) : src;
   let c = orient(base, sw, sh, e);
@@ -1726,12 +1805,115 @@ export function renderEdit(src: CanvasImageSource, sw: number, sh: number, e: Im
   applyStrokes(c, e.strokes);
   applyTexts(c, e.texts);
   if (stage === "annotate") return c;
+  return finish(c, e, o);
+}
+
+/** size, stamp and border; the canvas passed in is drawn on only when copy is false */
+function finish(c: Canvas, e: ImageEdit, o: RenderOptions, copy = false): Canvas {
   const [fw, fh] = orientedSize(o.fullW, o.fullH, e);
   const cw = e.crop ? Math.round(e.crop.w * fw) : fw;
   const ch = e.crop ? Math.round(e.crop.h * fh) : fh;
-  c = resizeTo(c, e.resize, cw, ch, o.scale);
-  applyWatermark(c, e.watermark, o.logo);
+  const sized = resizeTo(c, e.resize, cw, ch, o.scale);
+  if (e.watermark.enabled) {
+    c = copy && sized === c ? copyOf(c) : sized;
+    applyWatermark(c, e.watermark, o.logo);
+  } else c = sized;
   return applyFrame(c, e.frame);
+}
+
+/**
+ * What the last preview frames left at each stage of the pipeline, so the next frame redoes only the stages
+ * whose inputs changed: moving a text redraws the text, not the colour work under it.
+ * Inputs are compared by reference, which holds because edits are immutable.
+ */
+export class RenderCache {
+  slots = new Map<string, { deps: readonly unknown[]; c: Canvas }>();
+  marks = new Map<string, { from: Canvas; list: readonly unknown[]; c: Canvas }[]>();
+  clear() {
+    this.slots.clear();
+    this.marks.clear();
+  }
+}
+
+const sameDeps = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+function copyOf(c: Canvas): Canvas {
+  const out = canvas(c.width, c.height);
+  out.getContext("2d")!.drawImage(c, 0, 0);
+  return out;
+}
+
+/** a stage's result; make must hand back a canvas nothing else will draw on */
+function slot(k: RenderCache, name: string, deps: readonly unknown[], make: () => Canvas): Canvas {
+  const hit = k.slots.get(name);
+  if (hit && sameDeps(hit.deps, deps)) return hit.c;
+  const c = make();
+  k.slots.set(name, { deps, c });
+  return c;
+}
+
+/**
+ * A list of brushes or picks applied in order, continued from the last result when the list only grew,
+ * and from the step before its newest item when only that item changed, as it does on every move of a stroke.
+ */
+function stepped<T>(k: RenderCache, name: string, from: Canvas, list: readonly T[], apply: (c: Canvas, items: T[]) => void): Canvas {
+  if (!list.length) return from;
+  let best: { list: readonly unknown[]; c: Canvas } | null = null;
+  for (const m of k.marks.get(name) ?? []) {
+    if (m.from !== from || m.list.length > list.length || (best && m.list.length <= best.list.length)) continue;
+    if (m.list.every((v, i) => v === list[i])) best = m;
+  }
+  const at = best?.list.length ?? 0;
+  if (best && at === list.length) return best.c;
+  const keep: { from: Canvas; list: readonly unknown[]; c: Canvas }[] = [];
+  let c = copyOf(best?.c ?? from);
+  if (at < list.length - 1) {
+    apply(c, list.slice(at, -1));
+    keep.push({ from, list: list.slice(0, -1), c });
+    c = copyOf(c);
+  } else if (best) keep.push({ from, list: best.list, c: best.c });
+  apply(c, [list[list.length - 1]!]);
+  keep.push({ from, list: list.slice(), c });
+  k.marks.set(name, keep);
+  return c;
+}
+
+function toneIsNeutral(e: ImageEdit): boolean {
+  const a = e.adjust;
+  return !(a.blur > 0) && !a.sharpen && !a.clarity && !a.dehaze && !a.grain && isNeutral({ ...a, blur: 0 }, e.filterStrength > 0 ? e.filter : "none") && developIsNeutral(e.develop);
+}
+
+function renderCached(src: CanvasImageSource, sw: number, sh: number, e: ImageEdit, o: RenderOptions, k: RenderCache): Canvas {
+  const stage = o.stage ?? "full";
+  const cut = Boolean(o.matte && e.background.mode !== "keep");
+  const shaped = slot(k, "shape", [src, sw, sh, cut && o.matte, cut && e.background, e.rotate, e.flipH, e.flipV, e.straighten], () =>
+    orient(cut ? composeBackground(src, sw, sh, o.matte!, e.background) : src, sw, sh, e),
+  );
+  const touched = stepped(k, "retouch", shaped, e.retouch, applyRetouch);
+  const picked = stepped(k, "select", touched, e.selects, applySelections);
+  const hidden = slot(k, "regions", [picked, e.regions, e.regionStrength], () => {
+    if (!e.regions.length) return picked;
+    const c = copyOf(picked);
+    applyRegions(c, e.regions, e.regionStrength);
+    return c;
+  });
+  const tone = [e.adjust, e.filter, e.filterStrength, e.develop] as const;
+  const toned = slot(k, stage === "uncropped" ? "tone-whole" : "tone", [hidden, stage === "uncropped" ? null : e.crop, ...tone], () => {
+    const c = stage === "uncropped" ? hidden : cropTo(hidden, e.crop);
+    if (toneIsNeutral(e)) return c;
+    return applyAdjust(c === hidden ? copyOf(c) : c, e.adjust, e.filter, e.filterStrength, e.develop);
+  });
+  if (stage === "uncropped") return toned;
+  const marked = slot(k, "marks", [toned, e.layers, e.strokes, e.texts, o.assets], () => {
+    if (!e.layers.length && !e.strokes.length && !e.texts.length) return toned;
+    const c = copyOf(toned);
+    applyLayers(c, e.layers, o.assets ?? {});
+    applyStrokes(c, e.strokes);
+    applyTexts(c, e.texts);
+    return c;
+  });
+  if (stage === "annotate") return marked;
+  return slot(k, "finish", [marked, e.crop, e.resize, e.watermark, e.frame, o.logo, o.scale, o.fullW, o.fullH], () => finish(marked, e, o, true));
 }
 
 /** The pixel size the export will have. */
