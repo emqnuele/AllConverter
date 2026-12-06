@@ -92,6 +92,8 @@ export interface RunHelpers {
   progress(p: number): void;
   /** for worker calls, already wrapped for comlink */
   remote: (p: number) => void;
+  /** replaces the words next to the progress, for a job with steps of its own */
+  say(label: string): void;
 }
 
 export interface StudioApi {

@@ -13,7 +13,7 @@ interface SummarizerLike {
   destroy(): void;
 }
 
-interface TranslatorLike {
+export interface TranslatorLike {
   translate(text: string): Promise<string>;
   destroy(): void;
 }
@@ -33,7 +33,9 @@ const g = globalThis as unknown as { Summarizer?: Factory<SummarizerLike>; Trans
 async function check<T>(f: Factory<T> | undefined, opts?: object): Promise<AiAvailability> {
   if (!f) return "unsupported";
   try {
-    const a = await f.availability(opts);
+    // some builds expose the api but never answer; after a while that is as good as unavailable
+    const late = new Promise<string>((ok) => setTimeout(() => ok("unavailable"), 8000));
+    const a = await Promise.race([f.availability(opts), late]);
     return (["unavailable", "downloadable", "downloading", "available"].includes(a) ? a : "unavailable") as AiAvailability;
   } catch {
     return "unavailable";
@@ -55,7 +57,7 @@ function chunks(paragraphs: string[], max: number): string[] {
   let cur = "";
   for (const p of paragraphs) {
     if (p.length > max) {
-      if (cur) out.push(cur), (cur = "");
+      if (cur) (out.push(cur), (cur = ""));
       for (let i = 0; i < p.length; i += max) out.push(p.slice(i, i + max));
     } else if (cur.length + p.length + 2 > max) {
       out.push(cur);
@@ -70,13 +72,22 @@ function chunks(paragraphs: string[], max: number): string[] {
  * Long documents don't fit the model's input at once: each part is summarised briefly,
  * then the summaries are summarised in the form asked for.
  */
-export async function summarize(
-  paragraphs: string[],
-  opts: { type: SummaryType; length: SummaryLength; onDownload?: (p: number) => void; onProgress?: (p: number) => void; title?: string },
-): Promise<string> {
-  if (!g.Summarizer) throw new Error("This browser has no built-in summarizer.");
-  const base = { format: "markdown", sharedContext: opts.title ? `A document titled "${opts.title}".` : undefined, outputLanguage: "en", expectedInputLanguages: ["en"] };
-  const final = await g.Summarizer.create({ ...base, type: opts.type, length: opts.length, monitor: monitor(opts.onDownload) });
+type SummaryOptions = { type: SummaryType; length: SummaryLength; title?: string };
+
+const summaryBase = (title?: string) => ({ format: "markdown", sharedContext: title ? `A document titled "${title}".` : undefined, outputLanguage: "en", expectedInputLanguages: ["en"] });
+
+/** Opens the summarizer; like the translator, straight from a click, so a model still to download can start. */
+export function openSummarizer(opts: SummaryOptions & { onDownload?: (p: number) => void }): Promise<SummarizerLike> {
+  if (!g.Summarizer) return Promise.reject(new Error("This browser has no built-in summarizer."));
+  return g.Summarizer.create({ ...summaryBase(opts.title), type: opts.type, length: opts.length, monitor: monitor(opts.onDownload) }).catch((e: Error) => {
+    if (e?.name === "NotAllowedError") throw new Error("Press Summarize again to download the summary model. It's needed once.");
+    throw e;
+  });
+}
+
+export async function summarize(paragraphs: string[], summarizer: Promise<SummarizerLike>, opts: SummaryOptions & { onProgress?: (p: number) => void }): Promise<string> {
+  const base = summaryBase(opts.title);
+  const final = await summarizer;
   try {
     const text = paragraphs.join("\n\n");
     // characters are a safe stand-in for tokens: about four per token, with room to spare
@@ -86,7 +97,7 @@ export async function summarize(
       return (await final.summarize(text)).trim();
     }
     const parts = chunks(paragraphs, quota);
-    const brief = await g.Summarizer.create({ ...base, type: "tldr", length: "medium" });
+    const brief = await g.Summarizer!.create({ ...base, type: "tldr", length: "medium" });
     const notes: string[] = [];
     try {
       for (const [i, part] of parts.entries()) {
@@ -120,15 +131,35 @@ export async function detectLanguage(sample: string): Promise<string | null> {
   }
 }
 
-/** Translates paragraph by paragraph, handing each one back as soon as it is done. */
-export async function translate(
-  paragraphs: string[],
-  from: string,
-  to: string,
-  opts: { onDownload?: (p: number) => void; onParagraph?: (i: number, text: string) => void; signal?: AbortSignal },
-): Promise<string[]> {
-  if (!g.Translator) throw new Error("This browser has no built-in translator.");
-  const t = await g.Translator.create({ sourceLanguage: from, targetLanguage: to, monitor: monitor(opts.onDownload) });
+/**
+ * Opens a translator for a language pair. Call it straight from a click: a model that still has to be
+ * downloaded may only start then, and a create call made later waits without ever starting it.
+ */
+export function openTranslator(from: string, to: string, opts: { onDownload?: (p: number) => void; stallMs?: number } = {}): Promise<TranslatorLike> {
+  if (!g.Translator) return Promise.reject(new Error("This browser has no built-in translator."));
+  const pair = `${languageName(from)} to ${languageName(to)}`;
+  const stop = new AbortController();
+  const ms = opts.stallMs ?? 45_000;
+  // a download that makes no progress for this long is not coming
+  let timer = setTimeout(() => stop.abort(), ms);
+  const onProgress = (p: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stop.abort(), ms);
+    opts.onDownload?.(p);
+  };
+  return g.Translator.create({ sourceLanguage: from, targetLanguage: to, signal: stop.signal, monitor: monitor(onProgress) })
+    .catch((e: Error) => {
+      if (stop.signal.aborted) throw new Error(`The ${pair} model didn't download. Check your connection and free disk space, then try again.`);
+      if (e?.name === "NotAllowedError") throw new Error(`Press Translate again to download the ${pair} model. It's needed once.`);
+      if (e?.name === "NotSupportedError") throw new Error(`Your browser can't translate from ${pair} yet.`);
+      throw e;
+    })
+    .finally(() => clearTimeout(timer));
+}
+
+/** Translates paragraph by paragraph, handing each one back as soon as it is done, and closes the translator. */
+export async function translate(paragraphs: string[], translator: Promise<TranslatorLike>, opts: { onParagraph?: (i: number, text: string) => void; signal?: AbortSignal } = {}): Promise<string[]> {
+  const t = await translator;
   try {
     const out: string[] = [];
     for (const [i, p] of paragraphs.entries()) {

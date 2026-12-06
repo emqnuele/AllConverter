@@ -4,8 +4,10 @@ import {
   LANGUAGES,
   detectLanguage,
   languageName,
+  openSummarizer,
   summarize,
   summarizerAvailability,
+  openTranslator,
   translate,
   translatorAvailability,
   type AiAvailability,
@@ -34,7 +36,16 @@ export function PptxPanel() {
   return (
     <>
       <Row label="Slide sharpness" hint="Higher looks crisper on big screens and makes a larger file.">
-        <Choice value={dpi} onChange={setDpi} label="Slide sharpness" options={[{ value: "110", label: "Light" }, { value: "150", label: "Sharp" }, { value: "220", label: "Print" }]} />
+        <Choice
+          value={dpi}
+          onChange={setDpi}
+          label="Slide sharpness"
+          options={[
+            { value: "110", label: "Light" },
+            { value: "150", label: "Sharp" },
+            { value: "220", label: "Print" },
+          ]}
+        />
       </Row>
       <Switch label="Page text in speaker notes" hint="Keeps the words searchable and handy while you present." checked={notes} onChange={setNotes} />
       <Apply
@@ -92,7 +103,11 @@ export function ScanPanel() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="press mt-1 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent text-[0.9rem] font-semibold text-accent-ink hover:opacity-90">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="press mt-1 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-accent text-[0.9rem] font-semibold text-accent-ink hover:opacity-90"
+      >
         <Camera className="h-4 w-4" /> Scan pages
       </button>
       <Note>Use the camera or pick photos. The page edges are found and straightened, and the paper is cleaned up. Scanned pages are added after the ones here.</Note>
@@ -104,9 +119,12 @@ export function ScanPanel() {
 export function OcrPanel() {
   const s = useStudio();
   const installed = useStore((x) => x.caps?.ocr_languages);
+  const operations = useStore((x) => x.caps?.operations.pdf);
   const options = useMemo(() => (installed?.length ? installed : ["eng"]), [installed]);
   const [langs, setLangs] = useState<string[]>(() => [options.includes("eng") ? "eng" : options[0]!]);
   if (!s.allowServer) return <ServerOff />;
+  // the server only offers ocr where tesseract is installed
+  if (operations && !operations.includes("ocr")) return <Note tone="bad">Text recognition isn't available on this server right now, so scanned pages can't be made searchable here.</Note>;
   const toggle = (l: string) => setLangs((cur) => (cur.includes(l) ? (cur.length > 1 ? cur.filter((x) => x !== l) : cur) : [...cur, l].slice(-3)));
   return (
     <>
@@ -176,7 +194,11 @@ export function ComparePanel() {
           <span className="shrink-0 font-semibold text-bad">Old</span>
           <span className="min-w-0 truncate text-ink-2">{a.name}</span>
         </p>
-        <button type="button" onClick={() => setSwap(!swap)} className="press mx-auto flex items-center gap-1 rounded-md px-2 py-0.5 text-[0.74rem] font-medium text-mute hover:bg-sunken hover:text-ink">
+        <button
+          type="button"
+          onClick={() => setSwap(!swap)}
+          className="press mx-auto flex items-center gap-1 rounded-md px-2 py-0.5 text-[0.74rem] font-medium text-mute hover:bg-sunken hover:text-ink"
+        >
           <ArrowDownUp className="h-3 w-3" /> Swap
         </button>
         <p className="flex items-center gap-2 rounded-lg bg-accent-soft px-2.5 py-2 text-[0.8rem]">
@@ -255,22 +277,49 @@ export function SummarizePanel() {
         </Select>
       </Row>
       <Row label="Length">
-        <Choice value={length} onChange={setLength} label="Length" options={[{ value: "short", label: "Short" }, { value: "medium", label: "Medium" }, { value: "long", label: "Long" }]} />
+        <Choice
+          value={length}
+          onChange={setLength}
+          label="Length"
+          options={[
+            { value: "short", label: "Short" },
+            { value: "medium", label: "Medium" },
+            { value: "long", label: "Long" },
+          ]}
+        />
       </Row>
       <AiState state={state} what="summarizer" />
       <Apply
         disabled={!usable}
         onClick={() =>
-          s.run("Summarizing", async ({ progress }) => {
+          s.run("Summarizing", async ({ progress, say }) => {
             setSummary(null);
-            const paragraphs = await read(progress);
-            const out = await summarize(paragraphs, {
+            // asked for before anything is awaited, while the click still lets the browser download the model
+            const summarizer = openSummarizer({
               type,
               length,
               title: s.baseName,
-              onDownload: (p) => progress(0.25 + p * 0.15),
-              onProgress: (p) => progress(0.4 + p * 0.55),
+              onDownload: (p) => {
+                say("Downloading the summary model");
+                progress(0.25 + p * 0.15);
+              },
             });
+            summarizer.catch(() => {});
+            let paragraphs: string[];
+            try {
+              paragraphs = await read(progress);
+            } catch (e) {
+              void summarizer.then(
+                (m) => m.destroy(),
+                () => {},
+              );
+              throw e;
+            }
+            const out = await summarize(
+              paragraphs,
+              summarizer.then((m) => (say("Summarizing"), m)),
+              { type, length, title: s.baseName, onProgress: (p) => progress(0.4 + p * 0.55) },
+            );
             setSummary(out);
             setState("available");
           })
@@ -282,10 +331,18 @@ export function SummarizePanel() {
         <div className="mt-3 rounded-xl border border-line bg-surface p-3">
           <Markdown text={summary} />
           <div className="mt-3 flex gap-2">
-            <button type="button" onClick={() => void navigator.clipboard.writeText(summary)} className="press flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line text-[0.78rem] font-medium text-ink-2 hover:border-faint">
+            <button
+              type="button"
+              onClick={() => void navigator.clipboard.writeText(summary)}
+              className="press flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line text-[0.78rem] font-medium text-ink-2 hover:border-faint"
+            >
               <Copy className="h-3.5 w-3.5" /> Copy
             </button>
-            <button type="button" onClick={() => download(new Blob([summary + "\n"], { type: "text/markdown" }), `${s.baseName}-summary.md`)} className="press flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line text-[0.78rem] font-medium text-ink-2 hover:border-faint">
+            <button
+              type="button"
+              onClick={() => download(new Blob([summary + "\n"], { type: "text/markdown" }), `${s.baseName}-summary.md`)}
+              className="press flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line text-[0.78rem] font-medium text-ink-2 hover:border-faint"
+            >
               <Download className="h-3.5 w-3.5" /> Save
             </button>
           </div>
@@ -350,20 +407,49 @@ export function TranslatePanel() {
       <Apply
         disabled={!usable}
         onClick={() =>
-          s.run("Translating", async ({ progress }) => {
+          s.run("Translating", async ({ progress, say }) => {
             setResult(null);
-            const paragraphs = await read(progress);
-            const lang = from === "auto" ? await detectLanguage(paragraphs.slice(0, 30).join("\n")) : from;
-            if (!lang) throw new Error("The language of this PDF could not be detected. Pick it under From.");
-            if (lang.split("-")[0] === to.split("-")[0]) throw new Error(`This PDF is already in ${languageName(to)}.`);
-            if ((await translatorAvailability(lang, to)) === "unavailable") throw new Error(`Your browser can't translate from ${languageName(lang)} to ${languageName(to)} yet.`);
-            const out = await translate(paragraphs, lang, to, {
-              onDownload: (p) => progress(0.25 + p * 0.1),
-              onParagraph: (i) => progress(0.35 + ((i + 1) / paragraphs.length) * 0.6),
-            });
-            setResult({ from: lang, src: paragraphs, out });
-            const html = translationPage(s.baseName, lang, to, paragraphs, out, side);
-            return { kind: "file", blob: new Blob([html], { type: "text/html" }), name: `${s.baseName}-${to}.html`, note: `Translated from ${languageName(lang)}` };
+            const onDownload = (p: number) => {
+              say("Downloading the translation model");
+              progress(0.25 + p * 0.1);
+            };
+            // asked for before anything is awaited, while the click still lets the browser download the model
+            let translator = from !== "auto" && from !== to ? openTranslator(from, to, { onDownload }) : null;
+            translator?.catch(() => {});
+            try {
+              const paragraphs = await read(progress);
+              const lang = from === "auto" ? await detectLanguage(paragraphs.slice(0, 30).join("\n")) : from;
+              if (!lang) throw new Error("The language of this PDF could not be detected. Pick it under From.");
+              if (lang.split("-")[0] === to.split("-")[0]) throw new Error(`This PDF is already in ${languageName(to)}.`);
+              if (!translator) {
+                const a = await translatorAvailability(lang, to);
+                if (a === "unavailable") throw new Error(`Your browser can't translate from ${languageName(lang)} to ${languageName(to)} yet.`);
+                // the click has long passed by now; with the language filled in, the next one downloads straight away
+                if (a !== "available" && !navigator.userActivation?.isActive) {
+                  setFrom(lang);
+                  throw new Error(`This PDF is in ${languageName(lang)}. Press Translate again to download the ${languageName(lang)} to ${languageName(to)} model, once.`);
+                }
+                translator = openTranslator(lang, to, { onDownload });
+              }
+              const ready = translator;
+              translator = null;
+              const out = await translate(
+                paragraphs,
+                ready.then((t) => (say("Translating"), t)),
+                {
+                  onParagraph: (i) => progress(0.35 + ((i + 1) / paragraphs.length) * 0.6),
+                },
+              );
+              setResult({ from: lang, src: paragraphs, out });
+              const html = translationPage(s.baseName, lang, to, paragraphs, out, side);
+              return { kind: "file", blob: new Blob([html], { type: "text/html" }), name: `${s.baseName}-${to}.html`, note: `Translated from ${languageName(lang)}` };
+            } finally {
+              // a translator opened for a job that stopped early is let go
+              void translator?.then(
+                (t) => t.destroy(),
+                () => {},
+              );
+            }
           })
         }
       >
