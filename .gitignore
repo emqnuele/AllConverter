@@ -21,6 +21,7 @@ frontend/public/__test__/
 
 # runtime
 /jobs/
+/translations/
 *.log
 
 # os and editors

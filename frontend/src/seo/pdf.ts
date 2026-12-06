@@ -370,8 +370,7 @@ export const PDF_TOOLS: PdfTool[] = [
     title: "Translate PDF",
     verb: "Translate",
     why: "Read a PDF in your own language, translated privately on your device.",
-    how: "The language of the PDF is detected and its text is translated paragraph by paragraph by the translation model built into your browser, which works offline once downloaded. You get the translation side by side with the original, as a document to read or save.",
-    needs: "browser-ai",
+    how: "The language of the PDF is detected and its text is translated paragraph by paragraph on your device, by the same open translation models Firefox uses. Each language downloads once and then works offline. You get the translation side by side with the original, as a document to read or save.",
   },
 ];
 

@@ -17,7 +17,7 @@ from slowapi.errors import RateLimitExceeded
 from app.config import settings
 from app.ratelimit import limiter
 from app.jobs import runner
-from app.routes import jobs_router
+from app.routes import jobs_router, translations_router
 from app.utils.cleanup import cleanup_loop
 
 logging.basicConfig(level=settings.LOG_LEVEL, format=settings.LOG_FORMAT)
@@ -125,6 +125,7 @@ def create_app() -> FastAPI:
 
     prefix = "/api"
     app.include_router(jobs_router, prefix=prefix, tags=["Jobs"])
+    app.include_router(translations_router, prefix=prefix)
 
     @app.api_route("/health", methods=["GET", "HEAD"], include_in_schema=False)
     async def health():

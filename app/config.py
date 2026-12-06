@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     BASE_DIR: Path = _BASE_DIR
     JOBS_DIR: Path = _BASE_DIR / "jobs"
     FRONTEND_DIST: Path = _BASE_DIR / "frontend" / "dist"
+    # mirrored language models for the browser translator; safe to delete, they come back on demand
+    TRANSLATIONS_DIR: Path = _BASE_DIR / "translations"
 
     MAX_FILE_SIZE: int = 1024 * 1024 * 1024  # 1 GiB
     # 0 means one worker per cpu core
