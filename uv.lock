@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
@@ -26,6 +26,7 @@ dependencies = [
     { name = "defusedxml" },
     { name = "fastapi" },
     { name = "html2text" },
+    { name = "httpx" },
     { name = "mammoth" },
     { name = "markdown" },
     { name = "numpy" },
@@ -49,7 +50,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "pytest" },
 ]
 
@@ -60,6 +60,7 @@ requires-dist = [
     { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "fastapi", specifier = ">=0.165.1" },
     { name = "html2text", specifier = ">=2025.4.15" },
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "mammoth", specifier = ">=1.13.0" },
     { name = "markdown", specifier = ">=3.11.4" },
     { name = "numpy", specifier = ">=2.0" },
@@ -82,10 +83,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [
-    { name = "httpx", specifier = ">=0.29.0" },
-    { name = "pytest", specifier = ">=9.2.0" },
-]
+dev = [{ name = "pytest", specifier = ">=9.2.0" }]
 
 [[package]]
 name = "annotated-doc"
