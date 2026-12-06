@@ -7,6 +7,8 @@ import {
   Download,
   Film,
   Gauge,
+  Layers as LayersIcon,
+  Move3d,
   Pause,
   Play,
   Redo2,
@@ -24,7 +26,8 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { pools } from "@/engine";
 import { tabFolder } from "@/engine/opfs";
-import { Composer, isNeutralLook, layoutFor, type ComposeSpec } from "@/engine/videoCompose";
+import { Composer, isNeutralLook, isNoMotion, layoutFor, type ComposeSpec } from "@/engine/videoCompose";
+import { isFlatEq } from "@/engine/audioFx";
 import { ensureFonts } from "@/engine/fonts";
 import type { EditPlan } from "@/engine/workers/media.worker";
 import { bytes, download } from "@/lib/format";
@@ -33,10 +36,11 @@ import Segmented from "../ui/Segmented";
 import Select from "../ui/Select";
 import CropOverlay from "../image/CropOverlay";
 import TextOverlay from "../image/TextOverlay";
+import LayerOverlay from "../image/LayerOverlay";
 import { newText } from "../image/ImagePanels";
 import StudioDropZone from "../StudioDropZone";
 import Timeline from "./Timeline";
-import { AudioPanel, ColourPanel, CutPanel, FramePanel, ResizePanel, SpeedPanel, VideoTextPanel, type FrameMode } from "./VideoPanels";
+import { AudioPanel, ColourPanel, CutPanel, FramePanel, MotionPanel, ResizePanel, SpeedPanel, VideoLayersPanel, VideoTextPanel, type FrameMode } from "./VideoPanels";
 import { clock, createClock, type Clock } from "./time";
 
 interface RailItem {
@@ -53,6 +57,8 @@ const RAIL: RailItem[] = [
   { id: "resize", label: "Resize", title: "Resolution and frame rate", icon: Scaling, video: true },
   { id: "colour", label: "Colour", title: "Looks and colour", icon: SunMedium, video: true },
   { id: "text", label: "Text", title: "Titles and captions", icon: Type, video: true },
+  { id: "layers", label: "Overlay", title: "Logos, shapes and overlays", icon: LayersIcon, video: true },
+  { id: "motion", label: "Motion", title: "Camera move and transitions", icon: Move3d, video: true },
   { id: "speed", label: "Speed", title: "Speed", icon: Gauge, video: false },
   { id: "audio", label: "Sound", title: "Sound", icon: Volume2, video: false },
 ];
@@ -86,6 +92,27 @@ function LiveTexts({ playhead, onAdd }: { playhead: Clock; onAdd(x: number, y: n
       onChange={(next, key) => {
         const byId = new Map(next.map((t) => [t.id, t]));
         set((s) => ({ texts: s.texts.map((t) => ({ ...t, ...(byId.get(t.id) ?? {}) })) }), key);
+      }}
+    />
+  );
+}
+
+/** The overlays showing at the playhead, with handles; it re-renders with the clock, not the whole editor. */
+function LiveLayers({ playhead }: { playhead: Clock }) {
+  const now = useSyncExternalStore(playhead.subscribe, playhead.get, playhead.get);
+  const layers = useVideoStudio((st) => st.s.layers);
+  const selected = useVideoStudio((st) => st.selected);
+  const select = useVideoStudio((st) => st.select);
+  const set = useVideoStudio((st) => st.set);
+  const shown = layers.filter((l) => l.id === selected || (now >= l.from && now < l.to));
+  return (
+    <LayerOverlay
+      layers={shown}
+      selected={selected}
+      onSelect={select}
+      onChange={(next, key) => {
+        const byId = new Map(next.map((l) => [l.id, l]));
+        set((s) => ({ layers: s.layers.map((l) => ({ ...l, ...(byId.get(l.id) ?? {}) })) }), key);
       }}
     />
   );
@@ -136,6 +163,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const [out, setOut] = useState<Output | null>(null);
   const [now, setNow] = useState(0);
   const playhead = useMemo(createClock, []);
+  const assets = useVideoStudio((st) => st.assets);
+  const [assetBitmaps, setAssetBitmaps] = useState<Record<string, ImageBitmap>>({});
   const settingsRef = useRef(s);
   settingsRef.current = s;
 
@@ -176,6 +205,17 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     };
   }, [file]);
 
+  useEffect(() => {
+    let live = true;
+    void Promise.all(Object.entries(assets).map(([k, b]) => createImageBitmap(b).then((bm) => [k, bm] as const, () => null))).then((list) => {
+      const made = list.filter((x): x is readonly [string, ImageBitmap] => x !== null);
+      if (!live) return made.forEach(([, b]) => b.close());
+      setAssetBitmaps(Object.fromEntries(made));
+      dirty.current = true;
+    });
+    return () => void (live = false);
+  }, [assets]);
+
   useEffect(() => () => void (out && URL.revokeObjectURL(out.url)), [out]);
   // a change makes the saved copy stale
   useEffect(() => setOut(null), [s]);
@@ -188,8 +228,26 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   // while framing with a crop, the whole picture shows so the frame can be dragged over it
   const uncropped = tool === "frame" && !s.aspect;
   const spec = useMemo<ComposeSpec>(
-    () => ({ rotate: s.rotate, flipH: s.flipH, flipV: s.flipV, crop: uncropped ? null : s.crop, aspect: uncropped ? null : s.aspect, fill: s.fill, look: s.look, texts: uncropped ? [] : s.texts }),
-    [s.rotate, s.flipH, s.flipV, s.crop, s.aspect, s.fill, s.look, s.texts, uncropped],
+    () => ({
+      rotate: s.rotate,
+      flipH: s.flipH,
+      flipV: s.flipV,
+      crop: uncropped ? null : s.crop,
+      aspect: uncropped ? null : s.aspect,
+      fill: s.fill,
+      look: s.look,
+      texts: uncropped ? [] : s.texts,
+      layers: uncropped ? [] : s.layers.filter((l) => l.visible),
+      assets: assetBitmaps,
+      motion: tool === "frame" ? undefined : s.motion,
+      key: s.key,
+      dip: s.dip,
+      cuts: spanOf(s).map.offsets.slice(1),
+      total: spanOf(s).duration,
+      fadeIn: s.vfadeIn || undefined,
+      fadeOut: s.vfadeOut || undefined,
+    }),
+    [s.rotate, s.flipH, s.flipV, s.crop, s.aspect, s.fill, s.look, s.texts, s.layers, assetBitmaps, s.motion, s.key, s.dip, s.segments, s.speed, s.vfadeIn, s.vfadeOut, uncropped, tool],
   );
   const pk = Math.min(1, PREVIEW_SIDE / Math.max(vw, vh));
   const pw = Math.max(2, Math.round(vw * pk));
@@ -227,7 +285,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
         }
       }
       playhead.set(el.currentTime);
-      el.playbackRate = st.speed;
+      el.playbackRate = Math.min(16, Math.max(0.0625, m.speedAt(el.currentTime)));
       const g = audioGraph.current;
       if (g) {
         const o = m.toOut(el.currentTime) ?? 0;
@@ -270,7 +328,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     const el = media.current;
     const c = view.current;
     if (!el || !c) return;
-    const frame = composer.render((ctx, w, h) => ctx.drawImage(el, 0, 0, w, h), el.currentTime);
+    const frame = composer.render((ctx, w, h) => ctx.drawImage(el, 0, 0, w, h), el.currentTime, spanOf(settingsRef.current).map.toOut(el.currentTime) ?? 0);
     if (c.width !== frame.width || c.height !== frame.height) {
       c.width = frame.width;
       c.height = frame.height;
@@ -383,7 +441,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
         e.preventDefault();
         media.current?.pause();
         seek(Math.max(0, Math.min(info.duration, playhead.get() + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30))));
-      } else if (/^[1-7]$/.test(e.key)) {
+      } else if (/^[1-9]$/.test(e.key)) {
         const r = rail[Number(e.key) - 1];
         if (r) setTool(r.id);
       }
@@ -393,8 +451,9 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   });
 
   const composeFor = (): ComposeSpec | null => {
-    const moved = s.rotate || s.flipH || s.flipV || s.crop || s.aspect || !isNeutralLook(s.look) || s.texts.length;
-    return moved ? { rotate: s.rotate, flipH: s.flipH, flipV: s.flipV, crop: s.crop, aspect: s.aspect, fill: s.fill, look: s.look, texts: s.texts } : null;
+    const layers = s.layers.filter((l) => l.visible);
+    const moved = s.rotate || s.flipH || s.flipV || s.crop || s.aspect || !isNeutralLook(s.look) || s.texts.length || layers.length || !isNoMotion(s.motion) || s.key.enabled || s.dip.kind !== "none" || s.vfadeIn || s.vfadeOut;
+    return moved ? { rotate: s.rotate, flipH: s.flipH, flipV: s.flipV, crop: s.crop, aspect: s.aspect, fill: s.fill, look: s.look, texts: s.texts, layers, motion: s.motion, key: s.key, dip: s.dip } : null;
   };
 
   const save = async () => {
@@ -404,8 +463,12 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     setError(null);
     setOut(null);
     const plan: EditPlan = {
-      segments: span.map.segments.map((g) => ({ start: g.start, end: g.end })),
+      segments: span.map.segments.map((g) => ({ start: g.start, end: g.end, speed: g.speed })),
       speed: s.speed,
+      assets: Object.fromEntries(s.layers.filter((l) => l.visible && l.asset && useVideoStudio.getState().assets[l.asset]).map((l) => [l.asset!, useVideoStudio.getState().assets[l.asset!]!])),
+      vfadeIn: s.vfadeIn,
+      vfadeOut: s.vfadeOut,
+      eq: isFlatEq(s.eq) ? undefined : s.eq,
       compose: isVideo ? composeFor() : null,
       height: s.height,
       fps: s.fps,
@@ -435,8 +498,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const snapshot = async () => {
     const el = media.current;
     if (!el || !info?.width || !info.height) return;
-    const full: ComposeSpec = { rotate: s.rotate, flipH: s.flipH, flipV: s.flipV, crop: s.crop, aspect: s.aspect, fill: s.fill, look: s.look, texts: s.texts };
-    const c = new Composer(layoutFor(info.width, info.height, full, null), full, info.width, info.height).render((ctx, w, h) => ctx.drawImage(el, 0, 0, w, h), el.currentTime);
+    const full: ComposeSpec = { ...spec, crop: s.crop, aspect: s.aspect, texts: s.texts, layers: s.layers.filter((l) => l.visible), motion: s.motion };
+    const c = new Composer(layoutFor(info.width, info.height, full, null), full, info.width, info.height).render((ctx, w, h) => ctx.drawImage(el, 0, 0, w, h), el.currentTime, span.map.toOut(el.currentTime) ?? 0);
     const blob = await c.convertToBlob({ type: "image/png" });
     download(blob, `${stem}-${clock(el.currentTime).replace(/[:.]/g, "-")}.png`);
   };
@@ -545,6 +608,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                     onChange={(crop, key) => set({ crop }, key)}
                   />
                 )}
+                {tool === "layers" && <LiveLayers playhead={playhead} />}
                 {tool === "text" && !uncropped && (
                   <LiveTexts
                     playhead={playhead}
@@ -610,6 +674,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                 {railItem.id === "resize" && <ResizePanel outW={final.outW} outH={final.outH} fullH={layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, null).outH} />}
                 {railItem.id === "colour" && <ColourPanel frame={frames[Math.floor(frames.length / 3)]} />}
                 {railItem.id === "text" && <VideoTextPanel now={now} duration={info.duration} />}
+                {railItem.id === "layers" && <VideoLayersPanel now={now} duration={info.duration} />}
+                {railItem.id === "motion" && <MotionPanel clips={s.segments.length} />}
                 {railItem.id === "speed" && <SpeedPanel />}
                 {railItem.id === "audio" && <AudioPanel isVideo={isVideo} audioOut={audioOut} hasAudio={info.hasAudio} />}
               </>

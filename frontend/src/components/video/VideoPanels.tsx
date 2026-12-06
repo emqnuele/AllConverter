@@ -1,9 +1,13 @@
-import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw, Scissors, Trash2, Wand2 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { Composer, LOOKS, NO_LOOK, layoutFor, type Look, type VideoText } from "@/engine/videoCompose";
+import { Blend, Copy, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Heart, ImagePlus, RotateCcw, RotateCw, Scissors, Square, Circle, Star, Trash2, Triangle, Wand2, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { EQ_PRESETS } from "@/engine/audioFx";
+import { BLEND_MODES, type BlendMode, type ShapeKind } from "@/engine/imageEdit";
+import { Composer, LOOKS, NO_KEY, NO_LOOK, NO_MOTION, layoutFor, type DipKind, type Look, type Motion, type VideoLayer, type VideoText } from "@/engine/videoCompose";
 import { spanOf, useVideoStudio } from "@/state/videoStudio";
 import { Dial, Section, TextEditor, chip, newText } from "../image/ImagePanels";
-import { Note, Switch } from "../pdf/panels/ui";
+import { ColorField, Note, Row, Switch } from "../pdf/panels/ui";
+import Select from "../ui/Select";
+import { newLayer } from "../image/LayersPanel";
 import { clock } from "./time";
 
 const iconBtn = "press flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sunken text-[0.78rem] font-medium text-ink-2 hover:text-ink";
@@ -265,6 +269,7 @@ export function ColourPanel({ frame }: { frame: string | undefined }) {
       <Section title="Effects">
         <Dial label="Vignette" min={0} max={100} value={look.vignette} onChange={dial("vignette")} />
       </Section>
+      <GreenScreen />
       <Note>The player shows exactly what the saved video gets. Double-click a slider to reset it.</Note>
       {current !== "none" && (
         <button type="button" onClick={() => set({ look: NO_LOOK })} className={linkBtn}>
@@ -327,6 +332,7 @@ export function SpeedPanel() {
           </button>
         ))}
       </div>
+      <ClipSpeed />
       <p className="tabular mt-3 text-[0.84rem] text-ink-2">
         The result lasts <span className="font-semibold text-ink">{clock(span.duration)}</span>.
       </p>
@@ -352,6 +358,7 @@ export function AudioPanel({ isVideo, audioOut, hasAudio }: { isVideo: boolean; 
           <Dial label="Fade in" min={0} max={maxFade} step={0.1} value={Math.min(s.fadeIn, maxFade)} onChange={(fadeIn) => set({ fadeIn }, "fade-in")} unit=" s" />
           <Dial label="Fade out" min={0} max={maxFade} step={0.1} value={Math.min(s.fadeOut, maxFade)} onChange={(fadeOut) => set({ fadeOut }, "fade-out")} unit=" s" />
         </Section>
+        <EqSection />
         <Section title="Clean up">
           <Switch label="Remove background noise" hint="An AI model filters out hum, fans, traffic and wind and keeps voices. It runs on your device when you save." checked={s.denoise} onChange={(denoise) => set({ denoise })} />
           {s.denoise && (
@@ -363,5 +370,315 @@ export function AudioPanel({ isVideo, audioOut, hasAudio }: { isVideo: boolean; 
       </div>
       <Note>Press play to hear the level and fades. Loud peaks are softly limited, so they don't crackle.</Note>
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ green screen */
+
+function GreenScreen() {
+  const key = useVideoStudio((st) => st.s.key);
+  const set = useVideoStudio((st) => st.set);
+  const put = (patch: Partial<typeof key>, k?: string) => set((s) => ({ key: { ...s.key, ...patch } }), k ? `key-${k}` : undefined);
+  return (
+    <Section title="Green screen">
+      <Switch label="Remove a colour" hint="Pick the backdrop colour and what to show instead. Put a picture or a gradient in Overlay below it to replace the scene." checked={key.enabled} onChange={(enabled) => put({ enabled })} />
+      {key.enabled && (
+        <>
+          <Row label="Key colour">
+            <ColorField label="Key colour" value={key.color} onChange={(color) => put({ color })} />
+          </Row>
+          <div className="flex gap-1.5 py-1">
+            {[
+              ["#00b140", "Green"],
+              ["#0047bb", "Blue"],
+            ].map(([c, l]) => (
+              <button key={c} type="button" onClick={() => put({ color: c! })} className={chip(key.color === c)}>
+                {l}
+              </button>
+            ))}
+          </div>
+          <Dial label="Tolerance" min={0} max={100} value={key.tolerance} reset={38} onChange={(v) => put({ tolerance: v }, "tol")} />
+          <Dial label="Softness" min={0} max={100} value={key.softness} reset={22} onChange={(v) => put({ softness: v }, "soft")} />
+          <Row label="Behind">
+            <ColorField label="Backdrop" value={key.backdrop === "transparent" ? "#000000" : key.backdrop} onChange={(backdrop) => put({ backdrop })} />
+          </Row>
+          <button type="button" onClick={() => set({ key: NO_KEY })} className={`${linkBtn} mt-1`}>
+            Reset
+          </button>
+        </>
+      )}
+    </Section>
+  );
+}
+
+/* ------------------------------------------------------------------ overlays */
+
+const SHAPE_BUTTONS: { id: ShapeKind; label: string; icon: LucideIcon }[] = [
+  { id: "rect", label: "Rectangle", icon: Square },
+  { id: "ellipse", label: "Ellipse", icon: Circle },
+  { id: "triangle", label: "Triangle", icon: Triangle },
+  { id: "star", label: "Star", icon: Star },
+  { id: "heart", label: "Heart", icon: Heart },
+];
+
+export function VideoLayersPanel({ now, duration }: { now: number; duration: number }) {
+  const layers = useVideoStudio((st) => st.s.layers);
+  const set = useVideoStudio((st) => st.set);
+  const selected = useVideoStudio((st) => st.selected);
+  const select = useVideoStudio((st) => st.select);
+  const addAsset = useVideoStudio((st) => st.addAsset);
+  const picker = useRef<HTMLInputElement>(null);
+  const cur = layers.find((l) => l.id === selected) ?? null;
+  const update = (patch: Partial<VideoLayer>, key?: string) => cur && set((st) => ({ layers: st.layers.map((l) => (l.id === cur.id ? { ...l, ...patch } : l)) }), key ? `vlayer-${cur.id}-${key}` : undefined);
+  const timing = () => ({ from: now, to: Math.min(duration, now + Math.max(2, duration / 4)) });
+  const add = (l: VideoLayer) => {
+    set((st) => ({ layers: [...st.layers, l] }));
+    select(l.id);
+  };
+  const move = (id: string, dir: -1 | 1) =>
+    set((st) => {
+      const i = st.layers.findIndex((l) => l.id === id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= st.layers.length) return {};
+      const next = [...st.layers];
+      [next[i], next[j]] = [next[j]!, next[i]!];
+      return { layers: next };
+    });
+  const addImage = async (file: File) => {
+    let bmp: ImageBitmap;
+    try {
+      bmp = await createImageBitmap(file);
+    } catch {
+      return;
+    }
+    const ratio = bmp.height / bmp.width;
+    bmp.close();
+    add({ ...newLayer({ kind: "image", name: file.name.replace(/\.[^.]+$/, "") || "Image", asset: addAsset(file), w: 0.3, ratio, x: 0.82, y: 0.15 }), ...timing() });
+  };
+  const btn = "press flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sunken text-[0.78rem] font-medium text-ink-2 hover:text-ink";
+  return (
+    <>
+      <input ref={picker} type="file" accept="image/*" hidden onChange={(e) => (e.target.files?.[0] && void addImage(e.target.files[0]), (e.target.value = ""))} />
+      <Section title="Add">
+        <div className="flex gap-2">
+          <button type="button" className={btn} onClick={() => picker.current?.click()}>
+            <ImagePlus className="h-4 w-4" /> Logo or image
+          </button>
+          <button type="button" className={btn} onClick={() => add({ ...newLayer({ kind: "gradient", name: "Gradient", w: 1, ratio: 9 / 16, blend: "soft-light", opacity: 70 }), ...timing() })}>
+            <Blend className="h-4 w-4" /> Gradient
+          </button>
+        </div>
+        <div className="mt-2 grid grid-cols-5 gap-1">
+          {SHAPE_BUTTONS.map((b) => (
+            <button key={b.id} type="button" title={b.label} aria-label={`Add ${b.label.toLowerCase()}`} onClick={() => add({ ...newLayer({ name: b.label, shape: b.id, ratio: b.id === "rect" ? 0.5 : 1, w: 0.3 }), ...timing() })} className="press flex h-9 items-center justify-center rounded-lg bg-sunken text-ink-2 hover:text-ink">
+              <b.icon className="h-4 w-4" />
+            </button>
+          ))}
+        </div>
+        <Note>Overlays show for a stretch of the video. Drag their bar on the timeline to time them, and drag them on the picture to place them.</Note>
+      </Section>
+      <Section title={`Overlays${layers.length ? ` (${layers.length})` : ""}`}>
+        {!layers.length ? (
+          <Note>Nothing yet.</Note>
+        ) : (
+          <ul className="space-y-1">
+            {[...layers].reverse().map((l) => {
+              const on = l.id === selected;
+              return (
+                <li key={l.id} className={`flex items-center gap-1 rounded-lg px-1.5 py-1 ${on ? "bg-accent-soft ring-1 ring-accent/30" : "bg-sunken"}`}>
+                  <button type="button" aria-label={l.visible ? "Hide" : "Show"} onClick={() => set((st) => ({ layers: st.layers.map((x) => (x.id === l.id ? { ...x, visible: !x.visible } : x)) }))} className="press flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:text-ink">
+                    {l.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 text-faint" />}
+                  </button>
+                  <button type="button" onClick={() => select(l.id)} className={`min-w-0 flex-1 truncate text-left text-[0.8rem] ${on ? "font-semibold text-accent" : "text-ink"}`}>
+                    {l.name}
+                    <span className="tabular ml-1.5 text-[0.7rem] font-normal text-faint">{clock(l.from)} to {clock(l.to)}</span>
+                  </button>
+                  <button type="button" aria-label="Bring forward" onClick={() => move(l.id, 1)} className="press px-1 text-[0.8rem] text-mute hover:text-ink">
+                    ↑
+                  </button>
+                  <button type="button" aria-label="Send back" onClick={() => move(l.id, -1)} className="press px-1 text-[0.8rem] text-mute hover:text-ink">
+                    ↓
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Section>
+      {cur && (
+        <Section title={cur.name}>
+          <div className="tabular mb-1 flex items-center gap-2 text-[0.78rem] text-ink-2">
+            <button type="button" onClick={() => update({ from: Math.min(now, cur.to - 0.1) }, "from")} className={`${chip(false)} flex-1`} title="Start at the playhead">
+              From {clock(cur.from)}
+            </button>
+            <button type="button" onClick={() => update({ to: Math.max(now, cur.from + 0.1) }, "to")} className={`${chip(false)} flex-1`} title="End at the playhead">
+              To {clock(cur.to)}
+            </button>
+          </div>
+          <button type="button" onClick={() => update({ from: 0, to: duration })} className={`${linkBtn} mb-1`}>
+            Show for the whole video
+          </button>
+          <Row label="Blend">
+            <Select value={cur.blend} onChange={(e) => update({ blend: e.target.value as BlendMode })} aria-label="Blend mode" className="w-40">
+              {BLEND_MODES.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.label}
+                </option>
+              ))}
+            </Select>
+          </Row>
+          <Dial label="Opacity" min={0} max={100} value={cur.opacity} reset={100} unit="%" onChange={(v) => update({ opacity: v }, "op")} />
+          <Dial label="Size" min={2} max={200} value={Math.round(cur.w * 100)} reset={30} unit="%" onChange={(v) => update({ w: v / 100 }, "w")} />
+          <Dial label="Rotate" min={-180} max={180} signed value={Math.round(cur.rotate)} unit="°" onChange={(v) => update({ rotate: v }, "rot")} />
+          <Dial label="Feather" min={0} max={100} value={cur.feather} onChange={(v) => update({ feather: v }, "feather")} />
+          {cur.kind === "shape" && (
+            <Row label="Fill">
+              <ColorField label="Fill" value={cur.color} onChange={(color) => update({ color })} />
+            </Row>
+          )}
+          {cur.kind === "gradient" && (
+            <>
+              <Row label="From">
+                <ColorField label="From" value={cur.color} onChange={(color) => update({ color })} />
+              </Row>
+              <Row label="To">
+                <ColorField label="To" value={cur.color2} onChange={(color2) => update({ color2 })} />
+              </Row>
+              <Dial label="Angle" min={0} max={360} value={cur.angle} reset={45} unit="°" onChange={(v) => update({ angle: v }, "angle")} />
+            </>
+          )}
+          <Switch label="Drop shadow" checked={cur.shadow} onChange={(shadow) => update({ shadow })} />
+          <div className="mt-2 flex gap-2">
+            <button type="button" className={btn} onClick={() => add({ ...cur, id: newLayer().id, name: `${cur.name} copy`, x: Math.min(1, cur.x + 0.04), y: Math.min(1, cur.y + 0.04) })}>
+              <Copy className="h-4 w-4" /> Duplicate
+            </button>
+            <button
+              type="button"
+              className={`${btn} text-bad hover:text-bad`}
+              onClick={() => {
+                set((st) => ({ layers: st.layers.filter((l) => l.id !== cur.id) }));
+                select(null);
+              }}
+            >
+              <Trash2 className="h-4 w-4" /> Delete
+            </button>
+          </div>
+        </Section>
+      )}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ motion */
+
+const MOTIONS: { label: string; m: Motion }[] = [
+  { label: "None", m: NO_MOTION },
+  { label: "Slow zoom in", m: { ...NO_MOTION, zoomTo: 1.25 } },
+  { label: "Slow zoom out", m: { ...NO_MOTION, zoomFrom: 1.25 } },
+  { label: "Pan right", m: { ...NO_MOTION, zoomFrom: 1.2, zoomTo: 1.2, panFromX: -1, panToX: 1 } },
+  { label: "Pan left", m: { ...NO_MOTION, zoomFrom: 1.2, zoomTo: 1.2, panFromX: 1, panToX: -1 } },
+  { label: "Push in, drift up", m: { ...NO_MOTION, zoomTo: 1.35, panFromY: 0.6, panToY: -0.4 } },
+];
+
+const DIPS: { id: DipKind; label: string }[] = [
+  { id: "none", label: "Hard cut" },
+  { id: "black", label: "Dip to black" },
+  { id: "white", label: "Dip to white" },
+  { id: "flash", label: "Flash" },
+];
+
+export function MotionPanel({ clips }: { clips: number }) {
+  const s = useVideoStudio((st) => st.s);
+  const set = useVideoStudio((st) => st.set);
+  const m = s.motion;
+  const on = (v: Partial<Motion>, k: string) => set((st) => ({ motion: { ...st.motion, ...v } }), `motion-${k}`);
+  const current = MOTIONS.find((x) => JSON.stringify(x.m) === JSON.stringify(m))?.label;
+  return (
+    <>
+      <Section title="Camera move">
+        <div className="grid grid-cols-2 gap-1.5">
+          {MOTIONS.map((x) => (
+            <button key={x.label} type="button" onClick={() => set({ motion: x.m })} className={chip(current === x.label)}>
+              {x.label}
+            </button>
+          ))}
+        </div>
+        <p className="mt-2 mb-0.5 text-[0.76rem] font-medium text-ink-2">Fine tune</p>
+        <Dial label="Start zoom" min={1} max={3} step={0.01} value={m.zoomFrom} reset={1} unit="×" onChange={(v) => on({ zoomFrom: v }, "zf")} />
+        <Dial label="End zoom" min={1} max={3} step={0.01} value={m.zoomTo} reset={1} unit="×" onChange={(v) => on({ zoomTo: v }, "zt")} />
+        <Dial label="Start x" min={-1} max={1} step={0.05} signed value={m.panFromX} onChange={(v) => on({ panFromX: v }, "pfx")} />
+        <Dial label="End x" min={-1} max={1} step={0.05} signed value={m.panToX} onChange={(v) => on({ panToX: v }, "ptx")} />
+        <Dial label="Start y" min={-1} max={1} step={0.05} signed value={m.panFromY} onChange={(v) => on({ panFromY: v }, "pfy")} />
+        <Dial label="End y" min={-1} max={1} step={0.05} signed value={m.panToY} onChange={(v) => on({ panToY: v }, "pty")} />
+        <Note>The picture slowly zooms and slides over the whole video, easing in and out. Zoom is needed for a pan to have room to move.</Note>
+      </Section>
+      <Section title="Transitions">
+        <div className="grid grid-cols-2 gap-1.5">
+          {DIPS.map((d) => (
+            <button key={d.id} type="button" onClick={() => set({ dip: { ...s.dip, kind: d.id } })} className={chip(s.dip.kind === d.id)}>
+              {d.label}
+            </button>
+          ))}
+        </div>
+        {s.dip.kind !== "none" && s.dip.kind !== "flash" && <Dial label="Length" min={0.2} max={2} step={0.1} value={s.dip.length} reset={0.5} unit=" s" onChange={(length) => set({ dip: { ...s.dip, length } }, "dip-len")} />}
+        <Note>{clips > 1 ? `Applied at each of the ${clips - 1} cut${clips > 2 ? "s" : ""} between your clips.` : "Split the video into clips on the Cut tab and the transition plays at every cut."}</Note>
+      </Section>
+      <Section title="Fade the picture">
+        <Dial label="From black" min={0} max={5} step={0.1} value={s.vfadeIn} onChange={(v) => set({ vfadeIn: v }, "vfi")} unit=" s" />
+        <Dial label="To black" min={0} max={5} step={0.1} value={s.vfadeOut} onChange={(v) => set({ vfadeOut: v }, "vfo")} unit=" s" />
+      </Section>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ equaliser */
+
+export function EqSection() {
+  const eq = useVideoStudio((st) => st.s.eq);
+  const set = useVideoStudio((st) => st.set);
+  const current = EQ_PRESETS.find((p) => p.eq.low === eq.low && p.eq.mid === eq.mid && p.eq.high === eq.high)?.id;
+  const put = (patch: Partial<typeof eq>, k: string) => set((s) => ({ eq: { ...s.eq, ...patch } }), `eq-${k}`);
+  return (
+    <Section title="Equaliser">
+      <div className="mb-1.5 grid grid-cols-3 gap-1.5">
+        {EQ_PRESETS.map((p) => (
+          <button key={p.id} type="button" onClick={() => set({ eq: p.eq })} className={chip(current === p.id)}>
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <Dial label="Bass" min={-12} max={12} step={0.5} signed value={eq.low} unit=" dB" onChange={(v) => put({ low: v }, "l")} />
+      <Dial label="Voice" min={-12} max={12} step={0.5} signed value={eq.mid} unit=" dB" onChange={(v) => put({ mid: v }, "m")} />
+      <Dial label="Treble" min={-12} max={12} step={0.5} signed value={eq.high} unit=" dB" onChange={(v) => put({ high: v }, "h")} />
+      <p className="mt-1 text-[0.74rem] text-faint">Applied on save; the preview plays the original sound.</p>
+    </Section>
+  );
+}
+
+/* ------------------------------------------------------------------ clip speed */
+
+export function ClipSpeed() {
+  const s = useVideoStudio((st) => st.s);
+  const set = useVideoStudio((st) => st.set);
+  const selected = useVideoStudio((st) => st.selected);
+  const seg = s.segments.find((g) => g.id === selected);
+  const choices = [0.25, 0.5, 1, 2, 4, 8];
+  return (
+    <Section title="This clip">
+      {!seg ? (
+        <Note>Select a clip on the timeline to give it its own speed: slow motion for one moment, fast forward through another.</Note>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-1.5">
+            {choices.map((v) => (
+              <button key={v} type="button" onClick={() => set((st) => ({ segments: st.segments.map((g) => (g.id === seg.id ? { ...g, speed: v === 1 ? undefined : v } : g)) }))} className={chip((seg.speed ?? 1) === v)}>
+                {v}×
+              </button>
+            ))}
+          </div>
+          <Dial label="Custom" min={0.1} max={16} step={0.05} value={seg.speed ?? 1} reset={1} unit="×" onChange={(v) => set((st) => ({ segments: st.segments.map((g) => (g.id === seg.id ? { ...g, speed: v === 1 ? undefined : v } : g)) }), `seg-speed-${seg.id}`)} />
+        </>
+      )}
+    </Section>
   );
 }
