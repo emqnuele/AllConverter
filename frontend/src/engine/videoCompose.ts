@@ -581,11 +581,18 @@ export class Composer {
       const sx = src.x + (src.w - cw) / 2;
       const sy = src.y + (src.h - ch) / 2;
       if (this.canFilter) {
-        o.filter = `${filter === "none" ? "" : filter} blur(${Math.round(Math.max(outW, outH) / 40)}px) brightness(0.75)`;
+        // a blur this wide looks the same made at a quarter of the size, for a sixteenth of the work
+        const q = 4;
+        const w = Math.max(2, Math.round(outW / q));
+        const h = Math.max(2, Math.round(outH / q));
+        if (this.soft?.width !== w || this.soft.height !== h) this.soft = new OffscreenCanvas(w, h);
+        const s = this.soft.getContext("2d")!;
+        s.filter = `${filter === "none" ? "" : filter} blur(${Math.max(1, Math.round(Math.max(w, h) / 40))}px) brightness(0.75)`;
         // drawn a little past the edges so the blur has no light rim
-        const m = Math.max(outW, outH) / 20;
-        o.drawImage(base, sx, sy, cw, ch, -m, -m, outW + m * 2, outH + m * 2);
-        o.filter = "none";
+        const m = Math.max(w, h) / 20;
+        s.drawImage(base, sx, sy, cw, ch, -m, -m, w + m * 2, h + m * 2);
+        s.filter = "none";
+        o.drawImage(this.soft, 0, 0, outW, outH);
       } else {
         // shrinking to a few pixels and back is a blur that works in every browser
         this.tiny ??= new OffscreenCanvas(16, Math.max(2, Math.round((16 * outH) / outW)));
@@ -668,6 +675,7 @@ export class Composer {
   }
 
   private fg: OffscreenCanvas | null = null;
+  private soft: OffscreenCanvas | null = null;
 
   /** The picture with the key colour removed, over the chosen backdrop. */
   private drawKeyed(o: OffscreenCanvasRenderingContext2D, base: OffscreenCanvas, from: [number, number, number, number], dst: { x: number; y: number; w: number; h: number }, key: ChromaKey) {

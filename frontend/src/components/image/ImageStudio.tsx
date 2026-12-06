@@ -32,7 +32,7 @@ import { AnimatePresence, m } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { pools } from "@/engine";
 import { mattingPool } from "@/engine/ai";
-import { DEFAULT_EDIT, finalSize, isIdentity, orientedSize, renderEdit, type ImageEdit, type RenderStage } from "@/engine/imageEdit";
+import { DEFAULT_EDIT, finalSize, isIdentity, orientedSize, type ImageEdit, type RenderStage } from "@/engine/imageEdit";
 import type { StudioFormat } from "@/engine/workers/imagestudio.worker";
 import { bytes, download, sizeDelta } from "@/lib/format";
 import { zipBlobs } from "@/lib/zip";
@@ -66,6 +66,7 @@ import {
   type DrawTool,
 } from "./ImagePanels";
 import { PREVIEW_SIDE, previewOf, type Preview } from "./preview";
+import { createPreviewRenderer } from "./previewRenderer";
 import RegionOverlay from "./RegionOverlay";
 import TextOverlay from "./TextOverlay";
 import { useDraft } from "./useDraft";
@@ -224,9 +225,10 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [logoBitmap, setLogoBitmap] = useState<ImageBitmap | null>(null);
-  const [matteBitmap, setMatteBitmap] = useState<ImageBitmap | null>(null);
-  const [assetBitmaps, setAssetBitmaps] = useState<Record<string, ImageBitmap>>({});
+  // bumped when the worker gets a new logo, cut-out or layer picture, so the picture is drawn again
+  const [inputs, setInputs] = useState(0);
+  const renderer = useMemo(createPreviewRenderer, []);
+  useEffect(() => () => renderer.dispose(), [renderer]);
   const [asSaved, setAsSaved] = useState(false);
   const [savedBitmap, setSavedBitmap] = useState<ImageBitmap | null>(null);
   const [small, setSmall] = useState<ImageBitmap | null>(null);
@@ -239,6 +241,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   const viewport = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const lastChange = useRef(0);
+  const showing = useRef<"edit" | "other">("edit");
   const anchor = useRef<{ fx: number; fy: number; mx: number; my: number } | null>(null);
 
   const index = images.findIndex((i) => i.id === id);
@@ -254,6 +257,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     previewOf(img).then(
       (p) => {
         if (!live) return;
+        void renderer.open(p.bitmap, p.fullW, p.fullH);
         setPreview(p);
         if (!img.width) setInfo(img.id, { width: p.fullW, height: p.fullH });
       },
@@ -287,19 +291,26 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     let live = true;
     const k = 800 / Math.max(preview.bitmap.width, preview.bitmap.height);
     if (k >= 1) return setSmall(null);
-    void createImageBitmap(preview.bitmap, { resizeWidth: Math.round(preview.bitmap.width * k), resizeHeight: Math.round(preview.bitmap.height * k), resizeQuality: "medium" }).then((b) =>
-      live ? setSmall(b) : b.close(),
-    );
+    void createImageBitmap(preview.bitmap, { resizeWidth: Math.round(preview.bitmap.width * k), resizeHeight: Math.round(preview.bitmap.height * k), resizeQuality: "medium" }).then(async (b) => {
+      if (!live) return b.close();
+      await renderer.setSmall(b);
+      if (live) setSmall(b);
+      else b.close();
+    });
     return () => void (live = false);
   }, [preview]);
   useEffect(() => () => small?.close(), [small]);
 
   // the cut-out at the preview's size, so swapping backgrounds redraws as fast as any slider
   useEffect(() => {
-    if (!img?.matte || !preview) return setMatteBitmap(null);
     let live = true;
+    const done = () => live && setInputs((n) => n + 1);
+    if (!img?.matte || !preview) {
+      void renderer.setMatte(null).then(done);
+      return () => void (live = false);
+    }
     void createImageBitmap(img.matte, { resizeWidth: preview.bitmap.width, resizeHeight: preview.bitmap.height, resizeQuality: "high" }).then(
-      (b) => (live ? setMatteBitmap((old) => (old?.close(), b)) : b.close()),
+      (b) => (live ? renderer.setMatte(b).then(done) : b.close()),
       () => {},
     );
     return () => void (live = false);
@@ -314,9 +325,16 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   }, [images.length > 0]);
 
   useEffect(() => {
-    if (!logo) return setLogoBitmap(null);
     let live = true;
-    void createImageBitmap(logo).then((b) => (live ? setLogoBitmap(b) : b.close()), () => setError("That logo could not be opened."));
+    const done = () => live && setInputs((n) => n + 1);
+    if (!logo) {
+      void renderer.setLogo(null).then(done);
+      return () => void (live = false);
+    }
+    void createImageBitmap(logo).then(
+      (b) => (live ? renderer.setLogo(b).then(done) : b.close()),
+      () => setError("That logo could not be opened."),
+    );
     return () => void (live = false);
   }, [logo]);
 
@@ -327,7 +345,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     void Promise.all(keys.map((k) => createImageBitmap(assets[k]!).then((b) => [k, b] as const, () => null))).then((list) => {
       const made = list.filter((x): x is readonly [string, ImageBitmap] => x !== null);
       if (!live) return made.forEach(([, b]) => b.close());
-      setAssetBitmaps(Object.fromEntries(made));
+      void renderer.setAssets(Object.fromEntries(made)).then(() => live && setInputs((n) => n + 1));
     });
     return () => void (live = false);
   }, [assets]);
@@ -362,21 +380,14 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     setSavedBitmap((old) => (old?.close(), null));
   }, [showSaved, img?.id]);
 
-  // one frame per change at most; changes in quick succession draw the small copy, then the sharp one once they stop
+  // the worker draws one frame at a time; changes in quick succession get the small copy, then the sharp one once they stop
   useEffect(() => {
     const c = view.current;
     if (!c || !preview) return;
     const t = performance.now();
     const quick = t - lastChange.current < 250 && Boolean(small);
     lastChange.current = t;
-    const draw = (src: ImageBitmap) => {
-      const { fullW, fullH } = preview;
-      const k = src.width / fullW;
-      const out: CanvasImageSource & { width: number; height: number } = comparing
-        ? src
-        : showSaved && savedBitmap
-          ? savedBitmap
-          : renderEdit(src, src.width, src.height, edit, { scale: k, fullW, fullH, stage, logo: logoBitmap, matte: matteBitmap, assets: assetBitmaps });
+    const paint = (out: CanvasImageSource & { width: number; height: number }, sharpW: number, sharpH: number, realW: number) => {
       if (c.width !== out.width || c.height !== out.height) {
         c.width = out.width;
         c.height = out.height;
@@ -384,19 +395,33 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
       const x = c.getContext("2d")!;
       x.clearRect(0, 0, c.width, c.height);
       x.drawImage(out, 0, 0);
-      // the small copy has a quarter of the pixels, so sizes are always measured against the sharp one
-      const sharpW = out === savedBitmap ? out.width : Math.round(out.width / (src.width / preview.bitmap.width));
-      const sharpH = out === savedBitmap ? out.height : Math.round(out.height / (src.width / preview.bitmap.width));
-      const realW = out === savedBitmap ? savedFull[0] : out.width / k;
       setDims((d) => (d && d.w === sharpW && d.h === sharpH && Math.abs(d.realW - realW) < 1 ? d : { w: sharpW, h: sharpH, realW }));
     };
-    let frame = requestAnimationFrame(() => draw(quick ? small! : preview.bitmap));
-    const settle = quick ? setTimeout(() => (frame = requestAnimationFrame(() => draw(preview.bitmap))), 160) : 0;
-    return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(settle);
-    };
-  }, [preview, small, edit, stage, comparing, logoBitmap, matteBitmap, assetBitmaps, showSaved, savedBitmap]);
+    if (comparing || (showSaved && savedBitmap)) {
+      showing.current = "other";
+      const out = comparing ? preview.bitmap : savedBitmap!;
+      const frame = requestAnimationFrame(() => paint(out, out.width, out.height, comparing ? preview.fullW : savedFull[0]));
+      return () => cancelAnimationFrame(frame);
+    }
+    showing.current = "edit";
+    const ask = (q: boolean) =>
+      renderer.render({
+        edit,
+        stage,
+        quick: q,
+        done: ({ bitmap, scale }) => {
+          if (showing.current === "edit") {
+            // the small copy has a quarter of the pixels, so sizes are always measured against the sharp one
+            const k = (scale * preview.fullW) / preview.bitmap.width;
+            paint(bitmap, Math.round(bitmap.width / k), Math.round(bitmap.height / k), bitmap.width / scale);
+          }
+          bitmap.close();
+        },
+      });
+    ask(quick);
+    const settle = quick ? setTimeout(() => ask(false), 160) : 0;
+    return () => clearTimeout(settle);
+  }, [preview, small, edit, stage, comparing, inputs, showSaved, savedBitmap]);
 
   // fit is the largest size that shows the whole picture, never past its real pixels; zoom multiplies it
   const fitK = dims && box ? Math.min((box.w - 48) / dims.w, (box.h - 48) / dims.h, dims.realW / dims.w) : 1;

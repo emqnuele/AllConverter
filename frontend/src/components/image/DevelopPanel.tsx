@@ -1,7 +1,7 @@
 import { Wand2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { BAND_COLOR, BANDS, NO_DEVELOP, autoLevels, curveIsFlat, curveLut, developIsNeutral, nearestPoint, type BandId, type CurveChannel, type Develop, type Pt, type Tint } from "@/engine/develop";
-import { histogram, renderEdit, type ImageEdit } from "@/engine/imageEdit";
+import { histogram, RenderCache, renderEdit, type ImageEdit } from "@/engine/imageEdit";
 import { useImageStudio } from "@/state/imageStudio";
 import { Note } from "../pdf/panels/ui";
 import { Dial, Section, useActive } from "./ImagePanels";
@@ -29,16 +29,17 @@ function useTone(preview: Preview | null, edit: ImageEdit) {
     return () => void (live = false);
   }, [preview]);
   useEffect(() => () => small?.close(), [small]);
+  const cache = useMemo(() => new RenderCache(), [small]);
   useEffect(() => {
     if (!small || !preview) return;
     const t = setTimeout(() => {
       // the develop stage itself is left out, so the histogram shows what the curve will act on
       const e: ImageEdit = { ...edit, develop: NO_DEVELOP };
-      const c = renderEdit(small, small.width, small.height, e, { scale: small.width / preview.fullW, fullW: preview.fullW, fullH: preview.fullH, stage: "annotate", logo: null });
+      const c = renderEdit(small, small.width, small.height, e, { scale: small.width / preview.fullW, fullW: preview.fullW, fullH: preview.fullH, stage: "annotate", logo: null, cache });
       setData(c.getContext("2d")!.getImageData(0, 0, c.width, c.height));
     }, 80);
     return () => clearTimeout(t);
-  }, [small, edit, preview]);
+  }, [small, edit, preview, cache]);
   return data;
 }
 
