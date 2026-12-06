@@ -1,7 +1,7 @@
 import * as Comlink from "comlink";
 import { ArrowLeft, AudioLines, Check, Download, FlipHorizontal2, FlipVertical2, Film, Pause, Play, RotateCcw, RotateCw } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pools } from "@/engine";
 import { VIDEO_ICON } from "../toolIcons";
 import { tabFolder } from "@/engine/opfs";
@@ -14,6 +14,8 @@ import Select from "../ui/Select";
 import { Note, Row, Slider, Stack, Switch } from "../pdf/panels/ui";
 import CropOverlay, { centred } from "../image/CropOverlay";
 import StudioDropZone from "../StudioDropZone";
+import Timeline from "./Timeline";
+import { clock, createClock } from "./time";
 
 const HINT: Record<VideoToolId, string> = {
   trim: "Keep only the part you want",
@@ -27,159 +29,8 @@ const HINT: Record<VideoToolId, string> = {
 const spring = { type: "spring", bounce: 0, duration: 0.4 } as const;
 const chip = (on: boolean) =>
   `press rounded-lg px-2.5 py-1.5 text-[0.76rem] font-medium transition-colors ${on ? "bg-accent-soft text-accent ring-1 ring-accent/30" : "bg-sunken text-ink-2 hover:text-ink"}`;
+const kbd = "rounded bg-sunken px-1 text-[0.66rem] font-semibold text-faint";
 const iconBtn = "press flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sunken text-[0.78rem] font-medium text-ink-2 hover:text-ink";
-
-export function clock(t: number, precise = true): string {
-  if (!Number.isFinite(t)) return "0:00";
-  const h = Math.floor(t / 3600);
-  const mm = Math.floor((t % 3600) / 60);
-  const ss = t % 60;
-  const sec = precise ? ss.toFixed(1).padStart(4, "0") : String(Math.floor(ss)).padStart(2, "0");
-  return h ? `${h}:${String(mm).padStart(2, "0")}:${sec}` : `${mm}:${sec}`;
-}
-
-function parseClock(v: string): number | null {
-  const parts = v.trim().split(":").map(Number);
-  if (!parts.length || parts.some((p) => !Number.isFinite(p))) return null;
-  return parts.reduce((acc, p) => acc * 60 + p, 0);
-}
-
-function TimeField({ label, value, onChange, max }: { label: string; value: number; onChange(v: number): void; max: number }) {
-  const [text, setText] = useState(clock(value));
-  useEffect(() => setText(clock(value)), [value]);
-  return (
-    <label className="min-w-0 flex-1">
-      <span className="text-[0.74rem] text-faint">{label}</span>
-      <input
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => {
-          const t = parseClock(text);
-          if (t === null) setText(clock(value));
-          else onChange(Math.max(0, Math.min(max, t)));
-        }}
-        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-        inputMode="decimal"
-        aria-label={label}
-        className="tabular h-8 w-full rounded-lg border border-line bg-surface px-2.5 text-[0.82rem] text-ink hover:border-faint focus:border-accent"
-      />
-    </label>
-  );
-}
-
-function createClock() {
-  let value = 0;
-  const subs = new Set<() => void>();
-  return {
-    get: () => value,
-    set(v: number) {
-      if (v === value) return;
-      value = v;
-      subs.forEach((f) => f());
-    },
-    subscribe(f: () => void) {
-      subs.add(f);
-      return () => void subs.delete(f);
-    },
-  };
-}
-type Clock = ReturnType<typeof createClock>;
-
-/** The selection on top of stills or a waveform; handles trim, a click elsewhere seeks. */
-function Timeline({ duration, frames, peaks, playhead, onSeek, onScrub }: { duration: number; frames: string[]; peaks: number[] | null; playhead: Clock; onSeek(t: number): void; onScrub(t: number): void }) {
-  const s = useVideoStudio((st) => st.s);
-  const filterCss = colourFilter(s) ?? undefined;
-  const set = useVideoStudio((st) => st.set);
-  const bar = useRef<HTMLDivElement>(null);
-  const drag = useRef<"start" | "end" | "seek" | null>(null);
-  const now = useSyncExternalStore(playhead.subscribe, playhead.get, playhead.get);
-  const pct = (t: number) => `${(t / duration) * 100}%`;
-
-  const at = (e: PointerEvent) => {
-    const bb = bar.current!.getBoundingClientRect();
-    return Math.max(0, Math.min(duration, ((e.clientX - bb.left) / bb.width) * duration));
-  };
-  const down = (kind: "start" | "end" | "seek") => (e: PointerEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    bar.current!.setPointerCapture(e.pointerId);
-    drag.current = kind;
-    if (kind === "seek") onSeek(at(e));
-  };
-  const move = (e: PointerEvent) => {
-    const k = drag.current;
-    if (!k) return;
-    const t = at(e);
-    const gap = Math.min(0.1, duration / 100);
-    if (k === "start") {
-      const v = Math.min(t, s.end - gap);
-      set({ start: v });
-      onScrub(v);
-    } else if (k === "end") {
-      const v = Math.max(t, s.start + gap);
-      set({ end: v });
-      onScrub(v);
-    } else onSeek(t);
-  };
-  const up = () => (drag.current = null);
-
-  return (
-    <div className="select-none">
-      <div ref={bar} className="relative h-16 touch-none overflow-hidden rounded-xl bg-sunken" onPointerDown={down("seek")} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-        {frames.length > 0 ? (
-          <div className="absolute inset-0 flex" style={{ filter: filterCss }}>
-            {frames.map((f, i) => (
-              <img key={i} src={f} alt="" className="h-full min-w-0 flex-1 object-cover" draggable={false} />
-            ))}
-          </div>
-        ) : peaks ? (
-          <svg className="absolute inset-0 h-full w-full text-accent/70" viewBox={`0 0 ${peaks.length} 100`} preserveAspectRatio="none" aria-hidden>
-            {peaks.map((p, i) => (
-              <rect key={i} x={i + 0.15} width={0.7} y={50 - Math.max(1, p * 46)} height={Math.max(2, p * 92)} rx={0.3} fill="currentColor" />
-            ))}
-          </svg>
-        ) : (
-          <div className="absolute inset-0 animate-pulse bg-sunken" />
-        )}
-        {/* the parts that will be cut away */}
-        <div className="pointer-events-none absolute inset-y-0 left-0 bg-canvas/75" style={{ width: pct(s.start) }} />
-        <div className="pointer-events-none absolute inset-y-0 right-0 bg-canvas/75" style={{ left: pct(s.end) }} />
-        <div className="pointer-events-none absolute inset-y-0 rounded-md ring-2 ring-accent ring-inset" style={{ left: pct(s.start), width: `calc(${pct(s.end)} - ${pct(s.start)})` }} />
-        <div className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-ink shadow-[0_0_0_1px_var(--color-surface)]" style={{ left: pct(now) }} />
-        {(["start", "end"] as const).map((k) => (
-          <span
-            key={k}
-            role="slider"
-            tabIndex={0}
-            aria-label={k === "start" ? "Start of the part to keep" : "End of the part to keep"}
-            aria-valuemin={0}
-            aria-valuemax={duration}
-            aria-valuenow={s[k]}
-            aria-valuetext={clock(s[k])}
-            onPointerDown={down(k)}
-            onKeyDown={(e) => {
-              const step = e.shiftKey ? 1 : 0.1;
-              const d = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
-              if (!d) return;
-              e.preventDefault();
-              if (k === "start") set({ start: Math.max(0, Math.min(s.end - 0.1, s.start + d)) });
-              else set({ end: Math.min(duration, Math.max(s.start + 0.1, s.end + d)) });
-            }}
-            className="absolute inset-y-0 z-10 flex w-4 -translate-x-1/2 cursor-ew-resize items-center justify-center rounded-md bg-accent outline-none focus-visible:ring-2 focus-visible:ring-ink"
-            style={{ left: pct(s[k]) }}
-          >
-            <span className="h-6 w-0.5 rounded-full bg-accent-ink/80" />
-          </span>
-        ))}
-      </div>
-      <div className="tabular mt-1.5 flex justify-between text-[0.72rem] text-faint">
-        <span>{clock(s.start)}</span>
-        <span className="font-medium text-ink-2">Keeping {clock(s.end - s.start)}</span>
-        <span>{clock(s.end)}</span>
-      </div>
-    </div>
-  );
-}
 
 const HEIGHTS = [2160, 1440, 1080, 720, 480, 360, 240];
 const RATIOS: { label: string; value: number | null }[] = [
@@ -241,7 +92,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
         if (!i.hasVideo && !i.hasAudio) throw new Error("no tracks");
         setInfo(i);
         if (i.hasVideo) {
-          const blobs = await pools.media.run((api) => api.frames(file, 12, 72));
+          const blobs = await pools.media.run((api) => api.frames(file, 24, 96));
           const urls = blobs.map((b) => URL.createObjectURL(b));
           made.push(...urls);
           if (live) setFrames(urls);
@@ -340,10 +191,19 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select, [role=slider], button")) return;
-      if (e.key === " " && file) {
+      if (!file || !info || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (t.closest("input, textarea, select, [role=slider]")) return;
+      const k = e.key.toLowerCase();
+      if (e.key === " " && !t.closest("button")) {
         e.preventDefault();
         void play();
+      } else if (k === "i") set({ start: Math.min(playhead.get(), s.end - 0.1) });
+      else if (k === "o") set({ end: Math.max(playhead.get(), s.start + 0.1) });
+      else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !t.closest("button")) {
+        // a frame at a time, or a second with shift
+        e.preventDefault();
+        media.current?.pause();
+        seek(Math.max(0, Math.min(info.duration, playhead.get() + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30))));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -469,20 +329,20 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
             {error && !info && <p className="absolute inset-x-6 text-center text-[0.88rem] text-white/80">{error}</p>}
           </div>
           {info && (
-            <div className="border-t border-line px-4 py-4 sm:px-5">
-              <div className="mb-3 flex items-center gap-2">
+            <div className="border-t border-line py-4">
+              <div className="mb-2 flex items-center gap-2 px-4">
                 <button type="button" onClick={() => void play()} aria-label={playing ? "Pause" : "Play the kept part"} className="press flex h-10 w-10 items-center justify-center rounded-full bg-ink text-canvas hover:opacity-90">
                   {playing ? <Pause className="h-4 w-4" fill="currentColor" /> : <Play className="ml-0.5 h-4 w-4" fill="currentColor" />}
                 </button>
-                <button type="button" onClick={() => set({ start: Math.min(playhead.get(), s.end - 0.1) })} className="press h-8 rounded-lg px-2.5 text-[0.78rem] font-medium text-ink-2 hover:bg-sunken">
-                  Start here
+                <button type="button" onClick={() => set({ start: Math.min(playhead.get(), s.end - 0.1) })} className="press flex h-8 items-center gap-2 rounded-lg px-2.5 text-[0.78rem] font-medium text-ink-2 hover:bg-sunken">
+                  Start here <kbd className={kbd}>I</kbd>
                 </button>
-                <button type="button" onClick={() => set({ end: Math.max(playhead.get(), s.start + 0.1) })} className="press h-8 rounded-lg px-2.5 text-[0.78rem] font-medium text-ink-2 hover:bg-sunken">
-                  End here
+                <button type="button" onClick={() => set({ end: Math.max(playhead.get(), s.start + 0.1) })} className="press flex h-8 items-center gap-2 rounded-lg px-2.5 text-[0.78rem] font-medium text-ink-2 hover:bg-sunken">
+                  End here <kbd className={kbd}>O</kbd>
                 </button>
-                <span className="ml-auto hidden text-[0.72rem] text-faint sm:inline">Space plays the kept part</span>
+                <span className="ml-auto hidden text-[0.72rem] text-faint md:inline">Space plays, arrow keys step a frame</span>
               </div>
-              <Timeline duration={info.duration} frames={frames} peaks={peaks} playhead={playhead} onSeek={seek} onScrub={seek} />
+              <Timeline duration={info.duration} frames={frames} peaks={peaks} playhead={playhead} onSeek={seek} />
             </div>
           )}
         </div>
@@ -503,11 +363,10 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                   </div>
                   {tool === "trim" && (
                     <>
-                      <div className="flex gap-2 py-2">
-                        <TimeField label="Start" value={s.start} max={s.end - 0.1} onChange={(start) => set({ start })} />
-                        <TimeField label="End" value={s.end} max={info.duration} onChange={(end) => set({ end: Math.max(end, s.start + 0.1) })} />
-                      </div>
-                      <Note>Drag the handles on the timeline, or play and use Start here and End here. Arrow keys move a focused handle.</Note>
+                      <p className="tabular py-2 text-[0.84rem] text-ink-2">
+                        Keeping <span className="font-semibold text-ink">{clock(s.end - s.start)}</span>, from {clock(s.start)} to {clock(s.end)}.
+                      </p>
+                      <Note>Drag the handles under the video, or play and press I and O where the part should start and end. Ctrl and scroll zooms the timeline for an exact cut.</Note>
                       {isVideo && <Switch label="Fast cut" hint="No re-encoding, done in seconds, but the cut lands on the nearest key frame." checked={s.fast} onChange={(fast) => set({ fast })} />}
                       {(s.start > 0 || s.end < info.duration) && (
                         <button type="button" onClick={() => set({ start: 0, end: info.duration })} className="press mt-1 text-[0.76rem] font-medium text-accent hover:underline">
