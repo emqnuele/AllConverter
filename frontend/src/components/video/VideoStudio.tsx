@@ -456,6 +456,26 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     return moved ? { rotate: s.rotate, flipH: s.flipH, flipV: s.flipV, crop: s.crop, aspect: s.aspect, fill: s.fill, look: s.look, texts: s.texts, layers, motion: s.motion, key: s.key, dip: s.dip } : null;
   };
 
+  const joinInput = useRef<HTMLInputElement>(null);
+  /** Appends more clips after this one, then carries on editing the joined video. */
+  const join = async (extra: File[]) => {
+    if (!file || !extra.length) return;
+    setBusy(true);
+    setProgress(0);
+    setError(null);
+    setOut(null);
+    const fmt = VIDEO_FORMATS.includes(s.format) && s.format !== "gif" ? s.format : "mp4";
+    try {
+      const r = await pools.media.run((api) => api.join([file, ...extra], fmt, Comlink.proxy((p: number) => setProgress(p)), tabFolder()));
+      load(new File([r.blob], `${stem}-joined.${r.ext}`, { type: r.blob.type }));
+    } catch (e) {
+      const msg = (e as Error).message || "";
+      setError(/browser|codec|demux|read/i.test(msg) ? "This browser can't join these clips. Try MP4 or WebM files." : msg || "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const save = async () => {
     if (!file || !info) return;
     setBusy(true);
@@ -504,6 +524,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     download(blob, `${stem}-${clock(el.currentTime).replace(/[:.]/g, "-")}.png`);
   };
 
+  const joinPicker = <input ref={joinInput} type="file" multiple accept="video/*,.mkv,.mov" hidden onChange={(e) => (e.target.files && void join([...e.target.files].filter((f) => isEditableMedia(f.name))), (e.target.value = ""))} />;
+
   const pickFiles = (
     <input ref={fileInput} type="file" accept="video/*,audio/*,.mkv,.mov,.m4a,.flac,.opus" hidden onChange={(e) => (e.target.files?.[0] && isEditableMedia(e.target.files[0].name) && load(e.target.files[0]), (e.target.value = ""))} />
   );
@@ -536,6 +558,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       aria-label="Video editor"
     >
       {pickFiles}
+      {joinPicker}
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2 sm:px-4">
         <p className="min-w-0 flex-1 truncate text-[0.82rem] font-medium text-ink">
           {file.name}
@@ -669,7 +692,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
               <p className="animate-pulse pt-2 text-[0.84rem] text-mute">{error ? "" : "Reading the file…"}</p>
             ) : (
               <>
-                {railItem.id === "cut" && <CutPanel now={now} duration={info.duration} isVideo={isVideo} />}
+                {railItem.id === "cut" && <CutPanel now={now} duration={info.duration} isVideo={isVideo} onJoin={() => joinInput.current?.click()} busy={busy} />}
                 {railItem.id === "frame" && <FramePanel ratio={s.aspect ?? ratio} setRatio={setRatio} mode={s.aspect ? "fit" : frameMode} setMode={setFrameMode} turnedRatio={turnedRatio} />}
                 {railItem.id === "resize" && <ResizePanel outW={final.outW} outH={final.outH} fullH={layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, null).outH} />}
                 {railItem.id === "colour" && <ColourPanel frame={frames[Math.floor(frames.length / 3)]} />}

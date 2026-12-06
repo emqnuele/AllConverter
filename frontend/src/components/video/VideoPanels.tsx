@@ -1,4 +1,4 @@
-import { Blend, Copy, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Heart, ImagePlus, RotateCcw, RotateCw, Scissors, Square, Circle, Star, Trash2, Triangle, Wand2, type LucideIcon } from "lucide-react";
+import { Blend, Copy, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Heart, ImagePlus, Plus, RotateCcw, RotateCw, Scissors, Square, Circle, Star, Trash2, Triangle, Wand2, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EQ_PRESETS } from "@/engine/audioFx";
 import { BLEND_MODES, type BlendMode, type ShapeKind } from "@/engine/imageEdit";
@@ -16,7 +16,7 @@ const kbd = "rounded bg-sunken px-1 text-[0.66rem] font-semibold text-faint";
 
 /* ------------------------------------------------------------------ cut */
 
-export function CutPanel({ now, duration, isVideo }: { now: number; duration: number; isVideo: boolean }) {
+export function CutPanel({ now, duration, isVideo, onJoin, busy }: { now: number; duration: number; isVideo: boolean; onJoin(): void; busy: boolean }) {
   const s = useVideoStudio((st) => st.s);
   const set = useVideoStudio((st) => st.set);
   const split = useVideoStudio((st) => st.split);
@@ -41,6 +41,14 @@ export function CutPanel({ now, duration, isVideo }: { now: number; duration: nu
           <Trash2 className="h-4 w-4" /> Delete
         </button>
       </div>
+      {isVideo && (
+        <Section title="Join">
+          <button type="button" disabled={busy} onClick={onJoin} className={`${iconBtn} w-full disabled:opacity-40`}>
+            <Plus className="h-4 w-4" /> Add clips after this one
+          </button>
+          <Note>Pick one or more videos. They are put one after another, fitted to this video's frame, and you carry on editing the joined result. Cuts, overlays and looks made so far are not kept, so join first.</Note>
+        </Section>
+      )}
       <Section title="Clips">
         <ul className="space-y-1">
           {segs.map((g, i) => (

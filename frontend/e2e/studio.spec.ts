@@ -46,3 +46,13 @@ test("the video editor adds an overlay and a transition and still saves", async 
   const dur = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).toString());
   expect(dur).toBeGreaterThan(1);
 });
+
+test("the video editor joins a second clip after the first", async ({ page }) => {
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([multiple])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  const before = await page.locator("p", { hasText: /^Result/ }).first().textContent();
+  await page.locator("input[multiple]").setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByText("-joined.webm").or(page.getByText(/joined/))).toBeVisible({ timeout: 60_000 });
+  expect(before).toBeTruthy();
+});
