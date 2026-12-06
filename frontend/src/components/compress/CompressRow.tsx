@@ -5,6 +5,7 @@ import { bytes, download, seconds, sizeDelta } from "@/lib/format";
 import { useCompress, type Job } from "@/state/compress";
 import { Thumb } from "../FileRow";
 import { ROW_EXIT } from "@/lib/rowMotion";
+import NextSteps from "../NextSteps";
 
 function Meta({ job }: { job: Job }) {
   if (!job.kind) return <span>Can't compress .{job.ext} files yet</span>;
@@ -123,14 +124,17 @@ function CompressRow({ job, animateLayout, onCompare }: { job: Job; animateLayou
           </button>
         )}
         {job.status === "done" && job.result && (
-          <button
-            type="button"
-            onClick={() => download(job.result!.url, job.result!.name)}
-            className="press flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[0.8rem] font-medium text-canvas hover:opacity-90"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Save
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => download(job.result!.url, job.result!.name)}
+              className="press flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[0.8rem] font-medium text-canvas hover:opacity-90"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Save
+            </button>
+            <NextSteps blob={job.result.blob} name={job.result.name} from="compress" />
+          </>
         )}
         {job.status === "error" ? (
           <button type="button" onClick={() => compressOne(job.id)} aria-label={`Retry ${job.file.name}`} className="press flex h-8 w-8 items-center justify-center rounded-lg text-mute hover:bg-sunken hover:text-ink">

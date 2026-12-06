@@ -236,7 +236,8 @@ test("converter, compressor and home pages link to the AI tools for the same kin
   expect(await links("/convert/heic-to-jpg")).toEqual(expect.arrayContaining(["/ai/remove-background", "/ai/white-background"]));
   expect(await links("/convert/mov-to-mp4")).toEqual(expect.arrayContaining(["/ai/remove-noise-from-video", "/ai/remove-wind-noise"]));
   expect(await links("/compress/wav")).toEqual(expect.arrayContaining(["/ai/remove-background-noise"]));
-  expect(await links("/convert/pdf-to-docx")).not.toContain("/ai/remove-background");
+  // documents have no AI tool of their own, so the page offers none beyond the site-wide list
+  expect(await (await request.get("/convert/pdf-to-docx")).text()).not.toContain("Clean it up with AI");
   const home = await links("/");
   expect(home).toEqual(expect.arrayContaining(["/ai", "/ai/remove-background", "/ai/clean-up-audio"]));
 });

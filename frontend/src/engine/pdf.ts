@@ -220,3 +220,47 @@ export async function pdfThumbnail(file: Blob, pageNo = 1, maxSide = 320): Promi
     return null;
   }
 }
+
+/** The text of each page as paragraphs in reading order, for summaries, translation and comparison. */
+export async function pdfParagraphs(file: Blob, progress?: (p: number) => void): Promise<string[][]> {
+  const doc = await openPdf(file);
+  try {
+    const out: string[][] = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      const lines = await pageLines(doc, p);
+      out.push(toParagraphs(lines).map((pa) => pa.map((l) => l.text.trim()).join(" ").replace(/\s+/g, " ").replace(/(\w)- (\w)/g, "$1$2")));
+      progress?.(p / doc.numPages);
+    }
+    return out;
+  } finally {
+    await closePdf(doc);
+  }
+}
+
+export interface PositionedWord {
+  str: string;
+  x: number;
+  y: number;
+  w: number;
+  size: number;
+}
+
+/** Every text run of a page with where it sits, top-left origin, in points. */
+export async function pageWords(doc: PDFDocumentProxy, pageNo: number): Promise<{ words: PositionedWord[]; width: number; height: number }> {
+  const page = await doc.getPage(pageNo);
+  const vp = page.getViewport({ scale: 1 });
+  const content = await page.getTextContent();
+  const words: PositionedWord[] = [];
+  for (const item of content.items) {
+    if (!("str" in item) || !item.str.trim()) continue;
+    // the viewport transform turns pdf space into the page as shown, rotation included
+    const [a, b, c, d, e, f] = item.transform as number[];
+    const m = vp.transform;
+    const x = m[0]! * e! + m[2]! * f! + m[4]!;
+    const y = m[1]! * e! + m[3]! * f! + m[5]!;
+    const size = Math.hypot(c!, d!) || Math.hypot(a!, b!) || 10;
+    words.push({ str: item.str, x, y, w: item.width, size });
+  }
+  page.cleanup();
+  return { words, width: vp.width, height: vp.height };
+}

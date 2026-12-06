@@ -10,6 +10,7 @@ import type { ImageWorkerApi } from "./workers/image.worker";
 import type { MediaWorkerApi } from "./workers/media.worker";
 import type { OfficeWorkerApi } from "./workers/office.worker";
 import type { PdfToolsApi } from "./workers/pdftools.worker";
+import type { ImageStudioApi } from "./workers/imagestudio.worker";
 
 const cores = Math.max(2, navigator.hardwareConcurrency || 4);
 
@@ -20,6 +21,8 @@ export const pools = {
   media: new WorkerPool<MediaWorkerApi>(() => new Worker(new URL("./workers/media.worker.ts", import.meta.url), { type: "module" }), 2),
   office: new WorkerPool<OfficeWorkerApi>(() => new Worker(new URL("./workers/office.worker.ts", import.meta.url), { type: "module" }), 2),
   pdftools: new WorkerPool<PdfToolsApi>(() => new Worker(new URL("./workers/pdftools.worker.ts", import.meta.url), { type: "module" }), 2),
+  // full size edits hold a few decoded photos at once, so the batch runs two at a time
+  imagestudio: new WorkerPool<ImageStudioApi>(() => new Worker(new URL("./workers/imagestudio.worker.ts", import.meta.url), { type: "module" }), 2),
 };
 
 let pdfLimiter = Promise.resolve();

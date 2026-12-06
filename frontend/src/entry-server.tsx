@@ -6,6 +6,8 @@ export { ALL_ROUTES, routePath, parseRoute, PAIRS, SITE_URL, metaFor, name, pair
 export { COMPRESS_PAGES, compressPath, compressTitle } from "./seo/compress";
 export { PDF_PAGES, pdfToolPath } from "./seo/pdf";
 export { AI_PAGES, aiPath } from "./seo/ai";
+export { IMAGE_PAGES, imagePath } from "./seo/image";
+export { VIDEO_PAGES, videoPath } from "./seo/video";
 export { headTags } from "./seo/head";
 
 export function render(path: string): string {

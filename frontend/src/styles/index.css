@@ -219,6 +219,13 @@
     background-color: #1a1d25;
     background-image: conic-gradient(#22262f 25%, transparent 0 50%, #22262f 0 75%, transparent 0);
   }
+
+  /* editors sit the picture on a recessed, faintly dotted desk so its own edges stay readable */
+  .studio-stage {
+    background-color: color-mix(in oklab, var(--color-sunken) 70%, var(--color-canvas));
+    background-image: radial-gradient(color-mix(in oklab, var(--color-line) 80%, transparent) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -269,4 +276,39 @@
     --fade-start: 1.5rem;
     --fade-end: 0px;
   }
+}
+
+/* the redline of compare: additions underlined in green, removals struck in red */
+.diff ins {
+  background: var(--color-ok-soft);
+  color: var(--color-ok);
+  text-decoration: none;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.diff del {
+  background: var(--color-bad-soft);
+  color: var(--color-bad);
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.prose-ai h1,
+.prose-ai h2,
+.prose-ai h3 {
+  font-weight: 600;
+  margin: 0.6em 0 0.3em;
+}
+.prose-ai ul {
+  list-style: disc;
+  padding-left: 1.2em;
+}
+.prose-ai ol {
+  list-style: decimal;
+  padding-left: 1.2em;
+}
+.prose-ai li + li {
+  margin-top: 0.35em;
+}
+.prose-ai p + p {
+  margin-top: 0.6em;
 }

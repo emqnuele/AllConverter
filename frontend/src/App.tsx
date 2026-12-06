@@ -1,8 +1,8 @@
 import { LazyMotion, MotionConfig } from "motion/react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
 import { clearOpfs } from "@/engine/opfs";
 import { fetchCapabilities } from "@/engine/server";
-import { useLegacyHashRedirect, useHydrated, usePath } from "@/lib/router";
+import { Link, useLegacyHashRedirect, useHydrated, usePath } from "@/lib/router";
 import { useDropTarget } from "@/lib/useDropTarget";
 import { useLaunchedFiles } from "@/lib/useLaunchedFiles";
 import { metaFor, parseRoute, relatedPairs } from "@/seo/catalog";
@@ -10,9 +10,15 @@ import { relatedCompress } from "@/seo/compress";
 import { categoryOf } from "@/engine/formats";
 import { aiFor, relatedAi } from "@/seo/ai";
 import { relatedPdfTools } from "@/seo/pdf";
+import { IMAGE_GROUPS, imagePath, relatedImage } from "@/seo/image";
+import { VIDEO_GROUPS, relatedVideo, videoPath } from "@/seo/video";
+import { useImageStudio } from "@/state/imageStudio";
+import { isEditableMedia, useVideoStudio } from "@/state/videoStudio";
 import { applyHead } from "@/seo/head";
+import { TOOLS } from "@/seo/tools";
 import { useAi } from "@/state/ai";
 import { useCompress } from "@/state/compress";
+import { usePdfInbox } from "@/state/inbox";
 import { useStore } from "@/state/store";
 import { PopularConversions, RelatedConversions } from "./components/Conversions";
 import { CompressDirectory, HowItWorks, RelatedCompress } from "./components/compress/CompressLinks";
@@ -27,6 +33,10 @@ import Footer from "./components/Footer";
 import Formats from "./components/Formats";
 import Header from "./components/Header";
 import History from "./components/History";
+import StudioDropZone from "./components/StudioDropZone";
+import { LinkDirectory, RelatedLinks } from "./components/ToolLinks";
+import ToolsGrid, { MoreTools } from "./components/ToolsGrid";
+import { Film, Images } from "lucide-react";
 
 /** The kind of file a compression page is about, for suggesting the AI tool that fits it. */
 function compressCategory(p: { group: string; slug: string }): string {
@@ -36,6 +46,11 @@ function compressCategory(p: { group: string; slug: string }): string {
 }
 
 const PdfStudio = lazy(() => import("./components/pdf/PdfStudio"));
+const ImageStudio = lazy(() => import("./components/image/ImageStudio"));
+const VideoStudio = lazy(() => import("./components/video/VideoStudio"));
+
+const IMAGE_DIR = IMAGE_GROUPS.map((g) => ({ title: g.title, links: g.pages.map((p) => ({ href: imagePath(p), label: p.title })) }));
+const VIDEO_DIR = VIDEO_GROUPS.map((g) => ({ title: g.title, links: g.pages.map((p) => ({ href: videoPath(p), label: p.title })) }));
 const motionFeatures = () => import("@/lib/motionFeatures").then((mod) => mod.default);
 
 /** The browser chrome follows the page's theme, not only the system's, once the visitor picks one. */
@@ -55,10 +70,15 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const path = usePath(serverPath);
   const route = useMemo(() => parseRoute(path), [path]);
   const meta = metaFor(route);
-  const mode = route.kind === "pdf" ? "pdf" : route.kind === "compress" ? "compress" : route.kind === "ai" ? "ai" : "convert";
+  const mode =
+    route.kind === "pdf" || route.kind === "compress" || route.kind === "ai" || route.kind === "image" || route.kind === "video" || route.kind === "tools" ? route.kind : "convert";
+  // studios that take the full width keep the reading content below them at all times
+  const studio = mode === "pdf" || mode === "image" || mode === "video";
   const hydrated = useHydrated();
 
-  const [pdfInbox, setPdfInbox] = useState<File[]>([]);
+  const pdfInbox = usePdfInbox((s) => s.files);
+  const setPdfInbox = usePdfInbox((s) => s.put);
+  const takePdfInbox = usePdfInbox((s) => s.take);
   const addFiles = useStore((s) => s.addFiles);
   const setCaps = useStore((s) => s.setCaps);
   const setPreferred = useStore((s) => s.setPreferred);
@@ -70,6 +90,14 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const addToAi = useAi((s) => s.addFiles);
   const hasAiJobs = useAi((s) => s.jobs.length > 0);
   const applyAiPreset = useAi((s) => s.applyPreset);
+  const addToImage = useImageStudio((s) => s.add);
+  const applyImagePreset = useImageStudio((s) => s.applyPreset);
+  const loadVideo = useVideoStudio((s) => s.load);
+  const applyVideoPreset = useVideoStudio((s) => s.applyPreset);
+  const imagesOpen = useImageStudio((s) => s.images.length > 0);
+  const videoOpen = useVideoStudio((s) => s.file !== null);
+  // with work open, the editor takes the screen; the heading stays for screen readers and search
+  const working = (mode === "image" && imagesOpen) || (mode === "video" && videoOpen);
   const hasItems = mode === "compress" ? hasJobs : mode === "ai" ? hasAiJobs : hasConvertItems;
 
   useLegacyHashRedirect();
@@ -86,21 +114,29 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
     setPreferred(route.kind === "pair" ? { from: route.pair.from, to: route.pair.to } : null);
     if (route.kind === "compress") applyPreset(route.page?.preset ?? {});
     if (route.kind === "ai") applyAiPreset(route.page?.preset ?? {});
-  }, [route, setPreferred, applyPreset, applyAiPreset]);
+    if (route.kind === "image") applyImagePreset(route.page?.tool ?? null, route.page?.preset);
+    if (route.kind === "video") applyVideoPreset(route.page?.tool ?? null, route.page?.preset);
+  }, [route, setPreferred, applyPreset, applyAiPreset, applyImagePreset, applyVideoPreset]);
 
   const onFiles = useCallback(
     (files: File[]) => {
       if (mode === "pdf") setPdfInbox(files);
       else if (mode === "compress") addToCompress(files);
       else if (mode === "ai") addToAi(files);
-      else addFiles(files);
+      else if (mode === "image") addToImage(files);
+      else if (mode === "video") {
+        const media = files.find((f) => isEditableMedia(f.name));
+        if (media) loadVideo(media);
+      } else addFiles(files);
     },
-    [mode, addFiles, addToCompress, addToAi],
+    [mode, addFiles, addToCompress, addToAi, addToImage, loadVideo],
   );
   const dragging = useDropTarget(onFiles);
   const studioPlaceholder = <PdfDropZone tool={route.kind === "pdf" ? (route.tool?.id ?? null) : null} dragging={dragging} />;
   // the reading content steps aside once files arrive, so the list stays the focus
-  const showContent = mode === "pdf" || !hasItems;
+  const showContent = studio || mode === "tools" || !hasItems;
+  // the home page lists every family already; the other pages point to the families they are not
+  const moreFrom = route.kind === "pair" ? "convert" : mode !== "convert" && mode !== "tools" ? mode : null;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -113,8 +149,8 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
           Skip to content
         </a>
         <Header mode={mode} onToggleTheme={toggleTheme} onHome={() => mode === "convert" && clear()} />
-        <main id="main" className="mx-auto w-full max-w-3xl flex-1 px-4 pt-12 sm:px-6 sm:pt-16">
-          <div className={`text-center transition-[margin] duration-300 ${hasItems && mode !== "pdf" ? "mb-8" : "mb-12"}`}>
+        <main id="main" className={`mx-auto w-full max-w-3xl flex-1 px-4 sm:px-6 ${working ? "pt-3" : "pt-12 sm:pt-16"}`}>
+          <div className={working ? "sr-only" : `text-center transition-[margin] duration-300 ${hasItems && !studio ? "mb-8" : "mb-12"}`}>
             <h1 className="display text-balance text-ink">{meta.h1}</h1>
             <p className="mx-auto mt-4 max-w-xl text-[1rem] text-balance text-mute">{meta.lede}</p>
           </div>
@@ -132,11 +168,29 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
             <div className="mx-auto max-w-[46rem]">
               <AiStudio dragging={dragging} />
             </div>
+          ) : mode === "tools" ? (
+            <ToolsGrid />
+          ) : mode === "image" ? (
+            hydrated ? (
+              <Suspense fallback={<StudioDropZone icon={Images} title="Drop images here" dragging={dragging} />}>
+                <ImageStudio dragging={dragging} />
+              </Suspense>
+            ) : (
+              <StudioDropZone icon={Images} title="Drop images here" dragging={dragging} />
+            )
+          ) : mode === "video" ? (
+            hydrated ? (
+              <Suspense fallback={<StudioDropZone icon={Film} title="Drop a video or a recording" dragging={dragging} />}>
+                <VideoStudio dragging={dragging} />
+              </Suspense>
+            ) : (
+              <StudioDropZone icon={Film} title="Drop a video or a recording" dragging={dragging} />
+            )
           ) : (
             // the studio is code-split, so prerender and hydration both show its placeholder
             hydrated ? (
               <Suspense fallback={studioPlaceholder}>
-                <PdfStudio dragging={dragging} inbox={pdfInbox} onInboxTaken={() => setPdfInbox([])} initialTool={route.kind === "pdf" ? (route.tool?.id ?? null) : null} />
+                <PdfStudio dragging={dragging} inbox={pdfInbox} onInboxTaken={takePdfInbox} initialTool={route.kind === "pdf" ? (route.tool?.id ?? null) : null} />
               </Suspense>
             ) : (
               studioPlaceholder
@@ -153,7 +207,14 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
                   <PopularConversions />
                   <CompressDirectory title="Make files smaller" />
                   <PdfDirectory title="Work with PDFs" />
+                  <LinkDirectory id="image-dir" title="Edit images" groups={IMAGE_DIR} />
+                  <LinkDirectory id="video-dir" title="Edit video and audio" groups={VIDEO_DIR} />
                   <AiDirectory title="Clean up with AI" />
+                  <p className="mt-10 text-[0.86rem]">
+                    <Link href="/tools" className="font-medium text-accent underline-offset-[3px] hover:underline">
+                      Browse all {TOOLS.length} tools
+                    </Link>
+                  </p>
                 </>
               )}
               {route.kind === "compress" && (route.page ? <HowItWorks text={route.page.how} /> : <CompressDirectory />)}
@@ -163,6 +224,17 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
               {route.kind === "pdf" && route.tool && <RelatedPdfTools tools={relatedPdfTools(route.tool)} />}
               {route.kind === "ai" && (route.page ? <HowItWorks text={route.page.how} /> : <AiDirectory />)}
               {route.kind === "ai" && route.page && <RelatedAi pages={relatedAi(route.page)} />}
+              {route.kind === "image" && (route.page ? <HowItWorks text={route.page.how} /> : <LinkDirectory id="image-dir" title="Every image tool" groups={IMAGE_DIR} />)}
+              {route.kind === "image" && route.page && (
+                <RelatedLinks id="related-image" title="More image tools" links={relatedImage(route.page).map((p) => ({ href: imagePath(p), label: p.title }))} all={{ href: "/image", label: "See every image tool" }} />
+              )}
+              {route.kind === "image" && <RelatedAi title="Remove the background with AI" pages={aiFor("image")} />}
+              {route.kind === "video" && (route.page ? <HowItWorks text={route.page.how} /> : <LinkDirectory id="video-dir" title="Every video and audio tool" groups={VIDEO_DIR} />)}
+              {route.kind === "video" && route.page && (
+                <RelatedLinks id="related-video" title="More video and audio tools" links={relatedVideo(route.page).map((p) => ({ href: videoPath(p), label: p.title }))} all={{ href: "/video", label: "See every video and audio tool" }} />
+              )}
+              {route.kind === "video" && <RelatedAi title="Clean up the sound with AI" pages={aiFor(route.page?.accepts === "audio" ? "audio" : "video")} />}
+              {moreFrom && <MoreTools current={moreFrom} />}
               <Faq items={meta.faq} />
             </>
           )}
