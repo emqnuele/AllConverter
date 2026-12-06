@@ -1,5 +1,5 @@
 // one frame of the edited video, drawn the same way by the live preview and by the encoder so what plays is what saves
-import { applyTexts, type Rect, type TextLayer } from "./imageEdit";
+import { applyLayers, applyTexts, type Layer, type Rect, type TextLayer } from "./imageEdit";
 
 /** a text layer that shows between two moments of the source */
 export interface VideoText extends TextLayer {
@@ -7,7 +7,53 @@ export interface VideoText extends TextLayer {
   to: number;
 }
 
+/** a picture, shape or gradient that shows between two moments of the source */
+export interface VideoLayer extends Layer {
+  from: number;
+  to: number;
+}
+
 export type CanvasFill = "blur" | "black" | "white";
+
+/** a slow push or pull over the whole video, like the Ken Burns effect */
+export interface Motion {
+  /** 1 is the whole frame, 2 shows the middle quarter */
+  zoomFrom: number;
+  zoomTo: number;
+  /** where the zoomed window sits, -1 to 1 either side of the centre */
+  panFromX: number;
+  panFromY: number;
+  panToX: number;
+  panToY: number;
+}
+
+export const NO_MOTION: Motion = { zoomFrom: 1, zoomTo: 1, panFromX: 0, panFromY: 0, panToX: 0, panToY: 0 };
+export const isNoMotion = (m: Motion) => m.zoomFrom === 1 && m.zoomTo === 1 && !m.panFromX && !m.panFromY && !m.panToX && !m.panToY;
+
+/** green screen: pixels near a colour become see-through */
+export interface ChromaKey {
+  enabled: boolean;
+  color: string;
+  /** 0 to 100, how far from the key colour still counts as background */
+  tolerance: number;
+  /** 0 to 100, the soft edge between kept and removed */
+  softness: number;
+  /** what shows behind the subject */
+  backdrop: string;
+}
+
+export const NO_KEY: ChromaKey = { enabled: false, color: "#00b140", tolerance: 38, softness: 22, backdrop: "#000000" };
+
+export type DipKind = "none" | "black" | "white" | "flash";
+
+/** how the picture passes through a cut between two clips */
+export interface Dip {
+  kind: DipKind;
+  /** seconds, centred on the cut */
+  length: number;
+}
+
+export const NO_DIP: Dip = { kind: "none", length: 0.5 };
 
 export interface Look {
   /** -100 to 100 each */
@@ -40,6 +86,19 @@ export const LOOKS: { id: string; label: string; look: Look }[] = [
 ];
 
 export interface ComposeSpec {
+  layers?: VideoLayer[];
+  /** the pictures of image layers, by key */
+  assets?: Record<string, CanvasImageSource>;
+  motion?: Motion;
+  key?: ChromaKey;
+  dip?: Dip;
+  /** where the cuts between clips fall on the edited timeline, in seconds */
+  cuts?: number[];
+  /** length of the edited video, for fades at the end */
+  total?: number;
+  /** the picture fades from and to black over this many seconds at the start and end */
+  fadeIn?: number;
+  fadeOut?: number;
   rotate: 0 | 90 | 180 | 270;
   flipH: boolean;
   flipV: boolean;
@@ -115,6 +174,49 @@ function textAlpha(t: VideoText, at: number): number {
   return Math.min(1, (at - t.from) / ramp, (t.to - at) / ramp);
 }
 
+/** 0 to 1: a layer ramps in and out over a few frames of its range, like text does. */
+function envelope(from: number, to: number, at: number): number {
+  if (at < from || at >= to) return 0;
+  const ramp = Math.min(0.2, (to - from) / 4);
+  return ramp > 0 ? Math.min(1, (at - from) / ramp, (to - at) / ramp) : 1;
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  const v = m ? parseInt(m[1]!, 16) : 0x00b140;
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+/** Chroma key in the chroma plane, so brightness changes in the backdrop don't matter, with a little spill removal. */
+export function keyPixels(img: ImageData, key: ChromaKey) {
+  const [kr, kg, kb] = hexToRgb(key.color);
+  const kcb = -0.1687 * kr - 0.3313 * kg + 0.5 * kb;
+  const kcr = 0.5 * kr - 0.4187 * kg - 0.0813 * kb;
+  const lo = (key.tolerance / 100) * 120;
+  const hi = lo + Math.max(1, (key.softness / 100) * 90);
+  // the channel the key colour is made of, for taking its tint off the edges
+  const dom = kg >= kr && kg >= kb ? 1 : kb >= kr ? 2 : 0;
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i]!;
+    const g = d[i + 1]!;
+    const b = d[i + 2]!;
+    const cb = -0.1687 * r - 0.3313 * g + 0.5 * b;
+    const cr = 0.5 * r - 0.4187 * g - 0.0813 * b;
+    const dist = Math.hypot(cb - kcb, cr - kcr);
+    const a = dist <= lo ? 0 : dist >= hi ? 1 : (dist - lo) / (hi - lo);
+    if (a < 1) {
+      const px = [r, g, b];
+      const others = (px[(dom + 1) % 3]! + px[(dom + 2) % 3]!) / 2;
+      if (px[dom]! > others) px[dom] = others + (px[dom]! - others) * 0.15;
+      d[i] = px[0]!;
+      d[i + 1] = px[1]!;
+      d[i + 2] = px[2]!;
+    }
+    d[i + 3] = Math.round(d[i + 3]! * a);
+  }
+}
+
 /**
  * Draws frames for one layout, reusing its canvases between frames.
  * `paint` draws the source, already upright as the player shows it, filling w × h.
@@ -134,7 +236,7 @@ export class Composer {
     this.out = new OffscreenCanvas(layout.outW, layout.outH);
   }
 
-  render(paint: (ctx: OffscreenCanvasRenderingContext2D, w: number, h: number) => void, at: number): OffscreenCanvas {
+  render(paint: (ctx: OffscreenCanvasRenderingContext2D, w: number, h: number) => void, at: number, outAt = at): OffscreenCanvas {
     const { layout: L, spec: S } = this;
     const moved = S.rotate !== 0 || S.flipH || S.flipV;
     // the source is copied once into a canvas of the turned shape, since a frame can only be cropped from a drawable
@@ -183,8 +285,24 @@ export class Composer {
         o.fillRect(0, 0, outW, outH);
       }
     }
+    // a slow push or pull: the part of the frame that is drawn shrinks or slides over time
+    let [sx, sy, sw2, sh2] = [src.x, src.y, src.w, src.h];
+    const mo = S.motion;
+    if (mo && !isNoMotion(mo) && S.total && S.total > 0) {
+      const k = Math.max(0, Math.min(1, outAt / S.total));
+      // eased, so it starts and ends gently
+      const e = k * k * (3 - 2 * k);
+      const zoom = Math.max(1, mo.zoomFrom + (mo.zoomTo - mo.zoomFrom) * e);
+      const px = mo.panFromX + (mo.panToX - mo.panFromX) * e;
+      const py = mo.panFromY + (mo.panToY - mo.panFromY) * e;
+      sw2 = src.w / zoom;
+      sh2 = src.h / zoom;
+      sx = src.x + (src.w - sw2) / 2 + (px * (src.w - sw2)) / 2;
+      sy = src.y + (src.h - sh2) / 2 + (py * (src.h - sh2)) / 2;
+    }
     if (filter !== "none") o.filter = filter;
-    o.drawImage(base, src.x, src.y, src.w, src.h, dst.x, dst.y, dst.w, dst.h);
+    if (S.key?.enabled) this.drawKeyed(o, base, [sx, sy, sw2, sh2], dst, S.key);
+    else o.drawImage(base, sx, sy, sw2, sh2, dst.x, dst.y, dst.w, dst.h);
     o.filter = "none";
 
     const l = S.look;
@@ -216,12 +334,67 @@ export class Composer {
       o.fillRect(dst.x, dst.y, dst.w, dst.h);
     }
 
+    if (S.layers?.length) {
+      const live = S.layers.flatMap((l) => {
+        const a = envelope(l.from, l.to, at);
+        return a > 0 ? [{ ...l, opacity: l.opacity * a }] : [];
+      });
+      applyLayers(this.out, live, S.assets ?? {});
+    }
+
     const shown = S.texts.flatMap((t) => {
       const a = textAlpha(t, at);
       return a > 0 ? [{ ...t, opacity: t.opacity * a }] : [];
     });
     applyTexts(this.out, shown);
+    this.washes(o, outAt);
     return this.out;
+  }
+
+  /** Fades from and to black and the dip at cuts, painted last so they cover text and layers too. */
+  private washes(o: OffscreenCanvasRenderingContext2D, outAt: number) {
+    const S = this.spec;
+    const { outW, outH } = this.layout;
+    let black = 0;
+    if (S.fadeIn && outAt < S.fadeIn) black = Math.max(black, 1 - Math.max(0, outAt) / S.fadeIn);
+    if (S.fadeOut && S.total && outAt > S.total - S.fadeOut) black = Math.max(black, 1 - Math.max(0, S.total - outAt) / S.fadeOut);
+    if (black > 0.001) {
+      o.fillStyle = `rgb(0 0 0 / ${Math.min(1, black)})`;
+      o.fillRect(0, 0, outW, outH);
+    }
+    const d = S.dip;
+    if (d && d.kind !== "none" && S.cuts?.length) {
+      const half = d.kind === "flash" ? Math.min(0.2, d.length) / 2 : d.length / 2;
+      let a = 0;
+      for (const c of S.cuts) a = Math.max(a, 1 - Math.abs(outAt - c) / Math.max(0.02, half));
+      if (a > 0.001) {
+        // a dip peaks right at the cut; a flash blooms and falls away just after it
+        o.fillStyle = d.kind === "black" ? `rgb(0 0 0 / ${a})` : `rgb(255 255 255 / ${d.kind === "flash" ? a * 0.9 : a})`;
+        o.fillRect(0, 0, outW, outH);
+      }
+    }
+  }
+
+  private fg: OffscreenCanvas | null = null;
+
+  /** The picture with the key colour removed, over the chosen backdrop. */
+  private drawKeyed(o: OffscreenCanvasRenderingContext2D, base: OffscreenCanvas, from: [number, number, number, number], dst: { x: number; y: number; w: number; h: number }, key: ChromaKey) {
+    const w = Math.max(1, Math.round(dst.w));
+    const h = Math.max(1, Math.round(dst.h));
+    if (!this.fg || this.fg.width !== w || this.fg.height !== h) this.fg = new OffscreenCanvas(w, h);
+    const f = this.fg.getContext("2d", { willReadFrequently: true })!;
+    f.clearRect(0, 0, w, h);
+    f.drawImage(base, from[0], from[1], from[2], from[3], 0, 0, w, h);
+    const img = f.getImageData(0, 0, w, h);
+    keyPixels(img, key);
+    f.putImageData(img, 0, 0);
+    o.save();
+    if (key.backdrop !== "transparent" && key.backdrop !== "source") {
+      o.fillStyle = key.backdrop;
+      o.fillRect(dst.x, dst.y, dst.w, dst.h);
+    }
+    o.drawImage(this.fg, dst.x, dst.y, dst.w, dst.h);
+    o.restore();
   }
 }
 
@@ -230,32 +403,46 @@ export interface Segment {
   id: string;
   start: number;
   end: number;
+  /** this clip's own speed, on top of the whole video's */
+  speed?: number;
 }
 
 export function timeMap(segments: Segment[], speed: number) {
   const segs = [...segments].sort((a, b) => a.start - b.start);
+  const eff = segs.map((g) => Math.max(0.05, (g.speed ?? 1) * speed));
   const offsets: number[] = [];
   let acc = 0;
-  for (const s of segs) {
+  segs.forEach((g, i) => {
     offsets.push(acc);
-    acc += s.end - s.start;
-  }
+    acc += (g.end - g.start) / eff[i]!;
+  });
   return {
     segments: segs,
+    /** where each clip starts on the edited timeline, in seconds */
+    offsets,
     /** length of the edited video, in seconds */
-    duration: acc / speed,
+    duration: acc,
+    /** the speed a clip really plays at */
+    speedOf(id: string): number {
+      const i = segs.findIndex((g) => g.id === id);
+      return i < 0 ? speed : eff[i]!;
+    },
+    speedAt(src: number): number {
+      const i = segs.findIndex((g) => src >= g.start && src < g.end);
+      return i < 0 ? speed : eff[i]!;
+    },
     toOut(src: number): number | null {
       for (let i = 0; i < segs.length; i++) {
         const s = segs[i]!;
-        if (src >= s.start && src < s.end) return (offsets[i]! + src - s.start) / speed;
+        if (src >= s.start && src < s.end) return offsets[i]! + (src - s.start) / eff[i]!;
       }
       return null;
     },
     toSrc(out: number): number {
-      const k = out * speed;
       for (let i = 0; i < segs.length; i++) {
         const s = segs[i]!;
-        if (k < offsets[i]! + (s.end - s.start)) return s.start + k - offsets[i]!;
+        const len = (s.end - s.start) / eff[i]!;
+        if (out < offsets[i]! + len) return s.start + (out - offsets[i]!) * eff[i]!;
       }
       const last = segs[segs.length - 1];
       return last ? last.end : 0;

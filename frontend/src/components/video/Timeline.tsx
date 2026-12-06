@@ -1,4 +1,4 @@
-import { AudioLines, Film, Type, ZoomIn, ZoomOut } from "lucide-react";
+import { AudioLines, Film, Layers, Type, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from "react";
 import { cssFilter } from "@/engine/videoCompose";
 import { useVideoStudio } from "@/state/videoStudio";
@@ -156,12 +156,13 @@ export default function Timeline({
       const len = g.to - g.from;
       const d = timeAt(e.clientX) - g.at;
       const from = clamp(snap(g.from + d, ""), 0, duration - len);
-      set((st) => ({ texts: st.texts.map((x) => (x.id === g.id ? { ...x, from, to: from + len } : x)) }), key);
+      set((st) => ({ texts: st.texts.map((x) => (x.id === g.id ? { ...x, from, to: from + len } : x)), layers: st.layers.map((x) => (x.id === g.id ? { ...x, from, to: from + len } : x)) }), key);
     } else {
       const t = snap(raw, "");
       set(
         (st) => ({
           texts: st.texts.map((x) => (x.id === g.id ? (g.kind === "text-start" ? { ...x, from: Math.min(t, x.to - minLen) } : { ...x, to: Math.max(t, x.from + minLen) }) : x)),
+          layers: st.layers.map((x) => (x.id === g.id ? (g.kind === "text-start" ? { ...x, from: Math.min(t, x.to - minLen) } : { ...x, to: Math.max(t, x.from + minLen) }) : x)),
         }),
         key,
       );
@@ -297,6 +298,29 @@ export default function Timeline({
                       <span className="truncate">{t.text || "Text"}</span>
                       <span onPointerDown={(e) => (setTool("text"), down("text-start", t.id, t.from, t.to)(e))} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" />
                       <span onPointerDown={(e) => (setTool("text"), down("text-end", t.id, t.from, t.to)(e))} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" />
+                    </div>
+                  );
+                })}
+              </Lane>
+            )}
+
+            {/* overlays */}
+            {isVideo && s.layers.length > 0 && (
+              <Lane icon={<Layers className="h-3.5 w-3.5" />} label="Overlay" className="h-7">
+                <div className="absolute inset-0 rounded-md bg-sunken" />
+                {s.layers.map((t) => {
+                  const on = selected === t.id;
+                  return (
+                    <div
+                      key={t.id}
+                      onPointerDown={(e) => (setTool("layers"), down("text-move", t.id, t.from, t.to)(e))}
+                      className={`absolute inset-y-0.5 z-10 flex cursor-grab items-center overflow-hidden rounded-md px-2.5 text-[0.7rem] font-medium whitespace-nowrap ${on ? "bg-accent text-accent-ink" : "bg-ink/60 text-canvas hover:bg-ink/80"}`}
+                      style={{ left: pct(t.from), width: `calc(${pct(t.to)} - ${pct(t.from)})` }}
+                      title={`${t.name}: ${clock(t.from)} to ${clock(t.to)}`}
+                    >
+                      <span className="truncate">{t.name}</span>
+                      <span onPointerDown={(e) => (setTool("layers"), down("text-start", t.id, t.from, t.to)(e))} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" />
+                      <span onPointerDown={(e) => (setTool("layers"), down("text-end", t.id, t.from, t.to)(e))} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" />
                     </div>
                   );
                 })}
