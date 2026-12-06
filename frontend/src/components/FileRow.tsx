@@ -1,4 +1,4 @@
-import { AlertCircle, Check, Cloud, Cpu, Download, FileAudio, FileText, FileVideo, Image as ImageIcon, RotateCw, Sheet, X } from "lucide-react";
+import { AlertCircle, Check, Cloud, Cpu, FileAudio, FileText, FileVideo, Image as ImageIcon, RotateCw, Sheet, X } from "lucide-react";
 import { m } from "motion/react";
 import { memo, useEffect, useRef } from "react";
 import { categoryOf } from "@/engine/formats";
@@ -157,15 +157,7 @@ function FileRow({ item, animateLayout }: { item: Item; animateLayout: boolean }
         ) : item.status === "done" && item.result ? (
           <>
             <span className="hidden text-[0.8rem] font-semibold text-ink-2 sm:inline">.{item.target}</span>
-            <button
-              type="button"
-              onClick={() => download(item.result!.url, item.result!.name)}
-              className="press flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[0.8rem] font-medium text-canvas hover:opacity-90"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Save
-            </button>
-            <NextSteps blob={item.result.blob} name={item.result.name} from="convert" />
+            <NextSteps blob={item.result.blob} name={item.result.name} from="convert" onSave={() => download(item.result!.url, item.result!.name)} />
           </>
         ) : (
           <FormatMenu value={item.target} local={local} server={server} serverAvailable={allowServer && Boolean(caps)} onChange={(t) => setTarget(item.id, t)} disabled={busy} label={item.file.name} />
@@ -176,7 +168,7 @@ function FileRow({ item, animateLayout }: { item: Item; animateLayout: boolean }
             <RotateCw className="h-3.5 w-3.5" />
           </button>
         ) : item.status === "done" ? (
-          <span className="flex h-8 w-8 items-center justify-center text-ok" aria-label="Converted">
+          <span className="hidden h-8 w-8 items-center justify-center text-ok sm:flex" aria-label="Converted">
             <Check className="h-4 w-4" strokeWidth={2.5} />
           </span>
         ) : null}

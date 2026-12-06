@@ -22,7 +22,7 @@ export function usePill<T extends HTMLElement>(active: string, selector: string)
       // rects keep the fractions that offsets round away, which left stretched pills a pixel off
       const r = el.getBoundingClientRect();
       const o = g.getBoundingClientRect();
-      const next = { x: r.left - o.left - g.clientLeft, y: r.top - o.top - g.clientTop, width: r.width, height: r.height };
+      const next = { x: r.left - o.left - g.clientLeft + g.scrollLeft, y: r.top - o.top - g.clientTop + g.scrollTop, width: r.width, height: r.height };
       setBox((prev) => (prev && prev.x === next.x && prev.y === next.y && prev.width === next.width && prev.height === next.height ? prev : { ...next, snap: snap || !prev }));
     },
     [selector],
