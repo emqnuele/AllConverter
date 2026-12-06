@@ -14,7 +14,7 @@ export const LABEL: Record<string, string> = {
   pdf: "PDF", ppm: "PPM", heic: "HEIC", svg: "SVG",
   mp4: "MP4", mov: "MOV", mkv: "MKV", webm: "WebM", avi: "AVI",
   mp3: "MP3", wav: "WAV", ogg: "OGG", opus: "Opus", flac: "FLAC", aac: "AAC", m4a: "M4A", aiff: "AIFF",
-  docx: "Word", odt: "ODT", rtf: "RTF", md: "Markdown", html: "HTML", txt: "Text", epub: "EPUB", tex: "LaTeX",
+  docx: "Word", pptx: "PowerPoint", odt: "ODT", rtf: "RTF", md: "Markdown", html: "HTML", txt: "Text", epub: "EPUB", tex: "LaTeX",
   xlsx: "Excel", ods: "ODS", csv: "CSV", tsv: "TSV", json: "JSON", xml: "XML",
 };
 
@@ -24,7 +24,7 @@ export const HINT: Record<string, string> = {
   mp4: "Plays everywhere", mov: "Apple editing", mkv: "Flexible container", webm: "Open web video",
   mp3: "Universal audio", wav: "Uncompressed", flac: "Lossless", opus: "Best quality / size", aac: "Apple & mobile",
   m4a: "Apple audio", ogg: "Open audio",
-  docx: "Editable Word", md: "Plain markup", html: "Web page", txt: "Plain text",
+  docx: "Editable Word", pptx: "PowerPoint slides", md: "Plain markup", html: "Web page", txt: "Plain text",
   xlsx: "Excel workbook", csv: "Spreadsheet data", json: "Structured data", xml: "Structured markup",
 };
 

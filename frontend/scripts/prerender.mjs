@@ -1,13 +1,14 @@
-// writes one static html page per public route, plus sitemap, robots and llms.txt
+// writes one static html page and one markdown copy per public route, plus sitemap, robots, llms.txt and a tool catalogue
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import TurndownService from "turndown";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const ssr = join(root, "dist-ssr");
 const mod = await import(pathToFileURL(join(ssr, "entry-server.js")).href);
-const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, PAIRS, metaFor, name, pairPath, COMPRESS_PAGES, compressPath, compressTitle, PDF_PAGES, pdfToolPath, AI_PAGES, aiPath } = mod;
+const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, markdownPath, PAIRS, metaFor, name, pairPath, COMPRESS_PAGES, compressPath, compressTitle, PDF_PAGES, pdfToolPath, AI_PAGES, aiPath, IMAGE_PAGES, imagePath, VIDEO_PAGES, videoPath } = mod;
 
 const template = await readFile(join(dist, "index.html"), "utf8");
 if (!template.includes("<!--app-head-->") || !template.includes("<!--app-html-->")) throw new Error("index.html lost its placeholders");
@@ -17,23 +18,56 @@ const font = (await readdir(join(dist, "assets"))).find((f) => /^outfit-latin-wg
 if (!font) throw new Error("outfit latin font not found in the build");
 const preload = `<link rel="preload" href="/assets/${font}" as="font" type="font/woff2" crossorigin />`;
 
-const page = (route, path) =>
-  template.replace("<!--app-head-->", `${preload}\n    ${headTags(route)}`).replace("<!--app-html-->", render(path));
+const page = (route, path, body) =>
+  template.replace("<!--app-head-->", `${preload}\n    ${headTags(route)}`).replace("<!--app-html-->", body);
 
+// the page's own words as markdown, without the controls that only make sense in a browser
+const turndown = new TurndownService({ headingStyle: "atx", bulletListMarker: "-", codeBlockStyle: "fenced", emDelimiter: "*" });
+turndown.remove(["button", "svg", "script", "style", "form", "input", "select", "textarea", "noscript", "template", "dialog"]);
+// the front matter already carries the url, so the trail would only push the title down
+turndown.remove((node) => node.nodeName === "NAV" && node.getAttribute("aria-label") === "Breadcrumb");
+turndown.addRule("question", { filter: "summary", replacement: (content) => `\n\n### ${content.trim()}\n\n` });
+turndown.addRule("absolute links", {
+  filter: (node) => node.nodeName === "A" && node.getAttribute("href"),
+  replacement: (content, node) => {
+    const href = node.getAttribute("href");
+    const text = content.trim();
+    return text ? `[${text}](${href.startsWith("/") ? SITE_URL + href : href})` : "";
+  },
+});
+
+const yaml = (s) => JSON.stringify(s);
+function markdown(route, body) {
+  const m = metaFor(route);
+  const main = body.match(/<main\b[^>]*>([\s\S]*)<\/main>/)?.[1] ?? body;
+  const text = turndown
+    .turndown(main)
+    .replace(/^(\s*)-\s{2,}/gm, "$1- ")
+    .replace(/^(\s*\d+\.)\s{2,}/gm, "$1 ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return `---\ntitle: ${yaml(m.title)}\ndescription: ${yaml(m.description)}\nurl: ${SITE_URL}${m.path === "/" ? "/" : m.path}\n---\n\n${text}\n`;
+}
+
+const docs = [];
 for (const route of ALL_ROUTES) {
   const path = routePath(route);
   const file = path === "/" ? join(dist, "index.html") : join(dist, path.slice(1), "index.html");
+  const body = render(path);
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, page(route, path));
+  await writeFile(file, page(route, path, body));
+  const md = markdown(route, body);
+  await writeFile(join(dist, markdownPath(path).slice(1)), md);
+  docs.push({ route, path, md });
 }
-await writeFile(join(dist, "404.html"), page(parseRoute("/404"), "/404"));
+await writeFile(join(dist, "404.html"), page(parseRoute("/404"), "/404", render("/404")));
 
-const today = new Date().toISOString().slice(0, 10);
+// no lastmod: the build date would claim every page changed on every deploy, and google stops trusting it
 const urls = ALL_ROUTES.map((r) => routePath(r));
 await writeFile(
   join(dist, "sitemap.xml"),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
-    .map((u) => `  <url><loc>${SITE_URL}${u}</loc><lastmod>${today}</lastmod></url>`)
+    .map((u) => `  <url><loc>${SITE_URL}${u}</loc></url>`)
     .join("\n")}\n</urlset>\n`,
 );
 
@@ -43,6 +77,9 @@ const home = metaFor({ kind: "home" });
 const pdf = metaFor({ kind: "pdf" });
 const squeeze = metaFor({ kind: "compress", page: null });
 const ai = metaFor({ kind: "ai", page: null });
+const image = metaFor({ kind: "image", page: null });
+const video = metaFor({ kind: "video", page: null });
+const tools = metaFor({ kind: "tools" });
 await writeFile(
   join(dist, "llms.txt"),
   `# AllConverter
@@ -58,31 +95,80 @@ AllConverter is a free web app that converts and compresses files. Most conversi
 - Spreadsheets and data: XLSX, XLS, ODS, Numbers, CSV, TSV, JSON, XML
 - Compression: images (JPG, PNG, WebP, GIF, HEIC), PDF, video, audio, Word and PowerPoint, by quality level or to an exact size such as 100 KB, all on the device
 - AI tools, running in the browser: remove the background from photos (transparent, a solid colour or blurred) and remove background noise from audio and video recordings
-- PDF tools: merge, split, organize, rotate, delete and extract pages, edit, sign, redact, fill forms, watermark, page numbers, crop, page size, pages per sheet, metadata, repair, flatten, extract images, compress, password protect and unlock
+- PDF tools: merge, split, organize, rotate, delete and extract pages, edit, sign, redact, fill forms, watermark, page numbers, crop, page size, pages per sheet, metadata, repair, flatten, extract images, compress, password protect and unlock, PDF to PowerPoint, PDF to Excel, scan to PDF with the camera, compare two versions, OCR, summarize with the AI model built into the browser, and translate into a new PDF that keeps the layout, pictures and colours of the original, on the device
+- Image editor, in the browser: resize, crop, rotate and flip, straighten, filters and colour adjustments, borders with generated patterns, watermark, blur or pixelate faces and plates, remove EXIF and GPS data, for one photo or a whole batch
+- Video and audio editor, in the browser: trim, crop, rotate, resize, brightness, contrast and saturation, the video as a card on an animated or gradient background, mute, change volume, fade in and out, extract audio
 
 ## Pages
 
-- [Converter](${SITE_URL}/): ${home.lede}
-- [Compress files](${SITE_URL}/compress): ${squeeze.lede}
-- [PDF tools](${SITE_URL}/pdf): ${pdf.lede}
-- [AI tools](${SITE_URL}/ai): ${ai.lede}
+- [Converter](${SITE_URL}/index.md): ${home.lede}
+- [Compress files](${SITE_URL}/compress.md): ${squeeze.lede}
+- [PDF tools](${SITE_URL}/pdf.md): ${pdf.lede}
+- [AI tools](${SITE_URL}/ai.md): ${ai.lede}
+- [Image editor](${SITE_URL}/image.md): ${image.lede}
+- [Video and audio editor](${SITE_URL}/video.md): ${video.lede}
+- [All tools](${SITE_URL}/tools.md): ${tools.lede}
 
 ## Conversions
 
-${PAIRS.map((p) => `- [${name(p.from)} to ${name(p.to)}](${SITE_URL}${pairPath(p)}): ${p.why}`).join("\n")}
+${PAIRS.map((p) => `- [${name(p.from)} to ${name(p.to)}](${SITE_URL}${markdownPath(pairPath(p))}): ${p.why}`).join("\n")}
 
 ## Compression
 
-${COMPRESS_PAGES.map((p) => `- [${compressTitle(p)}](${SITE_URL}${compressPath(p)}): ${p.why} ${p.how}`).join("\n")}
+${COMPRESS_PAGES.map((p) => `- [${compressTitle(p)}](${SITE_URL}${markdownPath(compressPath(p))}): ${p.why} ${p.how}`).join("\n")}
 
 ## PDF tools
 
-${PDF_PAGES.map((t) => `- [${t.title}](${SITE_URL}${pdfToolPath(t)}): ${t.why} ${t.how}`).join("\n")}
+${PDF_PAGES.map((t) => `- [${t.title}](${SITE_URL}${markdownPath(pdfToolPath(t))}): ${t.why} ${t.how}`).join("\n")}
+
+## Image tools
+
+${IMAGE_PAGES.map((p) => `- [${p.title}](${SITE_URL}${markdownPath(imagePath(p))}): ${p.why} ${p.how}`).join("\n")}
+
+## Video and audio tools
+
+${VIDEO_PAGES.map((p) => `- [${p.title}](${SITE_URL}${markdownPath(videoPath(p))}): ${p.why} ${p.how}`).join("\n")}
 
 ## AI tools
 
-${AI_PAGES.map((p) => `- [${p.title}](${SITE_URL}${aiPath(p)}): ${p.why} ${p.how}`).join("\n")}
+${AI_PAGES.map((p) => `- [${p.title}](${SITE_URL}${markdownPath(aiPath(p))}): ${p.why} ${p.how}`).join("\n")}
+
+## Optional
+
+- [Every page in one file](${SITE_URL}/llms-full.txt): the markdown of all ${docs.length} pages, one after the other
+- [Tool catalogue](${SITE_URL}/tools.json): every tool as JSON, with its page, its markdown copy, its category and what it does
+- Any page is also served as markdown at its address with \`.md\` added, or when a request sends \`Accept: text/markdown\`
 `,
+);
+
+await writeFile(join(dist, "llms-full.txt"), `# AllConverter, every page\n\n> ${home.description}\n\n${docs
+  .map((d) =>
+    d.md
+      .replace(/^---\n[\s\S]*?\n---\n\n/, `<!-- ${SITE_URL}${d.path === "/" ? "/" : d.path} -->\n\n`)
+      // the site-wide directory repeats on every page; once, in the tools page, is enough here
+      .replace(d.route.kind === "tools" ? /$^/ : /\n## More tools\n[\s\S]*?(?=\n## |$)/, ""),
+  )
+  .join("\n---\n\n")}`);
+
+const CATEGORY = { home: "Converter", pair: "Conversion", compress: "Compression", pdf: "PDF", ai: "AI", image: "Image editing", video: "Video and audio editing", tools: "Directory" };
+await writeFile(
+  join(dist, "tools.json"),
+  JSON.stringify(
+    {
+      name: "AllConverter",
+      url: SITE_URL + "/",
+      description: home.description,
+      generated: new Date().toISOString().slice(0, 10),
+      tools: docs
+        .filter((d) => d.route.kind !== "tools")
+        .map((d) => {
+          const m = metaFor(d.route);
+          return { name: m.h1, title: m.title, category: CATEGORY[d.route.kind], description: m.description, url: SITE_URL + (d.path === "/" ? "/" : d.path), markdown: SITE_URL + markdownPath(d.path), how: m.how ?? null };
+        }),
+    },
+    null,
+    2,
+  ) + "\n",
 );
 
 await rm(ssr, { recursive: true, force: true });

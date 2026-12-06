@@ -4,7 +4,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
-export default defineConfig(({ isSsrBuild }) => ({
+export default defineConfig(({ isSsrBuild, command }) => ({
   plugins: [
     react(),
     tailwindcss(),
@@ -37,7 +37,10 @@ export default defineConfig(({ isSsrBuild }) => ({
       }),
   ],
   resolve: {
-    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+    alias: {
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
+      ...(command === "serve" ? { "wasm-feature-detect": fileURLToPath(new URL("./dev/singleThreadCodecs.js", import.meta.url)) } : {}),
+    },
   },
   worker: {
     format: "es",

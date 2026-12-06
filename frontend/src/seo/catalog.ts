@@ -5,6 +5,8 @@ import { sizeLimit } from "../lib/format";
 import { COMPRESS_PAGES, compressHeading, compressPath, compressTitle, findCompressPage, type CompressPage } from "./compress";
 import { AI_PAGES, aiPath, findAiPage, type AiPage } from "./ai";
 import { PDF_PAGES, findPdfTool, pdfToolPath, type PdfTool } from "./pdf";
+import { IMAGE_PAGES, findImagePage, imagePath, type ImagePage } from "./image";
+import { VIDEO_PAGES, findVideoPage, videoPath, type VideoPage } from "./video";
 
 export const SITE_URL = "https://allconverter.emqnuele.dev";
 export const SITE_NAME = "AllConverter";
@@ -56,6 +58,8 @@ export const PAIRS: Pair[] = [
   { from: "html", to: "pdf", why: "Save a web page or an HTML export as a PDF that keeps its formatting." },
   { from: "docx", to: "md", why: "Move a Word document into a wiki, a repository or a notes app." },
   { from: "pptx", to: "pdf", why: "Share slides with anyone, even without PowerPoint." },
+  { from: "xlsx", to: "pdf", why: "Make a spreadsheet easy to read and print on any device, without Excel." },
+  { from: "doc", to: "pdf", why: "Old Word 97 to 2003 documents open everywhere once they are a PDF." },
   { from: "xlsx", to: "csv", why: "CSV is what databases, scripts and most import tools read." },
   { from: "csv", to: "xlsx", why: "Open CSV data in Excel with proper columns, numbers and dates." },
   { from: "csv", to: "json", why: "Feed spreadsheet data to an API or a web app, with numbers typed correctly." },
@@ -78,6 +82,9 @@ export type Route =
   | { kind: "pair"; pair: Pair }
   | { kind: "compress"; page: CompressPage | null }
   | { kind: "ai"; page: AiPage | null }
+  | { kind: "image"; page: ImagePage | null }
+  | { kind: "video"; page: VideoPage | null }
+  | { kind: "tools" }
   | { kind: "notfound" };
 
 export function parseRoute(path: string): Route {
@@ -88,6 +95,19 @@ export function parseRoute(path: string): Route {
   if (t) {
     const tool = findPdfTool(t[1]!);
     return tool ? { kind: "pdf", tool } : { kind: "notfound" };
+  }
+  if (clean === "/tools") return { kind: "tools" };
+  if (clean === "/image") return { kind: "image", page: null };
+  const im = /^\/image\/([a-z0-9-]+)$/.exec(clean);
+  if (im) {
+    const page = findImagePage(im[1]!);
+    return page ? { kind: "image", page } : { kind: "notfound" };
+  }
+  if (clean === "/video") return { kind: "video", page: null };
+  const v = /^\/video\/([a-z0-9-]+)$/.exec(clean);
+  if (v) {
+    const page = findVideoPage(v[1]!);
+    return page ? { kind: "video", page } : { kind: "notfound" };
   }
   if (clean === "/ai") return { kind: "ai", page: null };
   const a = /^\/ai\/([a-z0-9-]+)$/.exec(clean);
@@ -110,6 +130,9 @@ export function routePath(r: Route): string {
   if (r.kind === "compress") return compressPath(r.page);
   if (r.kind === "ai") return aiPath(r.page);
   if (r.kind === "pdf") return pdfToolPath(r.tool);
+  if (r.kind === "image") return imagePath(r.page);
+  if (r.kind === "video") return videoPath(r.page);
+  if (r.kind === "tools") return "/tools";
   return r.kind === "home" ? "/" : r.kind === "pair" ? pairPath(r.pair) : "/404";
 }
 
@@ -126,6 +149,10 @@ export function faqAnswer(a: string, serverLimit: number | null): string {
     : `Files sent to the server can be up to ${sizeLimit(serverLimit)}.`;
   return a.replace("{serverLimit}", sentence);
 }
+
+// keeps a leading acronym such as pdf or ocr in capitals
+const lowerFirst = (t: string) => (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t);
+const taskOf = (p: { title: string; task?: string }) => p.task ?? lowerFirst(p.title);
 
 export const HOME_FAQ: Faq[] = [
   {
@@ -157,7 +184,7 @@ export const HOME_FAQ: Faq[] = [
 export const PDF_FAQ: Faq[] = [
   {
     q: "Are my PDFs uploaded?",
-    a: "No. Merging, splitting, editing, signing, redacting, filling forms, watermarks, page numbers, cropping and compressing all run in your browser, so the file never leaves your device. Only adding or removing a password uses the server, and those files are deleted right after.",
+    a: "Most tools run in your browser, so the file never leaves your device: merging, splitting, editing, signing, redacting, filling forms, compressing, comparing, summarising and translating among them. Adding or removing a password, OCR, repairing a badly damaged file and converting PDF to Word, or Word, PowerPoint, Excel and HTML to PDF, use the server, and those files are deleted right after. Turn the server off in settings and nothing is ever uploaded.",
   },
   {
     q: "Can I use several tools on the same PDF?",
@@ -180,8 +207,8 @@ export const PDF_FAQ: Faq[] = [
 export function pdfFaq(t: PdfTool): Faq[] {
   return [
     {
-      q: `How do I ${t.title.charAt(0).toLowerCase() + t.title.slice(1)}?`,
-      a: `Drop your PDF on this page. ${t.verb} is already open on the right, so set the options and apply it, then save the PDF. You can keep going with other tools before you save.`,
+      q: `How do I ${taskOf(t)}?`,
+      a: t.start ?? `Drop your PDF on this page. ${t.verb} is already open on the right, so set the options and apply it, then save the PDF. You can keep going with other tools before you save.`,
     },
     { q: "How does it work?", a: t.how },
     {
@@ -287,7 +314,7 @@ export function aiFaq(p: AiPage): Faq[] {
   const image = p.accepts === "image";
   return [
     {
-      q: `How do I ${p.title.charAt(0).toLowerCase() + p.title.slice(1)}?`,
+      q: `How do I ${taskOf(p)}?`,
       a: image
         ? "Drop your photos on this page or click to choose them, then choose Start. Open the result to compare it with the original, and save it."
         : `Drop your ${p.accepts === "video" ? "videos" : "recordings"} on this page or click to choose them, pick how strong the cleanup should be, then choose Start. Listen to the before and after in the preview, and save.`,
@@ -296,6 +323,78 @@ export function aiFaq(p: AiPage): Faq[] {
     { q: "How does it work?", a: p.how },
     AI_FAQ[0]!,
     image ? AI_FAQ[1]! : AI_FAQ[4]!,
+  ];
+}
+
+export const IMAGE_FAQ: Faq[] = [
+  {
+    q: "Are my images uploaded?",
+    a: "No. Resizing, cropping, editing, watermarking, blurring and removing metadata all run in your browser, so your photos never leave your device.",
+  },
+  {
+    q: "Can I edit many images at once?",
+    a: "Yes. Drop as many images as you like. Size, rotation, light and colour, filters, frames and the watermark apply to all of them; crops, blurred areas, text, drawings, layers and retouching are set per image. Everything downloads as one ZIP.",
+  },
+  {
+    q: "Which formats can I use?",
+    a: "JPG, PNG, WebP, AVIF, HEIC from iPhones, GIF, TIFF and BMP go in. Save as JPG, PNG, WebP or AVIF, at the quality you choose.",
+  },
+  {
+    q: "Can I undo a change?",
+    a: "Yes. Every change can be undone and redone with the buttons or Ctrl+Z and Ctrl+Shift+Z, and holding Compare shows the original at any time.",
+  },
+  {
+    q: "Is it free?",
+    a: "Yes. There's no sign-up, no watermark of ours and no limit on the number of images.",
+  },
+];
+
+export function imageFaq(p: ImagePage): Faq[] {
+  return [
+    {
+      q: `How do I ${taskOf(p)}?`,
+      a: "Drop your images on this page or click to choose them. The tool is already open on the right: set it up while the preview follows along, then save the image, or all of them as a ZIP.",
+    },
+    ...p.faq,
+    { q: "How does it work?", a: p.how },
+    IMAGE_FAQ[0]!,
+    IMAGE_FAQ[4]!,
+  ];
+}
+
+export const VIDEO_FAQ: Faq[] = [
+  {
+    q: "Are my videos uploaded?",
+    a: "No. Every edit, from cuts and crops to captions, overlays, zooms and the sound, runs in your browser with your device's own video encoder. The file never leaves your device.",
+  },
+  {
+    q: "How long can a video be?",
+    a: "There is no fixed limit. The video is read straight from disk and large results are written back to disk as they are encoded, so hour-long recordings work on most computers.",
+  },
+  {
+    q: "Which formats work?",
+    a: "MP4, MOV, MKV and WebM videos, and MP3, M4A, AAC, WAV, FLAC, OGG and Opus audio. Save as MP4, WebM, MOV, MKV or GIF, or keep only the sound as MP3, M4A, AAC, WAV, FLAC, Opus or OGG.",
+  },
+  {
+    q: "Can I combine several edits?",
+    a: "Yes. Cut, crop, add text, overlays, zooms, transitions and effects, and change the sound in one go. Everything stays on the timeline until you save, every step can be undone, and the preview shows the result as you go.",
+  },
+  {
+    q: "Is it free?",
+    a: "Yes. There's no sign-up, no watermark and no limit.",
+  },
+];
+
+export function videoFaq(p: VideoPage): Faq[] {
+  return [
+    {
+      q: `How do I ${taskOf(p)}?`,
+      a: `Drop your ${p.accepts === "audio" ? "recording" : p.accepts === "video" ? "video" : "file"} on this page or click to choose it. The tool is already open: set it up while you watch or listen to the preview, then save.`,
+    },
+    ...p.faq,
+    { q: "How does it work?", a: p.how },
+    VIDEO_FAQ[0]!,
+    VIDEO_FAQ[4]!,
   ];
 }
 
@@ -389,6 +488,60 @@ export function metaFor(r: Route): PageMeta {
         how: p.how,
       };
     }
+    case "image": {
+      const p = r.page;
+      if (!p)
+        return {
+          title: "Free online image editor: crop, retouch, add text, remove background | AllConverter",
+          description:
+            "A full photo editor in your browser: crop, resize, light and colour, curves and levels, filters, layers with blend modes, healing and clone brushes, liquify, a magic wand, text, arrows, borders, watermarks, AI background removal, blur and EXIF removal, one photo or hundreds. Nothing is uploaded.",
+          path: "/image",
+          h1: "Online image editor",
+          lede: "Crop, colour, retouch, layer, add text, cut out the background and clean up photos, one or hundreds at a time. Your pictures never leave your device.",
+          faq: IMAGE_FAQ,
+        };
+      return {
+        title: `${p.title} online, free and private | AllConverter`,
+        description: `${p.title}, free. ${p.why} Runs in your browser, nothing uploaded, no sign-up, no watermark.`,
+        path: imagePath(p),
+        h1: p.title,
+        lede: `${p.why} Done on your device, never uploaded.`,
+        faq: imageFaq(p),
+        how: p.how,
+      };
+    }
+    case "video": {
+      const p = r.page;
+      if (!p)
+        return {
+          title: "Free online video editor: cut, auto zoom, subtitles, backgrounds | AllConverter",
+          description:
+            "A video editor with a timeline in your browser: split and cut clips, remove silences, auto zoom on screen recordings, gradient backgrounds with rounded corners, subtitles from SRT, overlays, green screen, transitions, colour looks, speed and sound. Exports MP4, WebM, GIF or MP3. Nothing is uploaded.",
+          path: "/video",
+          h1: "Online video editor",
+          lede: "Cut, zoom, caption, colour and reframe videos on a timeline, polish screen recordings and edit the sound. Everything runs on your device, even for long recordings.",
+          faq: VIDEO_FAQ,
+        };
+      return {
+        title: `${p.title} online, free and private | AllConverter`,
+        description: `${p.title}, free. ${p.why} Runs in your browser, nothing uploaded, no sign-up, no watermark.`,
+        path: videoPath(p),
+        h1: p.title,
+        lede: `${p.why} Done on your device, never uploaded.`,
+        faq: videoFaq(p),
+        how: p.how,
+      };
+    }
+    case "tools":
+      return {
+        title: "Every tool: convert, compress, edit PDFs, images and video | AllConverter",
+        description:
+          "Every AllConverter tool on one page: converters, compressors, PDF tools, image and video editors and AI tools. Free, private and running in your browser.",
+        path: "/tools",
+        h1: "Every tool",
+        lede: "Convert, compress and edit PDFs, images, video and audio. Almost everything runs on your device.",
+        faq: HOME_FAQ.slice(0, 3),
+      };
     case "pair": {
       const p = r.pair;
       const from = name(p.from);
@@ -432,23 +585,115 @@ export const POPULAR_GROUPS: { title: string; pairs: Pair[] }[] = (() => {
   ];
 })();
 
+/** Where a page's markdown copy is served, for agents and llms.txt. */
+export const markdownPath = (path: string) => (path === "/" ? "/index.md" : `${path}.md`);
+
+const WEBSITE_ID = `${SITE_URL}/#website`;
+const AUTHOR_ID = `${SITE_URL}/#author`;
+const OG_IMAGE = `${SITE_URL}/og-image.png`;
+const FREE = { "@type": "Offer", price: "0", priceCurrency: "USD" };
+
+/** The category schema.org and search engines file a tool page under. */
+function appCategory(r: Route): string {
+  if (r.kind === "video" || r.kind === "ai") return "MultimediaApplication";
+  if (r.kind === "image") return "DesignApplication";
+  return "UtilitiesApplication";
+}
+
+function howTo(name: string, steps: [string, string][]) {
+  return {
+    "@type": "HowTo",
+    name,
+    totalTime: "PT1M",
+    tool: { "@type": "HowToTool", name: "A web browser" },
+    step: steps.map(([n, text], i) => ({ "@type": "HowToStep", position: i + 1, name: n, text })),
+  };
+}
+
+/**
+ * One connected graph per page: the site and its author, the page, the tool it offers, its trail, questions and steps,
+ * each with an @id so search engines read them as one entity rather than loose snippets.
+ */
+export interface Crumb {
+  name: string;
+  path: string;
+}
+
+/** The path from the home page down to this one; empty for the home page and the 404. */
+export function breadcrumbs(r: Route): Crumb[] {
+  if (r.kind === "home" || r.kind === "notfound") return [];
+  const trail: Crumb[] = [{ name: SITE_NAME, path: "/" }];
+  if (r.kind === "compress" && r.page) trail.push({ name: "Compress files", path: "/compress" });
+  if (r.kind === "pdf" && r.tool) trail.push({ name: "PDF tools", path: "/pdf" });
+  if (r.kind === "ai" && r.page) trail.push({ name: "AI tools", path: "/ai" });
+  if (r.kind === "image" && r.page) trail.push({ name: "Image tools", path: "/image" });
+  if (r.kind === "video" && r.page) trail.push({ name: "Video and audio tools", path: "/video" });
+  const m = metaFor(r);
+  trail.push({ name: m.h1, path: m.path });
+  return trail;
+}
+
 export function jsonLd(r: Route): object[] {
   const m = metaFor(r);
   const url = SITE_URL + (m.path === "/" ? "/" : m.path);
-  const graph: object[] = [];
-  if (r.kind === "home") {
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "WebApplication",
-      name: SITE_NAME,
+  const pageId = `${url}#webpage`;
+  const appId = `${url}#app`;
+  const graph: Record<string, unknown>[] = [
+    {
+      "@type": "Person",
+      "@id": AUTHOR_ID,
+      name: "Emanuele Faraci",
+      url: "https://emanuelefaraci.com",
+    },
+    {
+      "@type": "WebSite",
+      "@id": WEBSITE_ID,
       url: SITE_URL + "/",
+      name: SITE_NAME,
+      alternateName: ["All Converter", "allconverter"],
+      description: metaFor({ kind: "home" }).description,
+      inLanguage: "en",
+      publisher: { "@id": AUTHOR_ID },
+    },
+  ];
+  if (r.kind === "notfound") return [{ "@context": "https://schema.org", "@graph": graph }];
+
+  const isTool = r.kind !== "tools";
+  const page: Record<string, unknown> = {
+    "@type": r.kind === "tools" ? "CollectionPage" : "WebPage",
+    "@id": pageId,
+    url,
+    name: m.title,
+    headline: m.h1,
+    description: m.description,
+    inLanguage: "en",
+    isPartOf: { "@id": WEBSITE_ID },
+    author: { "@id": AUTHOR_ID },
+    primaryImageOfPage: { "@type": "ImageObject", url: OG_IMAGE, width: 1200, height: 630 },
+    // a markdown copy of the page, for agents that read text rather than markup
+    encoding: { "@type": "MediaObject", encodingFormat: "text/markdown", contentUrl: SITE_URL + markdownPath(m.path) },
+  };
+  if (isTool) page.mainEntity = { "@id": appId };
+  graph.push(page);
+
+  if (isTool) {
+    const app: Record<string, unknown> = {
+      "@type": "WebApplication",
+      "@id": appId,
+      name: r.kind === "home" ? SITE_NAME : r.kind === "image" && !r.page ? `${SITE_NAME} image editor` : r.kind === "video" && !r.page ? `${SITE_NAME} video editor` : m.h1,
+      url,
       description: m.description,
-      applicationCategory: "UtilitiesApplication",
+      applicationCategory: appCategory(r),
       operatingSystem: "Any",
       browserRequirements: "Requires a modern browser with JavaScript",
       isAccessibleForFree: true,
-      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-      featureList: [
+      offers: FREE,
+      author: { "@id": AUTHOR_ID },
+      isPartOf: { "@id": WEBSITE_ID },
+    };
+    if (m.how) app.abstract = m.how;
+    if (r.kind === "home") {
+      app.featureList = [
         "Converts images: JPG, PNG, WebP, AVIF, HEIC, GIF, TIFF, BMP, ICO, SVG",
         "Converts video: MP4, MOV, MKV, WebM, AVI, GIF",
         "Converts audio: MP3, WAV, FLAC, AAC, M4A, Opus, OGG",
@@ -456,88 +701,117 @@ export function jsonLd(r: Route): object[] {
         "Converts spreadsheets and data: XLSX, XLS, ODS, CSV, TSV, JSON, XML",
         "Most conversions run on the device; files are never uploaded",
         "Merge, split, edit, sign, redact, watermark, crop, number and password-protect PDFs, and fill PDF forms",
+        "Translates PDFs into a new PDF with the same layout, on the device",
         "Batch conversion with ZIP download",
         "Compresses images, PDFs, video, audio and Office files on the device, to a quality level or an exact size",
         "Removes image backgrounds and audio and video noise with AI models that run on the device",
-      ],
-      author: { "@type": "Person", name: "Emanuele Faraci", url: "https://emanuelefaraci.com" },
-    });
+        "Edits images in batches: crop, resize, light and colour, filters, text layers, drawing, borders and patterns, watermarks, background removal, blur and EXIF removal",
+        "Edits video on a timeline: split and delete clips, timed text, colour looks, speed, crop and vertical canvas, animated backgrounds, volume, fades and noise removal",
+        "Turns PDFs into PowerPoint and Excel, compares PDFs, scans documents with the camera and summarises PDFs with on-device AI",
+      ];
+    }
+    if (r.kind === "image" && !r.page) {
+      app.featureList = [
+        "Crop, rotate, flip and straighten",
+        "Resize to pixels, percent or social sizes, with borders or a blurred fill",
+        "Light, colour and detail sliders, tone curves, levels, colour mixer and colour grading",
+        "Filters with adjustable strength",
+        "Layers with blend modes, shadows and painted or gradient masks",
+        "Heal, clone, smudge, blur, dodge, burn and liquify brushes",
+        "Magic wand to recolour, lighten, darken, blur or remove a colour",
+        "Text with styles and seven fonts, pen, highlighter, arrows and shapes",
+        "Borders, rounded corners, shadows and animated backgrounds",
+        "Text and logo watermarks",
+        "Blur, pixelate and EXIF removal",
+        "Batch editing with ZIP download",
+      ];
+    }
+    if (r.kind === "video" && !r.page) {
+      app.featureList = [
+        "Timeline with split, trim, delete and joining several clips",
+        "Automatic zoom that follows the action in screen recordings",
+        "Silence and pause removal",
+        "Timed text and captions, with SRT and WebVTT import and SRT export",
+        "Image and shape overlays with entrance and exit animations",
+        "Transitions, camera moves and fades",
+        "Colour looks, correction and green screen removal",
+        "Speed from 0.25x to 8x, per clip",
+        "Crop, rotate and vertical 9:16 canvas",
+        "Gradient, animated, blurred or picture backgrounds",
+        "Volume, fades, equaliser and AI noise removal",
+        "Export to MP4, WebM, MOV, MKV, GIF and audio formats",
+        "Save a frame as PNG",
+      ];
+    }
+    graph.push(app);
   }
+
+  const trail = breadcrumbs(r);
+  if (trail.length) {
+    graph.push({ "@type": "BreadcrumbList", "@id": `${url}#breadcrumb`, itemListElement: trail.map((t, i) => ({ "@type": "ListItem", position: i + 1, name: t.name, item: SITE_URL + t.path })) });
+    page.breadcrumb = { "@id": `${url}#breadcrumb` };
+  }
+
   if (m.faq.length) {
     graph.push({
-      "@context": "https://schema.org",
       "@type": "FAQPage",
+      "@id": `${url}#faq`,
+      isPartOf: { "@id": pageId },
       mainEntity: m.faq.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: faqAnswer(f.a, null) } })),
     });
   }
-  if (r.kind !== "home" && r.kind !== "notfound") {
-    const trail = [{ name: SITE_NAME, item: SITE_URL + "/" }];
-    if (r.kind === "compress" && r.page) trail.push({ name: "Compress files", item: SITE_URL + "/compress" });
-    if (r.kind === "pdf" && r.tool) trail.push({ name: "PDF tools", item: SITE_URL + "/pdf" });
-    if (r.kind === "ai" && r.page) trail.push({ name: "AI tools", item: SITE_URL + "/ai" });
-    trail.push({ name: m.h1, item: url });
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "BreadcrumbList",
-      itemListElement: trail.map((t, i) => ({ "@type": "ListItem", position: i + 1, ...t })),
-    });
-  }
+
   if (r.kind === "compress" && r.page) {
     const p = r.page;
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "HowTo",
-      name: `How to ${m.h1.replace(/^Compress/, "compress")}`,
-      totalTime: "PT1M",
-      step: [
-        { "@type": "HowToStep", position: 1, name: "Add files", text: `Drop your files on the page or click to choose them.` },
-        { "@type": "HowToStep", position: 2, name: "Compress", text: p.sizeLabel ? `The ${p.sizeLabel} limit is preset. Choose Compress.` : "Keep Balanced, or pick Smallest file or Best quality, then choose Compress." },
-        { "@type": "HowToStep", position: 3, name: "Save", text: "Save each file, or all of them as a ZIP." },
-      ],
-    });
+    graph.push(howTo(`How to ${m.h1.replace(/^Compress/, "compress")}`, [
+      ["Add files", "Drop your files on the page or click to choose them."],
+      ["Compress", p.sizeLabel ? `The ${p.sizeLabel} limit is preset. Choose Compress.` : "Keep Balanced, or pick Smallest file or Best quality, then choose Compress."],
+      ["Save", "Save each file, or all of them as a ZIP."],
+    ]));
   }
   if (r.kind === "pdf" && r.tool) {
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "HowTo",
-      name: `How to ${r.tool.title.charAt(0).toLowerCase() + r.tool.title.slice(1)}`,
-      totalTime: "PT1M",
-      step: [
-        { "@type": "HowToStep", position: 1, name: "Add a PDF", text: "Drop your PDF on the page or click to choose it." },
-        { "@type": "HowToStep", position: 2, name: r.tool.verb, text: `${r.tool.verb} is already open. Set the options and apply.` },
-        { "@type": "HowToStep", position: 3, name: "Save", text: "Save the PDF, or keep going with another tool first." },
-      ],
-    });
+    graph.push(howTo(`How to ${taskOf(r.tool)}`, [
+      r.tool.start ? ["Start", r.tool.start] : ["Add a PDF", "Drop your PDF on the page or click to choose it."],
+      [r.tool.verb, `${r.tool.verb} is already open. Set the options and apply.`],
+      ["Save", "Save the PDF, or keep going with another tool first."],
+    ]));
   }
   if (r.kind === "ai" && r.page) {
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "HowTo",
-      name: `How to ${r.page.title.charAt(0).toLowerCase() + r.page.title.slice(1)}`,
-      totalTime: "PT1M",
-      step: [
-        { "@type": "HowToStep", position: 1, name: "Add files", text: "Drop your files on the page or click to choose them." },
-        { "@type": "HowToStep", position: 2, name: "Start", text: "Check the settings, then choose Start. The AI runs on your device." },
-        { "@type": "HowToStep", position: 3, name: "Save", text: "Preview the result, then save each file or all of them as a ZIP." },
-      ],
-    });
+    graph.push(howTo(`How to ${taskOf(r.page)}`, [
+      ["Add files", "Drop your files on the page or click to choose them."],
+      ["Start", "Check the settings, then choose Start. The AI runs on your device."],
+      ["Save", "Preview the result, then save each file or all of them as a ZIP."],
+    ]));
+  }
+  if ((r.kind === "image" || r.kind === "video") && r.page) {
+    graph.push(howTo(`How to ${taskOf(r.page)}`, [
+      ["Add files", "Drop your files on the page or click to choose them."],
+      ["Edit", "The tool is already open. Adjust it while the preview follows along."],
+      ["Save", r.kind === "image" ? "Save the image, or all of them as a ZIP." : "Choose the format and save."],
+    ]));
   }
   if (r.kind === "pair") {
     const from = name(r.pair.from);
     const to = name(r.pair.to);
-    graph.push({
-      "@context": "https://schema.org",
-      "@type": "HowTo",
-      name: `How to convert ${from} to ${to}`,
-      totalTime: "PT1M",
-      step: [
-        { "@type": "HowToStep", position: 1, name: "Add files", text: `Drop your ${from} files on the page or click to choose them.` },
-        { "@type": "HowToStep", position: 2, name: "Convert", text: `${to} is preselected. Choose Convert.` },
-        { "@type": "HowToStep", position: 3, name: "Save", text: "Save each file, or all of them as a ZIP." },
-      ],
-    });
+    graph.push(howTo(`How to convert ${from} to ${to}`, [
+      ["Add files", `Drop your ${from} files on the page or click to choose them.`],
+      ["Convert", `${to} is preselected. Choose Convert.`],
+      ["Save", "Save each file, or all of them as a ZIP."],
+    ]));
   }
-  return graph;
+  if (r.kind === "tools") {
+    // the whole directory as a list, so search engines see every tool and where it lives
+    const list = { "@type": "ItemList", "@id": `${url}#list`, name: "AllConverter tools", numberOfItems: directory.length, itemListElement: directory.map((t, i) => ({ "@type": "ListItem", position: i + 1, name: t.title, url: SITE_URL + t.href })) };
+    graph.push(list);
+    page.mainEntity = { "@id": `${url}#list` };
+  }
+  return [{ "@context": "https://schema.org", "@graph": graph }];
+}
+
+// tools.ts builds its list from this module, so it hands the list back here instead of being imported
+let directory: { title: string; href: string }[] = [];
+export function registerDirectory(list: { title: string; href: string }[]) {
+  directory = list;
 }
 
 export const ALL_ROUTES: Route[] = [
@@ -548,4 +822,9 @@ export const ALL_ROUTES: Route[] = [
   ...COMPRESS_PAGES.map((page) => ({ kind: "compress" as const, page })),
   { kind: "ai", page: null },
   ...AI_PAGES.map((page) => ({ kind: "ai" as const, page })),
+  { kind: "image", page: null },
+  ...IMAGE_PAGES.map((page) => ({ kind: "image" as const, page })),
+  { kind: "video", page: null },
+  ...VIDEO_PAGES.map((page) => ({ kind: "video" as const, page })),
+  { kind: "tools" },
   ...PAIRS.map((pair) => ({ kind: "pair" as const, pair }))];

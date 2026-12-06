@@ -1,10 +1,11 @@
-import { AlertCircle, Check, Cloud, Download, Eye, RotateCw, X } from "lucide-react";
+import { AlertCircle, Check, Cloud, Eye, RotateCw, X } from "lucide-react";
 import { m } from "motion/react";
 import { memo, useEffect, useRef } from "react";
 import { bytes, download, seconds } from "@/lib/format";
 import { useAi, type AiJob } from "@/state/ai";
 import { Thumb } from "../FileRow";
 import { ROW_EXIT } from "@/lib/rowMotion";
+import NextSteps from "../NextSteps";
 
 const VERB = { cutout: "Removing background", denoise: "Removing noise" } as const;
 
@@ -125,14 +126,7 @@ function AiRow({ job, animateLayout, onPreview }: { job: AiJob; animateLayout: b
               <Eye className="h-3.5 w-3.5" />
               Preview
             </button>
-            <button
-              type="button"
-              onClick={() => download(job.result!.url, job.result!.name)}
-              className="press flex h-8 items-center gap-1.5 rounded-lg bg-ink px-3 text-[0.8rem] font-medium text-canvas hover:opacity-90"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Save
-            </button>
+            <NextSteps blob={job.result!.blob} name={job.result!.name} from="ai" onSave={() => download(job.result!.url, job.result!.name)} />
           </>
         )}
         {job.status === "error" ? (

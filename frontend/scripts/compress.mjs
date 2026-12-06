@@ -8,7 +8,7 @@ import { brotliCompress, constants, gzip } from "node:zlib";
 const br = promisify(brotliCompress);
 const gz = promisify(gzip);
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
-const COMPRESSIBLE = /\.(js|mjs|css|html|svg|wasm|json|webmanifest|txt|xml|map|bcmap|pfb|ttf|icc)$/;
+const COMPRESSIBLE = /\.(js|mjs|css|html|md|svg|wasm|json|webmanifest|txt|xml|map|bcmap|pfb|ttf|icc)$/;
 const MIN_BYTES = 1024;
 
 async function* walk(dir) {
