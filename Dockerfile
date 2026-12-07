@@ -82,4 +82,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # tini reaps the libreoffice and ffmpeg children that conversions leave behind
 ENTRYPOINT ["tini", "--"]
 # the app reads x-forwarded-for itself with a fixed hop count; trusting it in uvicorn would let clients spoof their ip
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers", "--timeout-graceful-shutdown", "20"]
+# no access log: request lines carry job tokens and say nothing worth keeping, so the logs hold errors only
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers", "--no-access-log", "--timeout-graceful-shutdown", "20"]

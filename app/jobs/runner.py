@@ -50,24 +50,23 @@ def execute(job_id: str) -> None:
 
     src = store.input_path(state)
     stem = Path(state.src_name).stem
+    # files on disk carry no part of the visitor's file name, so error output and logs never contain it
+    out = store.job_dir(job_id) / f"output.{state.target}"
     try:
         if state.operation == "convert":
             converter = resolve(state.src_ext, state.target)
             if converter is None:
                 raise ConversionError(f"Converting .{state.src_ext} to .{state.target} is not supported.")
-            out = store.job_dir(job_id) / f"{stem}.{state.target}"
             produced = converter.convert(src, out, state.options, progress)
         elif state.operation in MEDIA_OPERATIONS:
-            out = store.job_dir(job_id) / f"{stem}.{state.target}"
             produced = MEDIA_OPERATIONS[state.operation](src, out, state.options, progress)
         else:
-            out = store.job_dir(job_id) / f"{stem}.pdf"
             produced = DocumentConverter.run_operation(state.operation, src, out, state.options, progress)
         if not produced.exists() or produced.stat().st_size == 0:
             raise ConversionError("The conversion produced an empty file.")
         state.status, state.stage, state.progress = "done", "done", 1.0
         state.out_file = produced.name
-        state.out_name = produced.name
+        state.out_name = stem + produced.name.removeprefix("output")
         state.size = produced.stat().st_size
     except ConversionError as exc:
         state.status, state.error = "error", str(exc)
