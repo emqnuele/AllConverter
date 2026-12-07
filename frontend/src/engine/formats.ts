@@ -6,16 +6,17 @@ const assign = (cat: Category, exts: string[]) => exts.forEach((e) => (CATEGORY_
 assign("image", ["jpg", "jpeg", "jfif", "png", "apng", "gif", "bmp", "tiff", "tif", "webp", "ico", "avif", "heic", "heif", "svg", "ppm", "pgm", "pbm", "pnm", "tga", "psd", "dds", "jp2", "qoi"]);
 assign("video", ["mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv", "flv", "mpeg", "mpg", "3gp", "vob", "ogv", "mts", "m2ts", "ts", "asf", "f4v", "divx"]);
 assign("audio", ["mp3", "wav", "ogg", "oga", "opus", "flac", "aac", "m4a", "wma", "aiff", "aif", "alac", "ac3", "amr", "caf", "mka", "weba"]);
-assign("document", ["pdf", "docx", "doc", "odt", "rtf", "pptx", "ppt", "odp", "md", "markdown", "html", "htm", "txt", "epub", "tex", "rst", "org", "ipynb"]);
-assign("data", ["xlsx", "xls", "xlsm", "xlsb", "ods", "numbers", "csv", "tsv", "json", "xml"]);
+assign("document", ["pdf", "docx", "doc", "odt", "rtf", "pptx", "ppt", "odp", "md", "markdown", "html", "htm", "txt", "epub", "tex", "rst", "org", "ipynb", "srt", "vtt"]);
+assign("data", ["xlsx", "xls", "xlsm", "xlsb", "ods", "numbers", "csv", "tsv", "json", "xml", "yaml", "yml"]);
 
 export const LABEL: Record<string, string> = {
   jpg: "JPEG", png: "PNG", webp: "WebP", avif: "AVIF", gif: "GIF", bmp: "BMP", tiff: "TIFF", ico: "Icon",
-  pdf: "PDF", ppm: "PPM", heic: "HEIC", svg: "SVG",
+  pdf: "PDF", ppm: "PPM", heic: "HEIC", svg: "SVG", jp2: "JPEG 2000", tga: "TGA", qoi: "QOI", psd: "Photoshop",
   mp4: "MP4", mov: "MOV", mkv: "MKV", webm: "WebM", avi: "AVI",
   mp3: "MP3", wav: "WAV", ogg: "OGG", opus: "Opus", flac: "FLAC", aac: "AAC", m4a: "M4A", aiff: "AIFF",
   docx: "Word", pptx: "PowerPoint", odt: "ODT", rtf: "RTF", md: "Markdown", html: "HTML", txt: "Text", epub: "EPUB", tex: "LaTeX",
-  xlsx: "Excel", ods: "ODS", csv: "CSV", tsv: "TSV", json: "JSON", xml: "XML",
+  xlsx: "Excel", ods: "ODS", csv: "CSV", tsv: "TSV", json: "JSON", xml: "XML", yaml: "YAML",
+  odp: "ODP", srt: "SRT", vtt: "WebVTT",
 };
 
 export const HINT: Record<string, string> = {
@@ -26,6 +27,10 @@ export const HINT: Record<string, string> = {
   m4a: "Apple audio", ogg: "Open audio",
   docx: "Editable Word", pptx: "PowerPoint slides", md: "Plain markup", html: "Web page", txt: "Plain text",
   xlsx: "Excel workbook", csv: "Spreadsheet data", json: "Structured data", xml: "Structured markup",
+  heic: "iPhone photo", jp2: "Archives & cinema", tga: "Games & textures", qoi: "Fast lossless", ppm: "Raw pixels",
+  avi: "Older players", aiff: "Apple uncompressed", epub: "E-book", odt: "OpenDocument text",
+  rtf: "Rich text", tex: "LaTeX source", odp: "OpenDocument slides", ods: "OpenDocument sheet",
+  tsv: "Tab-separated data", yaml: "Config files", srt: "Subtitles", vtt: "Web subtitles",
 };
 
 export function extOf(name: string): string {
@@ -39,7 +44,7 @@ export function stemOf(name: string): string {
 }
 
 export function canonical(ext: string): string {
-  return ({ jpeg: "jpg", jfif: "jpg", tif: "tiff", htm: "html", markdown: "md", aif: "aiff", heif: "heic" } as Record<string, string>)[ext] ?? ext;
+  return ({ jpeg: "jpg", jfif: "jpg", tif: "tiff", htm: "html", markdown: "md", aif: "aiff", heif: "heic", yml: "yaml" } as Record<string, string>)[ext] ?? ext;
 }
 
 export function categoryOf(ext: string): Category {
@@ -56,6 +61,9 @@ const MIME: Record<string, string> = {
   ods: "application/vnd.oasis.opendocument.spreadsheet",
   md: "text/markdown", html: "text/html", txt: "text/plain", csv: "text/csv", tsv: "text/tab-separated-values",
   json: "application/json", xml: "application/xml", zip: "application/zip",
+  heic: "image/heic", jp2: "image/jp2", qoi: "image/qoi", tga: "image/x-tga", yaml: "application/yaml",
+  srt: "application/x-subrip", vtt: "text/vtt", epub: "application/epub+zip", odt: "application/vnd.oasis.opendocument.text",
+  rtf: "application/rtf",
 };
 
 export function mimeOf(ext: string): string {

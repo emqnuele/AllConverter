@@ -3,6 +3,7 @@ import * as Comlink from "comlink";
 import type { DocumentOptions, ProgressFn, WorkerResult } from "../types";
 import { LocalUnsupported } from "../types";
 import { htmlPage, escapeHtml, escapeXml, xmlTag } from "../text";
+import { parseCaptions, toPlainText, toSrt, toVtt } from "../captions";
 
 type Row = unknown[];
 type XLSXModule = typeof import("xlsx");
@@ -180,10 +181,39 @@ async function jsonToXml(file: Blob): Promise<Blob> {
 
 const SHEETS = new Set(["xlsx", "xls", "xlsm", "xlsb", "ods", "numbers", "csv", "tsv", "json"]);
 
+async function subtitles(file: Blob, target: string): Promise<Blob> {
+  const cues = parseCaptions(await file.text());
+  if (!cues.length) throw new Error("No subtitles were found in this file.");
+  if (target === "srt") return new Blob([toSrt(cues)]);
+  if (target === "vtt") return new Blob([toVtt(cues)]);
+  return new Blob([toPlainText(cues)]);
+}
+
+async function yamlFile(file: Blob, srcExt: string, target: string, opts: DocumentOptions, progress: ProgressFn): Promise<Blob> {
+  const YAML = await import("yaml");
+  if (srcExt === "yaml" || srcExt === "yml") {
+    let data: unknown;
+    try {
+      data = YAML.parse(await file.text());
+    } catch (e) {
+      throw new Error(`Invalid YAML: ${(e as Error).message}`);
+    }
+    const json = new Blob([JSON.stringify(data, null, 2)]);
+    if (target === "json") return json;
+    // tables go through the json path so nested fields flatten the same way
+    return sheets(json, "json", target, opts, progress);
+  }
+  // to yaml: json keeps its shape, every table becomes a list of rows
+  const data = srcExt === "json" ? JSON.parse(await file.text()) : JSON.parse(await (await sheets(file, srcExt, "json", opts, progress)).text());
+  return new Blob([YAML.stringify(data)]);
+}
+
 const api = {
   async convert(file: Blob, srcExt: string, target: string, opts: DocumentOptions, progress: ProgressFn): Promise<WorkerResult> {
     let blob: Blob;
-    if (srcExt === "docx") blob = await docx(file, target, progress);
+    if (srcExt === "srt" || srcExt === "vtt") blob = await subtitles(file, target);
+    else if (srcExt === "yaml" || srcExt === "yml" || target === "yaml") blob = await yamlFile(file, srcExt, target, opts, progress);
+    else if (srcExt === "docx") blob = await docx(file, target, progress);
     else if (srcExt === "json" && target === "xml") blob = await jsonToXml(file);
     else if (SHEETS.has(srcExt)) blob = await sheets(file, srcExt, target, opts, progress);
     else if (srcExt === "md" || srcExt === "txt") blob = await markdown(file, srcExt, target);

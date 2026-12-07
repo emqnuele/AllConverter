@@ -37,6 +37,10 @@ def samples(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     img = Image.new("RGBA", (640, 480), (30, 120, 200, 255))
     out["png"] = d / "photo.png"
     img.save(out["png"])
+    # odd sides on purpose: video encoders need even ones
+    frames = [Image.new("RGB", (101, 77), (i * 20, 90, 200)) for i in range(8)]
+    out["gif"] = d / "loop.gif"
+    frames[0].save(out["gif"], save_all=True, append_images=frames[1:], duration=100, loop=0)
 
     doc = pymupdf.open()
     for i in range(3):

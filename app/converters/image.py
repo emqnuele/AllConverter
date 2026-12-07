@@ -33,9 +33,12 @@ IMAGE_IN = frozenset({
     *(("heic", "heif") if _HEIF else ()),
     *(("svg",) if _PYMUPDF else ()),
 })
-IMAGE_OUT = frozenset({"jpg", "png", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf", "ppm"})
+IMAGE_OUT = frozenset({
+    "jpg", "png", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf", "ppm", "jp2", "tga", "qoi",
+    *(("heic",) if _HEIF else ()),
+})
 
-_PIL_FORMAT = {"jpg": "JPEG", "jpeg": "JPEG", "tif": "TIFF", "tiff": "TIFF", "pnm": "PPM"}
+_PIL_FORMAT = {"jpg": "JPEG", "jpeg": "JPEG", "tif": "TIFF", "tiff": "TIFF", "pnm": "PPM", "heic": "HEIF", "jp2": "JPEG2000"}
 _NO_ALPHA = frozenset({"jpg", "jpeg", "bmp", "ppm", "pdf"})
 
 _SVG_DANGEROUS = re.compile(
@@ -158,6 +161,11 @@ class ImageConverter(BaseConverter):
                 kw |= {"quality": quality, "method": 4, "lossless": quality >= 100}
             case "AVIF":
                 kw |= {"quality": quality, "speed": 7}
+            case "HEIF":
+                kw |= {"quality": quality}
+            case "JPEG2000":
+                # quality maps to a compression ratio; 100 means lossless
+                kw |= {"irreversible": quality < 100, "quality_mode": "rates", "quality_layers": [max(1, round((100 - quality) / 2))]}
             case "PNG":
                 kw |= {"optimize": quality < 100, "compress_level": 6}
             case "TIFF":

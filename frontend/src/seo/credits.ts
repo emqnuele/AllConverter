@@ -55,6 +55,7 @@ export const LIBRARY_CREDITS: LibraryCredit[] = [
   { name: "heic-to", url: "https://github.com/hoppergee/heic-to", license: "LGPL-3.0", use: "Opening HEIC photos" },
   { name: "SheetJS", url: "https://sheetjs.com", license: "Apache-2.0", use: "Spreadsheets" },
   { name: "Mammoth", url: "https://github.com/mwilliamson/mammoth.js", license: "BSD-2-Clause", use: "Reading Word files" },
+  { name: "yaml", url: "https://github.com/eemeli/yaml", license: "ISC", use: "Reading and writing YAML" },
   { name: "React", url: "https://react.dev", license: "MIT", use: "The interface" },
   { name: "Motion", url: "https://motion.dev", license: "MIT", use: "Animations" },
   { name: "Lucide", url: "https://lucide.dev", license: "ISC", use: "Icons" },

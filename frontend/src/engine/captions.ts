@@ -51,3 +51,20 @@ export function toSrt(cues: Cue[]): string {
     .map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`)
     .join("\n");
 }
+
+function vttTime(t: number): string {
+  return srtTime(t).replace(",", ".");
+}
+
+export function toVtt(cues: Cue[]): string {
+  const body = cues
+    .slice()
+    .sort((a, b) => a.start - b.start)
+    .map((c) => `${vttTime(c.start)} --> ${vttTime(c.end)}\n${c.text}\n`)
+    .join("\n");
+  return `WEBVTT\n\n${body}`;
+}
+
+export function toPlainText(cues: Cue[]): string {
+  return cues.map((c) => c.text).join("\n") + "\n";
+}
