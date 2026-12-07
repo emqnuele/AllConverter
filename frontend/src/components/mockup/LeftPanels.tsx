@@ -50,6 +50,7 @@ import { FONTS, type FontId } from "@/engine/fonts";
 import { activeSlide, useMockup } from "@/state/mockupStudio";
 import Toggle from "../ui/Toggle";
 import { Adjust, Grid, Group, IconSeg, IconToggle, Knob, Popover, Tile, degs, pct } from "./kit";
+import { crossfade } from "./motion";
 import { deviceSlide, slideWith } from "./previews";
 import { Swatch } from "./Swatch";
 import { Thumb } from "./Thumb";
@@ -218,13 +219,14 @@ export function DeviceTab({ onPick }: { onPick(): void }) {
             </span>
             <ChevronsUpDown className="h-4 w-4 shrink-0 text-faint" />
           </button>
-          <Popover open={gallery} onClose={() => setGallery(false)} anchor={anchor} place="right" className="w-[min(25rem,calc(100vw-1.5rem))]">
+          <Popover open={gallery} onClose={() => setGallery(false)} anchor={anchor} place="left" className="w-[min(25rem,calc(100vw-1.5rem))]">
             <DeviceGallery
               item={item}
               slide={slide}
               onPick={(id) => {
                 const m = modelDef(id);
                 const f = frameDef(id);
+                crossfade();
                 set({ device: id, variant: m?.variants[0]?.id ?? f?.variants[0]?.id ?? "default", landscape: m?.turns ? item.landscape : false });
                 setGallery(false);
               }}
@@ -242,7 +244,7 @@ export function DeviceTab({ onPick }: { onPick(): void }) {
                 aria-checked={item.variant === v.id}
                 aria-label={v.label}
                 title={v.label}
-                onClick={() => set({ variant: v.id })}
+                onClick={() => (crossfade(), set({ variant: v.id }))}
                 className={`press relative h-7 w-7 rounded-full ring-1 ring-black/15 ring-inset ${item.variant === v.id ? "outline-2 outline-offset-2 outline-accent" : ""}`}
                 style={{ background: v.color || "conic-gradient(#3a3a3c, #8e8e93, #3a3a3c)" }}
               />
@@ -254,7 +256,7 @@ export function DeviceTab({ onPick }: { onPick(): void }) {
           <div className="pt-3">
             <Grid cols={3}>
               {variants.map((v) => (
-                <Tile key={v.id} on={item.variant === v.id} onClick={() => set({ variant: v.id })} label={v.label}>
+                <Tile key={v.id} on={item.variant === v.id} onClick={() => (crossfade(), set({ variant: v.id }))} label={v.label}>
                   <Thumb slide={deviceSlide(slide, item, { variant: v.id, rx: 0, ry: 0, rotate: 0, shadow: "none" }, { size: 0.9 })} height={64} />
                 </Tile>
               ))}
@@ -314,7 +316,7 @@ export function DeviceTab({ onPick }: { onPick(): void }) {
       <Group title="Shadow">
         <Grid cols={3}>
           {SHADOWS.map((s) => (
-            <Tile key={s.id} on={item.shadow === s.id} onClick={() => set({ shadow: s.id })} label={s.label}>
+            <Tile key={s.id} on={item.shadow === s.id} onClick={() => (crossfade(), set({ shadow: s.id }))} label={s.label}>
               <Thumb slide={deviceSlide(slide, item, { shadow: s.id, shadowOpacity: Math.max(0.8, item.shadowOpacity), rx: 0, ry: 0, rotate: 0 }, { bg: "keep", size: 0.62 })} height={64} />
             </Tile>
           ))}
@@ -330,7 +332,7 @@ export function DeviceTab({ onPick }: { onPick(): void }) {
       </Group>
 
       {model && (
-        <p className="px-3 pt-2 text-[0.66rem] leading-snug text-faint">
+        <p className="px-4 pt-2 text-[0.66rem] leading-snug text-faint">
           3D model{" "}
           <a href={model.credit.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink-2">
             {model.credit.title}
@@ -433,7 +435,7 @@ export function BackdropTab({ onPickImage }: { onPickImage(): void }) {
             defs
               .filter((d) => d.cat === c)
               .map((d) => (
-                <Tile key={d.id} on={bg.kind === "shader" && bg.shader.id === d.id} onClick={() => set(shaderBg(bg, d.id))} label={d.label} title={`${d.label}, ${c}`}>
+                <Tile key={d.id} on={bg.kind === "shader" && bg.shader.id === d.id} onClick={() => (crossfade(), set(shaderBg(bg, d.id)))} label={d.label} title={`${d.label}, ${c}`}>
                   <Swatch bg={shaderBg(bg, d.id)} />
                 </Tile>
               )),
@@ -480,7 +482,7 @@ export function BackdropTab({ onPickImage }: { onPickImage(): void }) {
             {GRADIENTS.map((stops, i) => {
               const on = bg.kind === "gradient" && JSON.stringify(bg.gradient.stops) === JSON.stringify(stops);
               return (
-                <Tile key={i} on={on} aspect="1/1" title={`Gradient ${i + 1}`} onClick={() => set({ kind: "gradient", gradient: { ...bg.gradient, stops } })}>
+                <Tile key={i} on={on} aspect="1/1" title={`Gradient ${i + 1}`} onClick={() => (crossfade(), set({ kind: "gradient", gradient: { ...bg.gradient, stops } }))}>
                   <Swatch bg={{ ...bg, kind: "gradient", gradient: { ...bg.gradient, stops } }} />
                 </Tile>
               );
@@ -517,7 +519,7 @@ export function BackdropTab({ onPickImage }: { onPickImage(): void }) {
         <Group title="Colours">
           <Grid cols={8} className="gap-y-2">
             {SOLIDS.map((c) => (
-              <button key={c} type="button" onClick={() => set({ kind: "solid", color: c })} aria-pressed={bg.kind === "solid" && bg.color === c} className={`press aspect-square rounded-lg ring-inset ${bg.kind === "solid" && bg.color === c ? "ring-2 ring-accent" : "ring-1 ring-black/10"}`} style={{ background: c }} aria-label={c} />
+              <button key={c} type="button" onClick={() => (crossfade(), set({ kind: "solid", color: c }))} aria-pressed={bg.kind === "solid" && bg.color === c} className={`press aspect-square rounded-lg ring-inset ${bg.kind === "solid" && bg.color === c ? "ring-2 ring-accent" : "ring-1 ring-black/10"}`} style={{ background: c }} aria-label={c} />
             ))}
             <label className="press relative aspect-square cursor-pointer overflow-hidden rounded-lg bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)] ring-1 ring-black/10" title="Any colour">
               <input type="color" value={bg.color} onChange={(e) => set({ kind: "solid", color: e.target.value }, "solid")} className="absolute inset-0 cursor-pointer opacity-0" aria-label="Any colour" />
@@ -563,7 +565,7 @@ export function BackdropTab({ onPickImage }: { onPickImage(): void }) {
           )}
         </Group>
       )}
-      {tab === "none" && <p className="px-3 pt-2 text-[0.78rem] text-mute">No backdrop: PNG and WebP keep the background see-through.</p>}
+      {tab === "none" && <p className="px-4 pt-2 text-[0.78rem] text-mute">No backdrop: PNG and WebP keep the background see-through.</p>}
 
       {bg.kind === "shader" && def && (tab === "studio" || tab === "motion") && (
         <>
@@ -643,7 +645,7 @@ export function SceneTab() {
       <Group title="Light">
         <Grid cols={3}>
           {LIGHTS.map((l) => (
-            <Tile key={l.id} aspect={ratio} on={light.kind === l.id} onClick={() => setLight({ kind: l.id })} label={l.label}>
+            <Tile key={l.id} aspect={ratio} on={light.kind === l.id} onClick={() => (crossfade(), setLight({ kind: l.id }))} label={l.label}>
               <Thumb slide={slideWith(quiet, { light: { ...light, kind: l.id, intensity: Math.max(0.6, light.intensity) } })} height={60} />
             </Tile>
           ))}
@@ -666,7 +668,7 @@ export function SceneTab() {
       <Group title="Cast shadows">
         <Grid cols={3}>
           {OVERLAYS.map((o) => (
-            <Tile key={o.id} aspect={ratio} on={fx.overlay === o.id} onClick={() => setFx({ overlay: o.id })} label={o.label}>
+            <Tile key={o.id} aspect={ratio} on={fx.overlay === o.id} onClick={() => (crossfade(), setFx({ overlay: o.id }))} label={o.label}>
               <Thumb slide={slideWith(quiet, { fx: { ...fx, overlay: o.id, overlayOpacity: Math.max(0.45, fx.overlayOpacity) } })} height={60} />
             </Tile>
           ))}
@@ -826,7 +828,7 @@ export function TextTab() {
       )}
 
       {!text ? (
-        slide.texts.length > 0 && <p className="px-3 pt-2 text-[0.78rem] text-mute">Pick a text above or click one on the canvas.</p>
+        slide.texts.length > 0 && <p className="px-4 pt-2 text-[0.78rem] text-mute">Pick a text above or click one on the canvas.</p>
       ) : (
         <>
           <Group title="Edit" aside={<button type="button" onClick={removeSelected} className={`${smallBtn} hover:text-bad`} aria-label="Delete text"><Trash2 className="h-3.5 w-3.5" /></button>}>

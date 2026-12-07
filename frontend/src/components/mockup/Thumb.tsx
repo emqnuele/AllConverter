@@ -9,6 +9,7 @@ interface Job {
   slide: Slide;
   w: number;
   h: number;
+  done?(): void;
 }
 
 // one picture per frame at most, so a panel full of previews never stalls the stage
@@ -29,6 +30,7 @@ function pump() {
       c.height = j.h;
     }
     renderSlide(c.getContext("2d")!, j.slide, j.w, j.h, { t: 0, quick: true });
+    j.done?.();
     if (performance.now() - t0 > 10) break;
   }
   if (queue.size) raf = nextFrame(pump);
@@ -85,6 +87,7 @@ export function Thumb({ slide, height = 90, className = "" }: { slide: Slide; he
   const assets = useAssetTick();
   const key = JSON.stringify(slide);
   const drawn = useRef<string | null>(null);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     const c = ref.current;
@@ -100,7 +103,7 @@ export function Thumb({ slide, height = 90, className = "" }: { slide: Slide; he
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const h = Math.max(2, Math.round(height * dpr));
     const w = Math.max(2, Math.round((h * slide.w) / slide.h));
-    const job = { slide: still(slide, prefix), w, h };
+    const job = { slide: still(slide, prefix), w, h, done: () => setReady(true) };
     // the first picture comes at once, later ones trail an edit so a slider drag stays smooth
     if (drawn.current === null) {
       drawn.current = key;
@@ -116,5 +119,5 @@ export function Thumb({ slide, height = 90, className = "" }: { slide: Slide; he
 
   useEffect(() => () => void (ref.current && queue.delete(ref.current)), []);
 
-  return <canvas ref={ref} className={`block h-full w-full ${className}`} aria-hidden />;
+  return <canvas ref={ref} className={`block h-full w-full transition-opacity duration-300 ease-out ${ready ? "opacity-100" : "opacity-0"} ${className}`} aria-hidden />;
 }
