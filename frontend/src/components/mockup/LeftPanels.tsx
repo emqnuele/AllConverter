@@ -40,12 +40,11 @@ import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { STUDIO_SHADERS } from "@/engine/mockup/bgStudio";
 import { MOTION_SHADERS } from "@/engine/mockup/bgMotion";
 import { hsl, rng, toHsl } from "@/engine/mockup/color";
-import { newShape } from "@/engine/mockup/defaults";
 import { MODELS, getStudio3D, modelDef, type ModelGroup } from "@/engine/mockup/device3d";
 import { FRAMES, frameDef } from "@/engine/mockup/frames";
 import { getMedia, onMedia } from "@/engine/mockup/media";
 import { shaderDef } from "@/engine/mockup/render";
-import type { Background, Item, LightKind, OverlayId, ShaderFill, ShadowKind, ShapeKind, Slide, TextItem, Watermark } from "@/engine/mockup/types";
+import type { Background, Item, LightKind, OverlayId, ShaderFill, ShadowKind, Slide, TextItem, Watermark } from "@/engine/mockup/types";
 import { FONTS, type FontId } from "@/engine/fonts";
 import { activeSlide, useMockup } from "@/state/mockupStudio";
 import Toggle from "../ui/Toggle";
@@ -54,6 +53,7 @@ import { crossfade } from "./motion";
 import { deviceSlide, slideWith } from "./previews";
 import { Swatch } from "./Swatch";
 import { Thumb } from "./Thumb";
+import { ShapesGroup } from "./ShapesPanel";
 
 export function useSlide() {
   return useMockup((s) => activeSlide(s));
@@ -624,7 +624,6 @@ const OVERLAYS: { id: OverlayId; label: string }[] = [
   { id: "grid", label: "Grid" },
   { id: "ripples", label: "Water" },
 ];
-const SHAPES: ShapeKind[] = ["sphere", "torus", "cube", "pill", "blob", "cone", "star", "ring", "capsule", "wave"];
 const WM_POS: Watermark["pos"][] = ["tl", "tc", "tr", "bl", "bc", "br"];
 const WM_NAME: Record<Watermark["pos"], string> = { tl: "Top left", tc: "Top centre", tr: "Top right", bl: "Bottom left", bc: "Bottom centre", br: "Bottom right" };
 
@@ -635,7 +634,6 @@ export function SceneTab() {
   const setFx = (p: Partial<typeof fx>, key?: string) => setSlide((s) => ({ fx: { ...s.fx, ...p } }), key);
   const setLight = (p: Partial<typeof light>, key?: string) => setSlide((s) => ({ light: { ...s.light, ...p } }), key);
   const setWm = (p: Partial<typeof wm>, key?: string) => setSlide((s) => ({ watermark: { ...s.watermark, ...p } }), key);
-  const colors = useMemo<[string, string]>(() => (slide.bg.kind === "shader" ? [slide.bg.shader.colors[1] ?? "#7b6cf6", slide.bg.shader.colors[2] ?? "#c2185b"] : ["#8fb8ff", "#c3a6ff"]), [slide.bg]);
   // the previews leave out texts, so a busy slide still reads at this size
   const quiet = useMemo(() => ({ ...slide, texts: [], watermark: { ...slide.watermark, on: false } }), [slide]);
   const ratio = `${slide.w}/${slide.h}`;
@@ -694,40 +692,7 @@ export function SceneTab() {
         )}
       </Group>
 
-      <Group title="Shapes">
-        <Grid cols={5} className="gap-y-2">
-          {SHAPES.map((k) => (
-            <Tile key={k} aspect="1/1" title={`Add a ${k}`} onClick={() => setFx({ shapes: [...fx.shapes, newShape(k, colors)] })}>
-              <Thumb slide={{ ...quiet, w: 120, h: 120, items: [], light: { ...light, kind: "none" }, fx: { ...fx, overlay: "none", shapes: [{ ...newShape(k, colors), id: `pv-${k}`, x: 0.5, y: 0.5, size: 0.62 }] } }} height={44} />
-            </Tile>
-          ))}
-        </Grid>
-        {fx.shapes.map((sh) => {
-          const setSh = (p: Partial<typeof sh>, key?: string) => setFx({ shapes: fx.shapes.map((x) => (x.id === sh.id ? { ...x, ...p } : x)) }, key && `${key}-${sh.id}`);
-          return (
-            <div key={sh.id} className="mt-2 rounded-xl bg-sunken/60 p-2">
-              <div className="flex items-center gap-2 pb-1">
-                <span className="text-[0.76rem] font-medium text-ink capitalize">{sh.kind}</span>
-                {sh.colors.map((c, i) => (
-                  <label key={i} className="relative h-5 w-5 cursor-pointer rounded-full ring-1 ring-black/10" style={{ background: c }}>
-                    <input type="color" value={c} onChange={(e) => setSh({ colors: (i ? [sh.colors[0], e.target.value] : [e.target.value, sh.colors[1]]) as [string, string] }, `shc${i}`)} className="absolute inset-0 opacity-0" aria-label={`Shape colour ${i + 1}`} />
-                  </label>
-                ))}
-                <button type="button" onClick={() => setSh({ front: !sh.front })} className="press ml-auto rounded-md bg-surface px-2 py-0.5 text-[0.7rem] font-medium text-ink-2">
-                  {sh.front ? "In front" : "Behind"}
-                </button>
-                <button type="button" onClick={() => setFx({ shapes: fx.shapes.filter((x) => x.id !== sh.id) })} className={smallBtn} aria-label="Remove shape">
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <Knob label="Size" min={0.02} max={1} step={0.005} value={sh.size} onChange={(v) => setSh({ size: v }, "shs")} format={pct} />
-              <Knob label="Across" min={-0.2} max={1.2} step={0.005} value={sh.x} onChange={(v) => setSh({ x: v }, "shx")} format={pct} />
-              <Knob label="Down" min={-0.2} max={1.2} step={0.005} value={sh.y} onChange={(v) => setSh({ y: v }, "shy")} format={pct} />
-              <Knob label="Blur" min={0} max={1} value={sh.blur} onChange={(v) => setSh({ blur: v }, "shb")} format={pct} reset={0} />
-            </div>
-          );
-        })}
-      </Group>
+      <ShapesGroup />
 
       <Group title="Watermark" aside={<Toggle label="Watermark" checked={wm.on} onChange={(v) => setWm({ on: v })} />}>
         {wm.on && (

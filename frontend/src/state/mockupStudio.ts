@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { applyLayout, newItem, newSlide, newText, ratioOf, uid, type Layout } from "@/engine/mockup/defaults";
-import type { Item, Slide, TextItem } from "@/engine/mockup/types";
+import type { Item, Shape, Slide, TextItem } from "@/engine/mockup/types";
 
 export type MockupTool = "device" | "angle" | "layout" | "backdrop" | "scene" | "text" | "motion";
 
@@ -37,6 +37,7 @@ interface State extends Snapshot {
   setSlide(patch: Partial<Slide> | ((s: Slide) => Partial<Slide>), key?: string): void;
   setItem(id: string, patch: Partial<Item> | ((i: Item) => Partial<Item>), key?: string): void;
   setText(id: string, patch: Partial<TextItem> | ((t: TextItem) => Partial<TextItem>), key?: string): void;
+  setShape(id: string, patch: Partial<Shape> | ((sh: Shape) => Partial<Shape>), key?: string): void;
   addItem(device: string, media?: string | null): void;
   addText(t?: Partial<TextItem>): void;
   removeSelected(): void;
@@ -114,6 +115,9 @@ export const useMockup = create<State>()((set, get) => {
     setText(id, patch, key) {
       editActive((s) => ({ ...s, texts: s.texts.map((t) => (t.id === id ? { ...t, ...(typeof patch === "function" ? patch(t) : patch) } : t)) }), key);
     },
+    setShape(id, patch, key) {
+      editActive((s) => ({ ...s, fx: { ...s.fx, shapes: s.fx.shapes.map((sh) => (sh.id === id ? { ...sh, ...(typeof patch === "function" ? patch(sh) : patch) } : sh)) } }), key);
+    },
     addItem(device, media = null) {
       const cur = activeSlide(get());
       const sel = cur.items.find((i) => i.id === get().selected);
@@ -131,7 +135,7 @@ export const useMockup = create<State>()((set, get) => {
     removeSelected() {
       const id = get().selected;
       if (!id) return;
-      editActive((s) => ({ ...s, items: s.items.filter((i) => i.id !== id), texts: s.texts.filter((t) => t.id !== id), anim: { ...s.anim, enter: Object.fromEntries(Object.entries(s.anim.enter).filter(([k]) => k !== id)), act: Object.fromEntries(Object.entries(s.anim.act).filter(([k]) => k !== id)) } }));
+      editActive((s) => ({ ...s, items: s.items.filter((i) => i.id !== id), texts: s.texts.filter((t) => t.id !== id), fx: { ...s.fx, shapes: s.fx.shapes.filter((sh) => sh.id !== id) }, anim: { ...s.anim, enter: Object.fromEntries(Object.entries(s.anim.enter).filter(([k]) => k !== id)), act: Object.fromEntries(Object.entries(s.anim.act).filter(([k]) => k !== id)) } }));
       set({ selected: null });
     },
     duplicateSelected() {
@@ -139,7 +143,12 @@ export const useMockup = create<State>()((set, get) => {
       const cur = activeSlide(get());
       const it = cur.items.find((i) => i.id === id);
       const tx = cur.texts.find((t) => t.id === id);
-      if (it) {
+      const sh = cur.fx.shapes.find((x) => x.id === id);
+      if (sh) {
+        const copy = { ...structuredClone(sh), id: uid("s"), x: sh.x + 0.05, y: sh.y + 0.05 };
+        editActive((s) => ({ ...s, fx: { ...s.fx, shapes: [...s.fx.shapes, copy] } }));
+        set({ selected: copy.id });
+      } else if (it) {
         const copy = { ...structuredClone(it), id: uid("i"), x: it.x + 0.04, y: it.y + 0.04 };
         editActive((s) => ({ ...s, items: [...s.items, copy] }));
         set({ selected: copy.id });
