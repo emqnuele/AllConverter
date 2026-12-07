@@ -16,7 +16,7 @@ export interface ImagePreset {
   resizeMode?: "pad";
   flip?: boolean;
   /** the retouch brush the page starts with */
-  brush?: "heal" | "clone" | "push";
+  brush?: "erase" | "heal" | "clone" | "push";
   /** what the magic wand does to the area it picks */
   wandAction?: "delete" | "fill";
   /** corner rounding, in percent */
@@ -247,10 +247,13 @@ export const IMAGE_PAGES: ImagePage[] = [
     group: "Retouch",
     title: "Remove objects from a photo",
     short: "Remove objects",
-    why: "Paint away a wire, a sign, a stranger or a stain by covering it with another part of the picture.",
-    how: "Pick the clone brush, Alt-click the area to copy from, then paint over what should disappear. The copied texture follows the brush, so lines and patterns continue naturally. The heal brush finishes the edges, and smudge, blur, dodge and burn brushes are in the same tool.",
-    preset: { brush: "clone" },
-    faq: [{ q: "Is it done with AI?", a: "No. You paint the fix yourself with clone and heal brushes, so you decide exactly what changes, and nothing is uploaded." }],
+    why: "Paint away a stranger, a sign, a wire or a stain, and AI fills in what was behind it.",
+    how: "Paint over what should disappear with the AI erase brush. MI-GAN, an inpainting network, runs in your browser and redraws the area from its surroundings, so grass, walls, sky and patterns continue naturally. For full control, the clone brush copies another part of the picture and the heal brush blends small spots away.",
+    preset: { brush: "erase" },
+    faq: [
+      { q: "Is the photo uploaded to an AI service?", a: "No. The model, about 28 MB, is downloaded from this site once and runs on your device. The photo never leaves it." },
+      { q: "What if the fill doesn't look right?", a: "Undo it and paint again a little wider, so the brush covers the object's shadow too, or fix the rest with the clone brush. Large areas in busy scenes are the hardest; several smaller strokes often work better than one big one." },
+    ],
   },
   {
     slug: "liquify",

@@ -63,7 +63,13 @@ export interface DocumentOptions {
   lang?: string;
 }
 
-export type JobOptions = ImageOptions & MediaOptions & DocumentOptions;
+export interface VectorOptions {
+  /** full colour shapes, black and white line art, or square pixels for pixel art */
+  vector_mode?: "color" | "bw" | "pixel";
+  vector_detail?: "low" | "medium" | "high";
+}
+
+export type JobOptions = ImageOptions & MediaOptions & DocumentOptions & VectorOptions;
 
 export type CompressLevel = "small" | "balanced" | "high";
 
@@ -108,11 +114,45 @@ export interface DenoiseSettings {
   strength: DenoiseStrength;
 }
 
+export interface UpscaleSettings {
+  /** 2 or 4 times the width and height; the model always makes 4x, a 2x result is scaled down from it for sharpness */
+  scale: 2 | 4;
+  format: "png" | "jpg" | "webp";
+}
+
+export type BlurStyle = "blur" | "pixelate" | "solid";
+
+export interface BlurSettings {
+  faces: boolean;
+  plates: boolean;
+  style: BlurStyle;
+}
+
+export type WhisperSize = "tiny" | "base";
+
+export interface TranscribeSettings {
+  size: WhisperSize;
+  /** a language code, or "auto" */
+  language: string;
+  format: "srt" | "vtt" | "txt";
+  /** whisper can write english words for speech in any language */
+  translate: boolean;
+}
+
 export interface AiResult extends WorkerResult {
   ext: string;
+  /** what the tool found or made, said in a few words under the file: "3 faces hidden", "English, 42 lines" */
+  note?: string;
+  /** the timed lines a transcription heard, for the editor and for other caption formats */
+  cues?: { start: number; end: number; text: string }[];
 }
 
 export interface AiPreset {
+  /** the tool a page opens with, for files it can take */
+  tool?: "cutout" | "upscale" | "blur" | "denoise" | "transcribe";
   cutout?: Partial<CutoutSettings>;
   denoise?: Partial<DenoiseSettings>;
+  upscale?: Partial<UpscaleSettings>;
+  blur?: Partial<BlurSettings>;
+  transcribe?: Partial<TranscribeSettings>;
 }

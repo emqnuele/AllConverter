@@ -6,6 +6,7 @@ import { PDF_TOOLS, pdfToolPath } from "./pdf";
 import { VIDEO_PAGES, videoPath } from "./video";
 import { MOCKUP_PAGES, mockupPath } from "./mockup";
 import { PAIRS, name, pairPath, registerDirectory } from "./catalog";
+import { utilityPage } from "./utility";
 
 export type ToolCat = "pdf" | "image" | "video" | "mockup" | "ai" | "compress" | "convert";
 
@@ -97,6 +98,33 @@ export const TOOLS: ToolEntry[] = [
     icon: `compress:${p.group}`,
     words: `${p.noun} smaller reduce size shrink`,
   })),
+  {
+    key: "utility-subtitles",
+    href: "/subtitles",
+    title: "Subtitle editor",
+    desc: utilityPage("subtitles").lede,
+    cat: "convert" as const,
+    icon: "convert:srt",
+    words: "subtitles captions srt vtt ass sync shift translate generate whisper",
+  },
+  {
+    key: "utility-archive",
+    href: "/archive",
+    title: "Open and create archives",
+    desc: utilityPage("archive").lede,
+    cat: "convert" as const,
+    icon: "convert:zip",
+    words: "zip rar 7z tar extract unzip unrar open archive password",
+  },
+  {
+    key: "utility-recipes",
+    href: "/recipes",
+    title: "Batch recipes",
+    desc: utilityPage("recipes").lede,
+    cat: "image" as const,
+    icon: "image:resize",
+    words: "batch pipeline recipe automate many images bulk resize convert",
+  },
   ...PAIRS.map((p) => ({
     key: `convert-${p.from}-${p.to}`,
     href: pairPath(p),

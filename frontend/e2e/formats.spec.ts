@@ -1,0 +1,135 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { FIXTURES, WORK, rgba } from "./media";
+
+const fixture = (name: string) => join(FIXTURES, name);
+
+async function saveFrom(page: Page, button: Locator, to: string): Promise<string> {
+  const [download] = await Promise.all([page.waitForEvent("download"), button.click()]);
+  const path = join(WORK, "..", "outputs", to + "-" + download.suggestedFilename());
+  await download.saveAs(path);
+  return path;
+}
+
+/** Converts one file on the home page into the target picked from its row's menu, and saves the result. */
+async function convert(page: Page, name: string, target: string): Promise<string> {
+  await page.goto("/");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(fixture(name));
+  const row = page.locator("li").filter({ hasText: name }).first();
+  await row.locator("[aria-haspopup=listbox]").first().click();
+  await page.getByRole("listbox").getByRole("option").filter({ hasText: new RegExp(`^\\.${target}(?=[A-Z]|$)`) }).first().click();
+  await page.getByRole("button", { name: /^Convert/ }).first().click();
+  return saveFrom(page, row.getByRole("button", { name: "Save" }), target);
+}
+
+test("decodes a RAW photo on the device", async ({ page }) => {
+  const uploads: string[] = [];
+  page.on("request", (r) => r.url().includes("/api/jobs") && uploads.push(r.url()));
+  const out = await convert(page, "astronaut.dng", "jpg");
+  const img = rgba(out);
+  expect(img.w).toBeGreaterThan(200);
+  expect(uploads).toEqual([]);
+});
+
+test("converts an OpenType font to WOFF2 and TTF", async ({ page }) => {
+  expect(readFileSync(await convert(page, "fixture.otf", "woff2")).subarray(0, 4).toString("latin1")).toBe("wOF2");
+  const ttf = readFileSync(await convert(page, "fixture.otf", "ttf"));
+  expect(ttf.readUInt32BE(0)).toBe(0x00010000);
+});
+
+test("turns a photo into an SVG", async ({ page }) => {
+  const svg = readFileSync(await convert(page, "astronaut.jpg", "svg"), "utf8");
+  expect(svg).toContain("<svg");
+  // a photo becomes hundreds of shapes in many colours, not one blob
+  expect((svg.match(/<path/g) ?? []).length).toBeGreaterThan(200);
+  expect(new Set(svg.match(/fill="#[0-9A-F]{6}"/g)).size).toBeGreaterThan(50);
+});
+
+test("converts SRT subtitles to WebVTT and ASS", async ({ page }) => {
+  const vtt = readFileSync(await convert(page, "sample.srt", "vtt"), "utf8");
+  expect(vtt).toMatch(/^WEBVTT/);
+  expect(vtt).toContain("00:00:01.000 --> 00:00:03.500");
+  const ass = readFileSync(await convert(page, "sample.srt", "ass"), "utf8");
+  expect(ass).toContain("[Events]");
+  expect(ass).toContain("Second line\\Nwith a break.");
+});
+
+test("opens a RAR archive and saves its files again as a ZIP", async ({ page }) => {
+  await page.goto("/archive");
+  await page.locator("input[type=file]").first().setInputFiles(fixture("rar3-subdirs.rar"));
+  await expect(page.getByTestId("archive-open")).toBeVisible();
+  const zip = await saveFrom(page, page.getByTestId("archive-save-all"), "rar");
+  const listing = execFileSync("unzip", ["-Z1", zip]).toString();
+  expect(listing).toContain("sub/dir2/file2.txt");
+});
+
+test("packs files into a TAR.GZ", async ({ page }) => {
+  await page.goto("/archive");
+  await page.locator("input[type=file]").first().setInputFiles([fixture("sample.srt"), fixture("astronaut.jpg")]);
+  await expect(page.getByTestId("archive-pack")).toBeVisible();
+  await page.getByText("TAR.GZ", { exact: true }).click();
+  const tgz = await saveFrom(page, page.getByTestId("archive-pack-button"), "packed");
+  const listing = execFileSync("tar", ["-tzf", tgz]).toString().split("\n");
+  expect(listing).toEqual(expect.arrayContaining(["sample.srt", "astronaut.jpg"]));
+});
+
+test("shifts subtitle timings in the subtitle editor", async ({ page }) => {
+  await page.goto("/subtitles");
+  await page.locator("input[type=file]").first().setInputFiles(fixture("sample.srt"));
+  await expect(page.getByTestId("subtitle-studio")).toBeVisible();
+  await page.getByLabel("Shift by seconds").fill("1.5");
+  await page.getByTestId("shift").click();
+  // an srt is offered as vtt, the usual reason to open one; it can still be saved as it came
+  await page.getByRole("radio", { name: "SRT" }).click();
+  const srt = readFileSync(await saveFrom(page, page.getByTestId("save-subtitles"), "shifted"), "utf8");
+  expect(srt).toContain("00:00:02,500 --> 00:00:05,000");
+});
+
+test("a recipe runs on a batch and comes back from its link", async ({ page, context }) => {
+  await page.goto("/recipes");
+  await expect(page.getByTestId("recipes")).toBeVisible();
+  await page.locator("input[type=file]").first().setInputFiles([fixture("astronaut.jpg"), fixture("astronaut.dng")]);
+  await page.getByTestId("run-recipe").click();
+  await expect(page.locator("[data-testid=recipe-job][data-status=done]")).toHaveCount(2);
+  const zip = await saveFrom(page, page.getByTestId("recipe-save-all"), "recipe");
+  expect(execFileSync("unzip", ["-Z1", zip]).toString().trim().split("\n")).toHaveLength(2);
+
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByTestId("copy-recipe-link").click();
+  await expect(page).toHaveURL(/#r=/);
+  const steps = await page.getByTestId("recipe-step").count();
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await expect(other.getByTestId("recipe-from-link")).toBeVisible();
+  await expect(other.getByTestId("recipe-step")).toHaveCount(steps);
+});
+
+test("files shared from another app land in the converter, and results go to the share sheet", async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as unknown as { shared: string[] }).shared = [];
+    navigator.canShare = (d) => Boolean(d?.files?.length);
+    navigator.share = async (d) => void (window as unknown as { shared: string[] }).shared.push(...(d?.files ?? []).map((f) => f.name));
+  });
+  await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  // what the Android share sheet sends: a multipart post to the manifest's share_target action
+  await page.evaluate(() => {
+    const form = Object.assign(document.createElement("form"), { method: "POST", action: "/share-target", enctype: "multipart/form-data", id: "share" });
+    form.append(Object.assign(document.createElement("input"), { type: "file", name: "files", multiple: true, id: "share-files" }));
+    document.body.append(form);
+  });
+  await page.setInputFiles("#share-files", [fixture("astronaut.jpg")]);
+  await page.evaluate(() => (document.getElementById("share") as HTMLFormElement).submit());
+  await page.waitForURL("/");
+  const row = page.locator("li").filter({ hasText: "astronaut.jpg" }).first();
+  await expect(row).toBeVisible();
+  expect(await page.evaluate(() => caches.has("share-target"))).toBe(false);
+
+  await page.getByRole("button", { name: /^Convert/ }).first().click();
+  await expect(row.getByRole("button", { name: "Save" })).toBeVisible();
+  await row.getByTestId("share-result").click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { shared: string[] }).shared)).toEqual([expect.stringMatching(/^astronaut\./)]);
+});

@@ -168,7 +168,7 @@ def _cache_control(rel: str) -> str:
     if rel.endswith(".html"):
         # no-transform stops cloudflare injecting its inline bot script, which the csp blocks; the zone toggle is shared
         return "no-cache, no-transform"
-    if rel in {"sw.js", "registerSW.js", "site.webmanifest"}:
+    if rel in {"sw.js", "registerSW.js", "share-target.js", "site.webmanifest"}:
         return "no-cache"
     return "public, max-age=86400"
 
@@ -229,6 +229,12 @@ def _mount_frontend(app: FastAPI) -> None:
         if any(path.with_name(path.name + s).is_file() for s in (".br", ".gz")):
             vary_on_encoding()
         return FileResponse(path, status_code=status, headers=headers, media_type=media_type)
+
+    @app.post("/share-target", include_in_schema=False)
+    async def share_target():
+        # the service worker answers this post in the browser and the files never leave the device; it only reaches
+        # the server before the worker is installed, and then the body is not read: the app opens without the files
+        return RedirectResponse("/?shared=failed", status_code=303)
 
     @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     async def serve_frontend(request: Request, full_path: str):

@@ -49,12 +49,13 @@ ENV PYTHONUNBUFFERED=1 \
     JOBS_DIR=/app/jobs \
     HOME=/home/app
 
-# ffmpeg for media, libreoffice and pandoc for office formats, pango for weasyprint,
+# ffmpeg for media, libreoffice and pandoc for office formats, calibre for ebooks, pango for weasyprint,
 # and metric-compatible fonts so word documents keep their layout when rendered to pdf
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ffmpeg \
       libreoffice-writer-nogui libreoffice-calc-nogui libreoffice-impress-nogui \
+      calibre \
       tesseract-ocr $(for l in $OCR_LANGS; do printf 'tesseract-ocr-%s ' "$l"; done) \
       libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
       fonts-liberation2 fonts-crosextra-carlito fonts-crosextra-caladea fonts-dejavu-core fonts-noto-core \

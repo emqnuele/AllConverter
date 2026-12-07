@@ -3,7 +3,6 @@ import * as Comlink from "comlink";
 import type { DocumentOptions, ProgressFn, WorkerResult } from "../types";
 import { LocalUnsupported } from "../types";
 import { htmlPage, escapeHtml, escapeXml, xmlTag } from "../text";
-import { parseCaptions, toPlainText, toSrt, toVtt } from "../captions";
 
 type Row = unknown[];
 type XLSXModule = typeof import("xlsx");
@@ -181,14 +180,6 @@ async function jsonToXml(file: Blob): Promise<Blob> {
 
 const SHEETS = new Set(["xlsx", "xls", "xlsm", "xlsb", "ods", "numbers", "csv", "tsv", "json"]);
 
-async function subtitles(file: Blob, target: string): Promise<Blob> {
-  const cues = parseCaptions(await file.text());
-  if (!cues.length) throw new Error("No subtitles were found in this file.");
-  if (target === "srt") return new Blob([toSrt(cues)]);
-  if (target === "vtt") return new Blob([toVtt(cues)]);
-  return new Blob([toPlainText(cues)]);
-}
-
 async function yamlFile(file: Blob, srcExt: string, target: string, opts: DocumentOptions, progress: ProgressFn): Promise<Blob> {
   const YAML = await import("yaml");
   if (srcExt === "yaml" || srcExt === "yml") {
@@ -211,8 +202,7 @@ async function yamlFile(file: Blob, srcExt: string, target: string, opts: Docume
 const api = {
   async convert(file: Blob, srcExt: string, target: string, opts: DocumentOptions, progress: ProgressFn): Promise<WorkerResult> {
     let blob: Blob;
-    if (srcExt === "srt" || srcExt === "vtt") blob = await subtitles(file, target);
-    else if (srcExt === "yaml" || srcExt === "yml" || target === "yaml") blob = await yamlFile(file, srcExt, target, opts, progress);
+    if (srcExt === "yaml" || srcExt === "yml" || target === "yaml") blob = await yamlFile(file, srcExt, target, opts, progress);
     else if (srcExt === "docx") blob = await docx(file, target, progress);
     else if (srcExt === "json" && target === "xml") blob = await jsonToXml(file);
     else if (SHEETS.has(srcExt)) blob = await sheets(file, srcExt, target, opts, progress);

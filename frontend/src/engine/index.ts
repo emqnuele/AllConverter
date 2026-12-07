@@ -11,6 +11,10 @@ import type { MediaWorkerApi } from "./workers/media.worker";
 import type { OfficeWorkerApi } from "./workers/office.worker";
 import type { PdfToolsApi } from "./workers/pdftools.worker";
 import type { ImageStudioApi } from "./workers/imagestudio.worker";
+import type { ArchiveTarget, ArchiveWorkerApi } from "./workers/archive.worker";
+import type { FontTarget, FontWorkerApi } from "./workers/font.worker";
+import type { VectorWorkerApi } from "./workers/vector.worker";
+import type { CaptionFormat } from "./captions";
 
 const cores = Math.max(2, navigator.hardwareConcurrency || 4);
 
@@ -23,6 +27,10 @@ export const pools = {
   pdftools: new WorkerPool<PdfToolsApi>(() => new Worker(new URL("./workers/pdftools.worker.ts", import.meta.url), { type: "module" }), 2),
   // full size edits hold a few decoded photos at once, so the batch runs two at a time
   imagestudio: new WorkerPool<ImageStudioApi>(() => new Worker(new URL("./workers/imagestudio.worker.ts", import.meta.url), { type: "module" }), 2),
+  font: new WorkerPool<FontWorkerApi>(() => new Worker(new URL("./workers/font.worker.ts", import.meta.url), { type: "module" }), 2),
+  // an archive and its unpacked files sit in the wasm heap together, so one at a time
+  archive: new WorkerPool<ArchiveWorkerApi>(() => new Worker(new URL("./workers/archive.worker.ts", import.meta.url), { type: "module" }), 1),
+  vector: new WorkerPool<VectorWorkerApi>(() => new Worker(new URL("./workers/vector.worker.ts", import.meta.url), { type: "module" }), 2),
 };
 
 let pdfLimiter = Promise.resolve();
@@ -65,6 +73,17 @@ async function runLocal(engine: Exclude<Engine, "server">, file: File, target: s
       const { convertPdf } = await import("./pdf");
       return serialPdf(() => convertPdf(file, file.name, target, opts, progress));
     }
+    case "subtitle": {
+      const { convertCaptions } = await import("./captions");
+      progress(0.5, "converting");
+      return { blob: await convertCaptions(file, src, target as CaptionFormat) };
+    }
+    case "font":
+      return pools.font.run((api) => api.convert(file, src, target as FontTarget, cb), signal);
+    case "archive":
+      return pools.archive.run((api) => api.convert(file, src, target as ArchiveTarget, opts.password ?? null, cb), signal);
+    case "vector":
+      return pools.vector.run((api) => api.convert(file, src, opts, cb), signal);
     case "dom": {
       const dom = await import("./dom");
       if (src === "html") return { blob: await dom.htmlToText(file, target as "md" | "txt", progress) };

@@ -1,7 +1,7 @@
 {
   "name": "AllConverter",
   "short_name": "AllConverter",
-  "description": "Convert and compress images, video, audio, PDF, Word and spreadsheet files in your browser.",
+  "description": "Convert and compress images, video, audio, PDF, Word and spreadsheet files in your browser, with on-device AI tools.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -18,6 +18,30 @@
     { "name": "Compress files", "url": "/compress", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
     { "name": "PDF tools", "url": "/pdf", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
   ],
+  "share_target": {
+    "action": "/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "files": [
+        {
+          "name": "files",
+          "accept": [
+            "image/*", "video/*", "audio/*", "application/pdf", "application/epub+zip",
+            "application/zip", "application/x-zip-compressed", "application/vnd.rar", "application/x-7z-compressed",
+            "application/x-tar", "application/gzip", "font/*", "text/*",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ".jpg", ".jpeg", ".png", ".webp", ".heic", ".dng", ".cr2", ".nef", ".arw", ".mp4", ".mov", ".mp3", ".m4a",
+            ".pdf", ".epub", ".mobi", ".azw3", ".zip", ".rar", ".7z", ".tar", ".tgz", ".ttf", ".otf", ".woff", ".woff2",
+            ".srt", ".vtt", ".ass", ".docx", ".xlsx", ".csv"
+          ]
+        }
+      ]
+    }
+  },
   "launch_handler": { "client_mode": "focus-existing" },
   "file_handlers": [
     {
@@ -29,7 +53,16 @@
         "application/pdf": [".pdf"],
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
-        "text/csv": [".csv"]
+        "text/csv": [".csv"],
+        "application/epub+zip": [".epub"],
+        "application/x-mobipocket-ebook": [".mobi", ".azw3"],
+        "application/zip": [".zip"],
+        "application/vnd.rar": [".rar"],
+        "application/x-7z-compressed": [".7z"],
+        "application/x-tar": [".tar", ".tgz"],
+        "image/x-adobe-dng": [".dng", ".cr2", ".nef", ".arw"],
+        "font/ttf": [".ttf", ".otf", ".woff", ".woff2"],
+        "text/plain": [".srt", ".vtt", ".ass"]
       }
     }
   ]

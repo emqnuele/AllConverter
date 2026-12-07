@@ -34,7 +34,7 @@ import {
   type VideoCodec,
   VideoSample,
 } from "mediabunny";
-import type { AiResult, CompressLevel, CompressResult, CompressSettings, DenoiseSettings, DenoiseStrength, MediaOptions, ProgressFn, WorkerResult } from "../types";
+import type { AiResult, BlurSettings, CompressLevel, CompressResult, CompressSettings, DenoiseSettings, DenoiseStrength, MediaOptions, ProgressFn, WorkerResult } from "../types";
 import { LocalUnsupported } from "../types";
 import { opfsSink } from "../opfs";
 import { DENOISE_RATE, createDenoiser } from "./denoise";
@@ -459,7 +459,73 @@ function resample(sample: AudioSample, rate: number, channels: number): Float32A
   return Object.assign(out, { frames: m });
 }
 
+/**
+ * Hides faces and number plates in every frame. The detectors look at each frame on its own; a box found in one frame is
+ * kept for the next two as well, so a face the detector misses for a moment, turned or blurred by motion, stays hidden.
+ */
+async function blurVideo(file: Blob, srcExt: string, s: BlurSettings, progress: ProgressFn, tab: string): Promise<AiResult> {
+  if (!s.faces && !s.plates) throw new Error("Choose faces, number plates or both.");
+  progress(0.01, "reading");
+  const { detect, hide, warmUp } = await import("./detect");
+  await warmUp(s, (p, stage) => progress(0.01 + p * 0.1, stage));
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  try {
+    try {
+      await input.getFormat();
+    } catch {
+      throw new LocalUnsupported(`the browser cannot read .${srcExt}`);
+    }
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) throw new Error("This file has no picture to blur.");
+    const ext = VIDEO_OUT[srcExt] ?? "mp4";
+    await ensureEncoder(ext);
+    const { target: out, streaming, finish } = await makeTarget(file.size, ext, tab);
+    const output = new Output({ format: outputFormat(ext, streaming), target: out });
+    // blurred areas cost almost nothing to encode, so the source's own bitrate, with a little headroom, keeps the quality
+    const { averageBitrate } = await track.computePacketStats(300);
+    const quality = averageBitrate > 0 ? new Quality({ bitrate: Math.round(Math.min(12_000_000, Math.max(300_000, averageBitrate * 1.3))) }) : QUALITY_HIGH;
+    let canvas: OffscreenCanvas | null = null;
+    let recent: Awaited<ReturnType<typeof detect>>[] = [];
+    let found = 0;
+    const conversion = await Conversion.init({
+      input,
+      output,
+      tracks: "primary",
+      showWarnings: false,
+      video: {
+        codec: VIDEO_CODEC[ext],
+        quality,
+        forceTranscode: true,
+        allowTransformationMetadata: false,
+        process: async (sample) => {
+          const w = sample.displayWidth;
+          const h = sample.displayHeight;
+          if (!canvas || canvas.width !== w || canvas.height !== h) canvas = new OffscreenCanvas(w, h);
+          const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+          sample.draw(ctx, 0, 0, w, h);
+          const regions = await detect(canvas, w, h, s);
+          found = Math.max(found, regions.length);
+          recent = [regions, ...recent].slice(0, 3);
+          hide(ctx, recent.flat(), s.style, w, h);
+          return new VideoSample(canvas, { timestamp: sample.timestamp, duration: sample.duration });
+        },
+      },
+      audio: {},
+    });
+    if (!conversion.isValid || !conversion.utilizedTracks.some((t) => t.type === "video")) {
+      throw new LocalUnsupported(`browser codecs cannot handle this file (${conversion.discardedTracks.map((t) => t.reason).join(", ")})`);
+    }
+    conversion.onProgress = (p) => progress(0.12 + Math.min(0.87, p * 0.87), "blurring");
+    await conversion.execute();
+    progress(1, "done");
+    return { blob: await finish(), ext, note: found ? "Faces and plates hidden" : "Nothing found to hide" };
+  } finally {
+    input.dispose();
+  }
+}
+
 const api = {
+  blurVideo,
   /** Joins clips one after another into a single file, each fitted to the first clip's frame. */
   async join(files: Blob[], target: string, progress: ProgressFn, tab: string): Promise<WorkerResult & { ext: string }> {
     progress(0.01, "reading");

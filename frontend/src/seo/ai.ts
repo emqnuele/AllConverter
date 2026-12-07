@@ -77,6 +77,39 @@ const DENOISE_FAQ: Record<string, AiFaq> = {
   },
 };
 
+const ESRGAN_HOW =
+  "Real-ESRGAN, a network trained to restore photos, redraws the picture at four times its width and height, inventing believable detail for edges, hair, text and texture instead of stretching the pixels. It runs in your browser, on the graphics card when the browser allows it, in tiles, so large pictures fit in memory. The model is about 5 MB, downloaded once.";
+const PRIVACY_HOW =
+  "YuNet, a small face detector from the OpenCV project, and its licence plate sibling find every face and number plate, and each one is blurred, pixelated or covered with a box. Large photos are searched in overlapping tiles too, so small faces in a crowd are found. Everything runs in your browser; the photo is never uploaded.";
+const WHISPER_HOW =
+  "Whisper, OpenAI's speech recognition model, listens to the recording in 30 second windows and writes what is said with the time of each line. It runs in your browser, so the recording never leaves your device. Fast uses Whisper tiny, about 40 MB; Accurate uses Whisper base, about 80 MB. Either is downloaded from this site once and kept for next time.";
+
+const PRIVACY_FAQ: Record<string, AiFaq> = {
+  miss: {
+    q: "Can it miss a face?",
+    a: "It can, on faces seen from behind, very small or mostly covered. Open the result to check it before you share it. Box covers the most, if you need certainty, and running the photo again with a different crop can catch what was missed.",
+  },
+  undo: {
+    q: "Can the blur be reversed?",
+    a: "No. Each area is shrunk to a few pixels before it is blurred, so the detail is gone from the file, not hidden behind a filter. The original photo on your device is left untouched.",
+  },
+};
+
+const WHISPER_FAQ: Record<string, AiFaq> = {
+  languages: {
+    q: "Which languages does it understand?",
+    a: "Around a hundred, from English, Spanish, German, French, Italian and Portuguese to Chinese, Japanese, Hindi and Arabic. It detects the language on its own; pick it from the list when the recording starts with music or another language. Accuracy is best for widely spoken languages.",
+  },
+  formats: {
+    q: "Which files can I use?",
+    a: "MP3, WAV, M4A, AAC, FLAC, OGG and Opus recordings, and MP4, MOV, MKV and WebM videos. The result is an SRT or VTT subtitle file, with a time for every line, or plain text.",
+  },
+  speed: {
+    q: "How long does it take?",
+    a: "On a recent laptop Fast transcribes a minute of speech in a few seconds, and Accurate takes about twice as long. Phones are slower. Long recordings are fine: they are processed window by window, and you can keep working in another tab.",
+  },
+};
+
 export const AI_PAGES: AiPage[] = [
   {
     slug: "remove-background",
@@ -140,6 +173,57 @@ export const AI_PAGES: AiPage[] = [
     ],
   },
   {
+    slug: "upscale-image",
+    title: "Upscale image with AI",
+    short: "Upscale image",
+    group: "Images",
+    accepts: "image",
+    why: "Make a small or old photo, a screenshot or a logo four times larger and sharper, for printing, a wallpaper or a product page.",
+    how: ESRGAN_HOW,
+    preset: { tool: "upscale" },
+    faq: [
+      { q: "How large can the result be?", a: "Up to 40 megapixels, so a picture up to about 2.5 megapixels can be made 4x larger, and up to 10 megapixels 2x larger. For larger photos, choose 2x or resize first." },
+      { q: "Does it work on faces and old photos?", a: "It sharpens and cleans up most photos, including compression blocks and mild blur. It does not reconstruct a face it cannot see, so a tiny, very blurry face becomes cleaner but not a portrait." },
+      { q: "Is transparency kept?", a: "Yes. A PNG or WebP with a transparent background keeps it at the new size; a JPG result is saved as PNG instead when the picture has transparency." },
+    ],
+  },
+  {
+    slug: "blur-faces",
+    title: "Blur faces in photos",
+    short: "Blur faces",
+    group: "Images",
+    accepts: "image",
+    why: "Hide the faces of bystanders, children or witnesses before you post a photo or send it on, without editing each face by hand.",
+    how: PRIVACY_HOW,
+    preset: { tool: "blur", blur: { faces: true, plates: false } },
+    faq: [PRIVACY_FAQ.miss!, PRIVACY_FAQ.undo!, { q: "Can I blur faces in a video too?", a: "Yes. Drop an MP4, MOV, MKV or WebM video: every frame is searched, and a face found in one frame stays covered for the next two, so it doesn't flash into view when the detector misses it for a moment." }],
+  },
+  {
+    slug: "blur-license-plates",
+    title: "Blur license plates",
+    short: "Blur license plates",
+    group: "Images",
+    accepts: "image",
+    why: "Hide number plates in photos of cars, streets and accidents before you sell a car online, post a dashcam clip or share a street photo.",
+    how: PRIVACY_HOW,
+    preset: { tool: "blur", blur: { faces: false, plates: true } },
+    faq: [
+      { q: "Which plates does it find?", a: "Plates seen from the front or back, from most countries, including tilted ones. Plates that are tiny, far away or seen almost side on can be missed, so check the result before you share it." },
+      PRIVACY_FAQ.undo!,
+    ],
+  },
+  {
+    slug: "blur-faces-in-video",
+    title: "Blur faces in video",
+    short: "Blur faces in video",
+    group: "Audio and video",
+    accepts: "video",
+    why: "Anonymise people in a clip, a dashcam recording or a street interview before you post it, without a video editor.",
+    how: `${PRIVACY_HOW} In a video every frame is searched, and a face or plate found in one frame stays covered for the next two, so it doesn't flash into view. The sound is kept as it was.`,
+    preset: { tool: "blur" },
+    faq: [PRIVACY_FAQ.miss!, { q: "Will the video lose quality?", a: "The picture is re-encoded once at high quality, at the original size and frame rate. The sound is copied as it is." }],
+  },
+  {
     slug: "remove-background-noise",
     title: "Remove background noise from audio",
     short: "Remove background noise",
@@ -189,6 +273,33 @@ export const AI_PAGES: AiPage[] = [
       DENOISE_FAQ.formats!,
     ],
   },
+  {
+    slug: "transcribe-audio",
+    title: "Transcribe audio to text",
+    short: "Transcribe audio",
+    group: "Audio and video",
+    accepts: "audio",
+    why: "Turn interviews, lectures, voice memos and meetings into text you can search, quote and edit, without uploading the recording.",
+    how: WHISPER_HOW,
+    preset: { tool: "transcribe", transcribe: { format: "txt" } },
+    faq: [WHISPER_FAQ.languages!, WHISPER_FAQ.speed!, WHISPER_FAQ.formats!],
+  },
+  {
+    slug: "generate-subtitles",
+    title: "Generate subtitles from video",
+    short: "Generate subtitles",
+    group: "Audio and video",
+    accepts: "video",
+    why: "Make SRT or VTT subtitles for a video automatically, ready for YouTube, a video player or the video editor.",
+    how: `${WHISPER_HOW} Each line is timed to the speech, so the subtitles can go straight into a player, YouTube or the video editor, where they can be restyled and burnt into the picture.`,
+    preset: { tool: "transcribe", transcribe: { format: "srt" } },
+    faq: [
+      { q: "Can I put the subtitles into the video?", a: "Yes. Open the video in the video editor and choose Generate captions in the Text panel: the lines appear on the timeline, where you can fix words, change the style and save the video with the captions burnt in." },
+      { q: "Can it translate the subtitles?", a: "Whisper can write English for speech in any language: turn on Into English. To translate into other languages, open the subtitle file in the subtitle tool, which translates on your device too." },
+      WHISPER_FAQ.languages!,
+      WHISPER_FAQ.speed!,
+    ],
+  },
 ];
 
 export const aiPath = (p: AiPage | null) => (p ? `/ai/${p.slug}` : "/ai");
@@ -201,9 +312,9 @@ export function relatedAi(p: AiPage, limit = 8): AiPage[] {
 
 /** AI tools worth suggesting from a converter or compressor page about the same kind of file. */
 export function aiFor(category: string): AiPage[] {
-  if (category === "image") return ["remove-background", "white-background", "blur-background"].map(aiPage);
-  if (category === "video") return ["remove-noise-from-video", "remove-wind-noise"].map(aiPage);
-  if (category === "audio") return ["remove-background-noise", "clean-up-audio"].map(aiPage);
+  if (category === "image") return ["remove-background", "upscale-image", "blur-faces"].map(aiPage);
+  if (category === "video") return ["generate-subtitles", "remove-noise-from-video", "blur-faces-in-video"].map(aiPage);
+  if (category === "audio") return ["transcribe-audio", "remove-background-noise", "clean-up-audio"].map(aiPage);
   return [];
 }
 

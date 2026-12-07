@@ -2,12 +2,52 @@ import { AlertCircle, Check, Cloud, Eye, RotateCw, X } from "lucide-react";
 import { m } from "motion/react";
 import { memo, useEffect, useRef } from "react";
 import { bytes, download, seconds } from "@/lib/format";
-import { useAi, type AiJob } from "@/state/ai";
+import { AI_LABEL, type AiTool } from "@/engine/ai";
+import { toolsFor, useAi, type AiJob } from "@/state/ai";
 import { Thumb } from "../FileRow";
 import { ROW_EXIT } from "@/lib/rowMotion";
 import NextSteps from "../NextSteps";
 
-const VERB = { cutout: "Removing background", denoise: "Removing noise" } as const;
+const VERB: Record<AiTool, string> = {
+  cutout: "Removing background",
+  upscale: "Upscaling",
+  blur: "Blurring faces and plates",
+  denoise: "Removing noise",
+  transcribe: "Transcribing",
+};
+
+export const DONE: Record<AiTool, string> = {
+  cutout: "Background removed",
+  upscale: "Upscaled",
+  blur: "Blurred",
+  denoise: "Noise removed",
+  transcribe: "Transcribed",
+};
+
+/** Which tool a waiting file goes through, as a small menu when it could go through more than one. */
+function ToolPick({ job }: { job: AiJob }) {
+  const setTool = useAi((s) => s.setTool);
+  const tools = toolsFor(job.ext);
+  if (!job.tool) return null;
+  if (tools.length < 2) return <span className="text-faint">· {AI_LABEL[job.tool].toLowerCase()}</span>;
+  return (
+    <label className="relative inline-flex min-w-0 items-center">
+      <span className="sr-only">Tool for {job.file.name}</span>
+      <select
+        value={job.tool}
+        onChange={(e) => setTool(job.id, e.target.value as AiTool)}
+        className="press max-w-[12rem] cursor-pointer truncate rounded-md bg-sunken py-0.5 pr-5 pl-1.5 text-[0.74rem] font-medium text-ink-2 hover:text-ink"
+        data-testid="ai-tool"
+      >
+        {tools.map((t) => (
+          <option key={t} value={t}>
+            {AI_LABEL[t]}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
 
 function Meta({ job }: { job: AiJob }) {
   if (!job.tool) return <span>AI tools take photos, audio and video, not .{job.ext} files</span>;
@@ -25,7 +65,7 @@ function Meta({ job }: { job: AiJob }) {
     return (
       <span className="flex min-w-0 items-center gap-2">
         <span className="tabular truncate">
-          {job.tool === "cutout" ? "Background removed" : "Noise removed"}, {bytes(r.blob.size)} {r.ext.toUpperCase()}
+          {r.note ? `${DONE[job.tool]}: ${r.note}` : DONE[job.tool]}, {bytes(r.blob.size)} {r.ext.toUpperCase()}
         </span>
         {took && <span className="tabular hidden text-faint sm:inline">in {took}</span>}
       </span>
@@ -40,8 +80,9 @@ function Meta({ job }: { job: AiJob }) {
     );
   }
   return (
-    <span className="tabular truncate">
-      {bytes(job.file.size)} <span className="text-faint">· {job.tool === "cutout" ? "remove background" : "remove noise"}</span>
+    <span className="tabular flex min-w-0 items-center gap-1.5">
+      <span className="shrink-0">{bytes(job.file.size)}</span>
+      <ToolPick job={job} />
     </span>
   );
 }

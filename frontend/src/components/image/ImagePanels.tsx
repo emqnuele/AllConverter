@@ -1047,6 +1047,7 @@ export function PrivacyPanel({ onStrip }: { onStrip(): void }) {
 /* ------------------------------------------------------------------ retouch */
 
 const BRUSHES: { id: RetouchKind; label: string; hint: string; icon: string }[] = [
+  { id: "erase", label: "AI erase", hint: "Paint over a person, a sign or a wire and AI fills in what was behind it, on your device. The first use downloads a 28 MB model", icon: "E" },
   { id: "heal", label: "Heal", hint: "Paint over a spot, a wire or a blemish and it blends away", icon: "H" },
   { id: "clone", label: "Clone", hint: "Alt-click a spot to copy from, then paint", icon: "C" },
   { id: "blur", label: "Blur", hint: "Soften skin or a busy corner", icon: "B" },

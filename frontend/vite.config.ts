@@ -3,9 +3,11 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import { noStringEval } from "./plugins/noStringEval";
 
 export default defineConfig(({ isSsrBuild, command }) => ({
   plugins: [
+    noStringEval(),
     react(),
     tailwindcss(),
     !isSsrBuild &&
@@ -15,6 +17,8 @@ export default defineConfig(({ isSsrBuild, command }) => ({
         injectRegister: "script-defer",
         manifest: false,
         workbox: {
+          // receives files from the system share sheet (see share_target in the manifest)
+          importScripts: ["/share-target.js"],
           // the app shell is precached; codecs and pdf data are cached the first time they are used
           globPatterns: ["assets/index-*.{js,css}", "assets/*.woff2", "*.{svg,png,webmanifest}"],
           globIgnores: ["__test__/**", "og-image.png"],
@@ -44,6 +48,7 @@ export default defineConfig(({ isSsrBuild, command }) => ({
   },
   worker: {
     format: "es",
+    plugins: () => [noStringEval()],
     // under coep a worker script needs the header itself; this path drops copies cached before the site sent it
     rolldownOptions: { output: { entryFileNames: "assets/workers/[name]-[hash].js" } },
   },

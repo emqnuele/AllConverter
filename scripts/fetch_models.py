@@ -10,6 +10,14 @@ convolutions are rewritten so onnxruntime-web can run them, and its weights are 
 The 768 pixel file serves both WebGPU and the CPU, and is used as published: the 512 pixel one is faster on the
 CPU but misses whole subjects on some photos.
 
+The other tools use small published ONNX files as they are, pinned to a commit and checked by hash:
+
+- Whisper tiny and base (Apache-2.0), in the onnx-community exports: an 8 bit encoder for the CPU, a half precision
+  one for WebGPU, the 8 bit merged decoder with its key-value cache, and the tokenizer.
+- MI-GAN (MIT, Picsart AI Research) as its full inpainting pipeline, which crops, resizes and blends by itself.
+- Real-ESRGAN general x4v3 (BSD-3-Clause, Xintao Wang), the compact network for 4x upscaling.
+- YuNet (MIT) for faces and LPD-YuNet (Apache-2.0) for licence plates, from the OpenCV model zoo.
+
 The browser fetches a model from this site once and caches it. Brotli and gzip copies are written next to each
 model, which the server sends instead.
 
@@ -31,7 +39,20 @@ ROOT = Path(__file__).resolve().parent.parent
 # a pinned commit, so the files behind the urls cannot change under the hashes
 BIREFNET = "https://huggingface.co/clevr-tools/birefnet-lite-web/resolve/f01535dcce4c28a8688ee631ca15719b779b3f86"
 
-# keep the out names in step with MATTING_MODELS in frontend/src/engine/aiModels.ts
+WHISPER_TINY = "https://huggingface.co/onnx-community/whisper-tiny/resolve/ff4177021cc41f7db950912b73ea4fdf7d01d8e7"
+WHISPER_BASE = "https://huggingface.co/onnx-community/whisper-base/resolve/27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c"
+YUNET = "https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310"
+LPD_YUNET = "https://huggingface.co/opencv/license_plate_detection_yunet/resolve/962e8d8849878106cb84039dab61cf97bb683b31"
+MIGAN = "https://huggingface.co/anyisalin/migan-onnx/resolve/a8be381d5206abb962386d8ef4bd6e08363bb520"
+ESRGAN = "https://huggingface.co/CoderViking/realesr-general-x4v3-onnx/resolve/c6a971706797c7502945a2b4c4274fce4900d4ab"
+
+
+def _as_is(url: str, sha256: str, out: str) -> dict:
+    """A published file served unchanged."""
+    return {"url": url, "sha256": sha256, "out": out, "quantize": False, "out_sha256": sha256}
+
+
+# keep the out names in step with the models in frontend/src/engine/aiModels.ts
 MODELS = [
     {
         "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
@@ -48,6 +69,18 @@ MODELS = [
         "quantize": False,
         "out_sha256": "120ac2a3a0830a7156b5a3074d07000e0220def3b9ca68d55626b6c90a5e9b61",
     },
+    _as_is(f"{WHISPER_TINY}/onnx/encoder_model_quantized.onnx", "2af4a414ca47aa30f61246017e5fe82b0a8d229281d1255ba666a2a7f6b84d19", "whisper-tiny-encoder-q8-v1.onnx"),
+    _as_is(f"{WHISPER_TINY}/onnx/encoder_model_fp16.onnx", "fc4bf9f3fadc450b128c3ef0711a4e61a55797447b6a700abe7fb97d9f549518", "whisper-tiny-encoder-fp16-v1.onnx"),
+    _as_is(f"{WHISPER_TINY}/onnx/decoder_model_merged_quantized.onnx", "25e807a962b6349356d0ea5d0dfe530b7e5bf0e2a484aeca0359d03143faddd3", "whisper-tiny-decoder-q8-v1.onnx"),
+    _as_is(f"{WHISPER_BASE}/onnx/encoder_model_quantized.onnx", "5862993336bf33acd23736071aae2b32261d3b1b2f37780194460d4ef974dd46", "whisper-base-encoder-q8-v1.onnx"),
+    _as_is(f"{WHISPER_BASE}/onnx/encoder_model_fp16.onnx", "ffba51b20185377c1b89362b1128148d0132de936a32b200af973da2a11a5369", "whisper-base-encoder-fp16-v1.onnx"),
+    _as_is(f"{WHISPER_BASE}/onnx/decoder_model_merged_quantized.onnx", "fa3ef9902734ce5ae6f9ef2bdb2ba9a6c4b5785b09f4f420ce036573dc9d090b", "whisper-base-decoder-q8-v1.onnx"),
+    # every multilingual whisper shares this tokenizer
+    _as_is(f"{WHISPER_TINY}/tokenizer.json", "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566", "whisper-tokenizer-v1.json"),
+    _as_is(f"{MIGAN}/onnx/migan_pipeline.onnx", "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b", "migan-pipeline-v1.onnx"),
+    _as_is(f"{ESRGAN}/realesr-general-x4v3.onnx", "1940a93ee08283a0a7286183186357b1688fe9fa8ede74604b424586aaddf112", "realesr-general-x4v3-v1.onnx"),
+    _as_is(f"{YUNET}/face_detection_yunet_2023mar.onnx", "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4", "yunet-face-2023mar-v1.onnx"),
+    _as_is(f"{LPD_YUNET}/license_plate_detection_lpd_yunet_2023mar.onnx", "6d4978a7b6d25514d5e24811b82bfb511d166bdd8ca3b03aa63c1623d4d039c7", "yunet-plate-2023mar-v1.onnx"),
 ]
 
 
@@ -159,7 +192,7 @@ def main() -> None:
         if dest.exists():
             print(f"{dest.name} is not the reviewed file, making it again")
         with tempfile.TemporaryDirectory() as tmp:
-            raw = Path(tmp) / "model.onnx"
+            raw = Path(tmp) / f"model{dest.suffix}"
             print(f"downloading {model['url']}")
             download(model["url"], model["sha256"], raw)
             if model["quantize"]:

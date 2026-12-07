@@ -1,8 +1,8 @@
 import { create } from "zustand";
-import { accepts, runAi, type AiTool } from "@/engine/ai";
+import { AI_TOOLS, accepts, runAi, type AiTool } from "@/engine/ai";
 import { canonical, extOf, stemOf } from "@/engine/formats";
 import type { Engine } from "@/engine/routes";
-import type { AiPreset, CutoutSettings, DenoiseSettings } from "@/engine/types";
+import type { AiPreset, BlurSettings, CutoutSettings, DenoiseSettings, TranscribeSettings, UpscaleSettings } from "@/engine/types";
 import { Cancelled } from "@/engine/types";
 import { frameProgress } from "@/lib/progress";
 import { makeThumbnail } from "@/lib/thumbs";
@@ -15,6 +15,8 @@ export interface AiOutput {
   ext: string;
   width?: number;
   height?: number;
+  note?: string;
+  cues?: { start: number; end: number; text: string }[];
 }
 
 export interface AiJob {
@@ -36,6 +38,14 @@ export interface AiJob {
 
 export const DEFAULT_CUTOUT: CutoutSettings = { quality: "fast", background: "transparent", color: "#ffffff", format: "png", crop: false };
 export const DEFAULT_DENOISE: DenoiseSettings = { strength: "balanced" };
+export const DEFAULT_UPSCALE: UpscaleSettings = { scale: 4, format: "png" };
+export const DEFAULT_BLUR: BlurSettings = { faces: true, plates: true, style: "blur" };
+
+export const DEFAULT_TRANSCRIBE: TranscribeSettings = { size: "base", language: "auto", format: "srt", translate: false };
+
+const SUFFIX: Record<AiTool, string> = { cutout: "-cutout", upscale: "-upscaled", blur: "-private", denoise: "-clean", transcribe: "" };
+
+type Settings = { cutout: CutoutSettings; denoise: DenoiseSettings; upscale: UpscaleSettings; blur: BlurSettings; transcribe: TranscribeSettings };
 
 const QUALITY_KEY = "ac-ai-quality";
 
@@ -48,12 +58,21 @@ function loadQuality(): CutoutSettings["quality"] {
   }
 }
 
-const toolFor = (ext: string): AiTool | null => (accepts("cutout", ext) ? "cutout" : accepts("denoise", ext) ? "denoise" : null);
+/** The tools a file can go through, in the order they are offered. */
+export const toolsFor = (ext: string): AiTool[] => AI_TOOLS.filter((t) => accepts(t, ext));
 
-interface State {
+// the page's tool when the file fits it, else the first that does: photos lose their background, recordings their noise
+const toolFor = (ext: string, focus: AiTool | null): AiTool | null => (focus && accepts(focus, ext) ? focus : (toolsFor(ext)[0] ?? null));
+
+interface State extends Settings {
   jobs: AiJob[];
-  cutout: CutoutSettings;
-  denoise: DenoiseSettings;
+  /** the tool the page is about, such as /ai/upscale-image; new files take it when they can */
+  focus: AiTool | null;
+  /** picks another tool for one file */
+  setTool(id: string, tool: AiTool): void;
+  setUpscale(patch: Partial<UpscaleSettings>): void;
+  setBlur(patch: Partial<BlurSettings>): void;
+  setTranscribe(patch: Partial<TranscribeSettings>): void;
   addFiles(files: File[]): void;
   remove(id: string): void;
   clear(): void;
@@ -80,6 +99,13 @@ export const useAi = create<State>((set, get) => {
     return { ...j, status: "idle", progress: 0, stage: "", result: undefined, error: undefined };
   };
 
+  // a new setting makes the finished files of that tool stale
+  const change = <K extends "upscale" | "blur" | "transcribe">(key: K, p: Partial<Settings[K]>) => {
+    const next = { ...get()[key], ...p } as Settings[K];
+    if (JSON.stringify(next) === JSON.stringify(get()[key])) return;
+    set((st) => ({ [key]: next, jobs: st.jobs.map(reset(key)) }) as Partial<State>);
+  };
+
   const run = async (id: string) => {
     const job = get().jobs.find((j) => j.id === id);
     if (!job?.tool) return;
@@ -97,6 +123,9 @@ export const useAi = create<State>((set, get) => {
         file: job.file,
         cutout: get().cutout,
         denoise: get().denoise,
+        upscale: get().upscale,
+        blur: get().blur,
+        transcribe: get().transcribe,
         allowServer: useStore.getState().allowServer,
         progress: tracker.push,
         signal: ctrl.signal,
@@ -105,7 +134,7 @@ export const useAi = create<State>((set, get) => {
       tracker.settle();
       const old = get().jobs.find((j) => j.id === id)?.result;
       if (old) URL.revokeObjectURL(old.url);
-      const suffix = job.tool === "cutout" ? "-cutout" : "-clean";
+      const suffix = SUFFIX[job.tool];
       patch(id, {
         status: "done",
         progress: 1,
@@ -119,6 +148,8 @@ export const useAi = create<State>((set, get) => {
           ext: out.ext,
           width: out.width,
           height: out.height,
+          note: out.note,
+          cues: out.cues,
         },
       });
     } catch (e) {
@@ -134,6 +165,21 @@ export const useAi = create<State>((set, get) => {
     jobs: [],
     cutout: { ...DEFAULT_CUTOUT, quality: loadQuality() },
     denoise: DEFAULT_DENOISE,
+    upscale: DEFAULT_UPSCALE,
+    blur: DEFAULT_BLUR,
+    transcribe: DEFAULT_TRANSCRIBE,
+    focus: null,
+
+    setTool: (id, tool) => {
+      const j = get().jobs.find((x) => x.id === id);
+      if (!j || j.tool === tool || !accepts(tool, j.ext) || j.status === "running" || j.status === "queued") return;
+      if (j.result) URL.revokeObjectURL(j.result.url);
+      patch(id, { tool, status: "idle", progress: 0, stage: "", result: undefined, error: undefined, engine: undefined });
+    },
+
+    setUpscale: (p) => change("upscale", p),
+    setBlur: (p) => change("blur", p),
+    setTranscribe: (p) => change("transcribe", p),
 
     addFiles: (files) => {
       const existing = new Set(get().jobs.map((j) => `${j.file.name}:${j.file.size}:${j.file.lastModified}`));
@@ -141,7 +187,7 @@ export const useAi = create<State>((set, get) => {
         .filter((f) => !existing.has(`${f.name}:${f.size}:${f.lastModified}`))
         .map((file) => {
           const ext = canonical(extOf(file.name));
-          return { id: crypto.randomUUID(), file, ext, tool: toolFor(ext), status: "idle", progress: 0, stage: "" };
+          return { id: crypto.randomUUID(), file, ext, tool: toolFor(ext, get().focus), status: "idle", progress: 0, stage: "" };
         });
       if (fresh.length) set((s) => ({ jobs: [...s.jobs, ...fresh] }));
     },
@@ -192,6 +238,17 @@ export const useAi = create<State>((set, get) => {
       const denoise = { ...DEFAULT_DENOISE, ...preset.denoise };
       if (JSON.stringify(cutout) !== JSON.stringify(s.cutout)) set((st) => ({ cutout, jobs: st.jobs.map(reset("cutout")) }));
       if (JSON.stringify(denoise) !== JSON.stringify(s.denoise)) set((st) => ({ denoise, jobs: st.jobs.map(reset("denoise")) }));
+      change("upscale", { ...DEFAULT_UPSCALE, ...preset.upscale });
+      change("blur", { ...DEFAULT_BLUR, ...preset.blur });
+      // the model and language are the person's choice; a page only picks the output
+      change("transcribe", { format: preset.transcribe?.format ?? DEFAULT_TRANSCRIBE.format, translate: preset.transcribe?.translate ?? false });
+      // the older pages carry only the settings of their tool, which says which one they are about
+      const focus = preset.tool ?? (preset.denoise ? "denoise" : preset.cutout ? "cutout" : null);
+      set((st) => ({
+        focus,
+        // files waiting when the page changes follow it, if they fit
+        jobs: st.jobs.map((j) => (focus && j.tool !== focus && accepts(focus, j.ext) && j.status === "idle" && !j.result ? { ...j, tool: focus } : j)),
+      }));
     },
 
     runAll: () => {

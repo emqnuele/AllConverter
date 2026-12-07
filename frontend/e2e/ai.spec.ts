@@ -177,8 +177,8 @@ test("formats the browser cannot open are cleaned on the server", async ({ page 
 test("photos and recordings dropped together each get their own tool and save as one zip", async ({ page }) => {
   await page.goto("/ai");
   await addFiles(page, ["astronaut.jpg", "voice.wav"]);
-  await expect(page.getByText("Photos", { exact: true })).toBeVisible();
-  await expect(page.getByText("Audio and video", { exact: true })).toBeVisible();
+  // each tool in the batch gets its own settings, under its name
+  await expect(page.getByTestId("ai-group")).toHaveText(["Remove background", "Remove noise"]);
   await page.getByRole("radio", { name: "Strong" }).click();
   await page.getByRole("button", { name: "Start 2 files" }).click();
   await expect(page.getByTestId("ai-row").and(page.locator("[data-status=done]"))).toHaveCount(2, { timeout: 90_000 });
@@ -260,9 +260,9 @@ test("every page has a markdown copy, by address and by asking for it, and the c
 
 test("converter, compressor and home pages link to the AI tools for the same kind of file", async ({ request }) => {
   const links = async (path: string) => [...(await (await request.get(path)).text()).matchAll(/href="(\/ai[^"]*)"/g)].map((m) => m[1]);
-  expect(await links("/convert/heic-to-jpg")).toEqual(expect.arrayContaining(["/ai/remove-background", "/ai/white-background"]));
-  expect(await links("/convert/mov-to-mp4")).toEqual(expect.arrayContaining(["/ai/remove-noise-from-video", "/ai/remove-wind-noise"]));
-  expect(await links("/compress/wav")).toEqual(expect.arrayContaining(["/ai/remove-background-noise"]));
+  expect(await links("/convert/heic-to-jpg")).toEqual(expect.arrayContaining(["/ai/remove-background", "/ai/upscale-image", "/ai/blur-faces"]));
+  expect(await links("/convert/mov-to-mp4")).toEqual(expect.arrayContaining(["/ai/generate-subtitles", "/ai/remove-noise-from-video", "/ai/blur-faces-in-video"]));
+  expect(await links("/compress/wav")).toEqual(expect.arrayContaining(["/ai/transcribe-audio", "/ai/remove-background-noise"]));
   // documents have no AI tool of their own, so the page offers none beyond the site-wide list
   expect(await (await request.get("/convert/pdf-to-docx")).text()).not.toContain("Clean it up with AI");
   const home = await links("/");

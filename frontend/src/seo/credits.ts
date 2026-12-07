@@ -42,7 +42,12 @@ export const AI_CREDITS: LibraryCredit[] = [
   { name: "IS-Net (DIS)", url: "https://github.com/xuebinqin/DIS", license: "Apache-2.0", use: "Fast background removal" },
   { name: "BiRefNet", url: "https://github.com/ZhengPeng7/BiRefNet", license: "MIT", use: "Detailed background removal" },
   { name: "RNNoise", url: "https://github.com/xiph/rnnoise", license: "BSD-3-Clause", use: "Removing background noise from sound" },
-  { name: "Bergamot translator", url: "https://github.com/browsermt/bergamot-translator", license: "MPL-2.0", use: "Translating PDFs on your device" },
+  { name: "Bergamot translator", url: "https://github.com/browsermt/bergamot-translator", license: "MPL-2.0", use: "Translating PDFs and subtitles on your device" },
+  { name: "Whisper", url: "https://github.com/openai/whisper", license: "MIT", use: "Transcribing speech and generating subtitles" },
+  { name: "MI-GAN", url: "https://github.com/Picsart-AI-Research/MI-GAN", license: "MIT", use: "Erasing objects from photos" },
+  { name: "Real-ESRGAN", url: "https://github.com/xinntao/Real-ESRGAN", license: "BSD-3-Clause", use: "Upscaling images 2× and 4×" },
+  { name: "YuNet face detector", url: "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet", license: "MIT", use: "Finding faces to blur" },
+  { name: "LPD-YuNet plate detector", url: "https://github.com/opencv/opencv_zoo/tree/main/models/license_plate_detection_yunet", license: "Apache-2.0", use: "Finding licence plates to blur" },
 ];
 
 export const LIBRARY_CREDITS: LibraryCredit[] = [
@@ -55,6 +60,13 @@ export const LIBRARY_CREDITS: LibraryCredit[] = [
   { name: "heic-to", url: "https://github.com/hoppergee/heic-to", license: "LGPL-3.0", use: "Opening HEIC photos" },
   { name: "SheetJS", url: "https://sheetjs.com", license: "Apache-2.0", use: "Spreadsheets" },
   { name: "Mammoth", url: "https://github.com/mwilliamson/mammoth.js", license: "BSD-2-Clause", use: "Reading Word files" },
+  { name: "libarchive.js", url: "https://github.com/nika-begiashvili/libarchivejs", license: "MIT", use: "Opening ZIP, RAR, 7z and TAR archives (libarchive, BSD-2-Clause)" },
+  { name: "fflate", url: "https://github.com/101arrowz/fflate", license: "MIT", use: "Writing ZIP and gzip files" },
+  { name: "LibRaw", url: "https://www.libraw.org", license: "LGPL-2.1 / CDDL-1.0", use: "Opening RAW photos (DNG, CR2, NEF, ARW)" },
+  { name: "VTracer", url: "https://github.com/visioncortex/vtracer", license: "MIT", use: "Turning pictures into SVG" },
+  { name: "fonteditor-core", url: "https://github.com/kekee000/fonteditor-core", license: "MIT", use: "Converting TTF, OTF and WOFF fonts" },
+  { name: "woff2-encoder", url: "https://github.com/itskyedo/woff2-encoder", license: "MIT", use: "WOFF2 fonts (Google's woff2, MIT)" },
+  { name: "Calibre", url: "https://calibre-ebook.com", license: "GPL-3.0", use: "Converting ebooks on the server" },
   { name: "yaml", url: "https://github.com/eemeli/yaml", license: "ISC", use: "Reading and writing YAML" },
   { name: "React", url: "https://react.dev", license: "MIT", use: "The interface" },
   { name: "Motion", url: "https://motion.dev", license: "MIT", use: "Animations" },

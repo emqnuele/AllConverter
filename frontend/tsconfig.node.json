@@ -17,6 +17,7 @@
     "tsBuildInfoFile": "./node_modules/.tmp/node.tsbuildinfo"
   },
   "include": [
-    "vite.config.ts"
+    "vite.config.ts",
+    "plugins"
   ]
 }
