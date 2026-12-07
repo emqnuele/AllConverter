@@ -84,6 +84,17 @@ async function runLocal(engine: Exclude<Engine, "server">, file: File, target: s
       return pools.archive.run((api) => api.convert(file, src, target as ArchiveTarget, opts.password ?? null, cb), signal);
     case "vector":
       return pools.vector.run((api) => api.convert(file, src, opts, cb), signal);
+    case "ocr": {
+      const { defaultOcrLangs, prepareForOcr, recognize } = await import("./ocr");
+      progress(0.02, "opening");
+      const input = src === "png" || src === "jpg" || src === "webp" || src === "bmp" || src === "gif" || src === "avif" ? file : (await runLocal("image", file, "png", {}, () => {}, signal)).blob;
+      const bitmap = await prepareForOcr(input);
+      const langs = opts.lang ? opts.lang.split("+") : defaultOcrLangs();
+      const r = await recognize(bitmap, langs, (p, stage) => progress(0.05 + 0.9 * (stage === "reading" ? 0.3 + 0.7 * p : 0.3 * p), stage));
+      bitmap.close();
+      if (!r.text) throw new Error("No text was found in this picture.");
+      return { blob: new Blob([r.text + "\n"], { type: "text/plain;charset=utf-8" }) };
+    }
     case "dom": {
       const dom = await import("./dom");
       if (src === "html") return { blob: await dom.htmlToText(file, target as "md" | "txt", progress) };

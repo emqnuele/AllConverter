@@ -353,8 +353,7 @@ export const PDF_TOOLS: PdfTool[] = [
     task: "make a scanned PDF searchable",
     verb: "OCR",
     why: "Make scanned PDFs searchable and let you select and copy their text.",
-    how: "Only the pages that are pictures of text are read, by Tesseract on the server. Pages that already have real text are left alone, since their text is exact. On the scanned pages an invisible text layer is laid over the words, so every page looks exactly as before but can be searched and copied. The file is deleted right after.",
-    server: true,
+    how: "Only the pages that are pictures of text are read, by Tesseract running in your browser in 22 languages, from English and Italian to Russian, Arabic, Chinese and Japanese. Pages that already have real text are left alone, since their text is exact. On the scanned pages an invisible text layer is laid over the words, so every page looks exactly as before but can be searched and copied. The document is never uploaded.",
   },
   {
     id: "compare",

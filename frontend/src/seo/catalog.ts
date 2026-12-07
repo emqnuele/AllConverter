@@ -56,6 +56,8 @@ export const PAIRS: Pair[] = [
   { from: "pdf", to: "jpg", why: "Turn each page of a PDF into an image for slides, chats or social posts." },
   { from: "pdf", to: "png", why: "Lossless page images, sharp enough for text and diagrams." },
   { from: "pdf", to: "txt", why: "Get the plain text out of a PDF, in reading order, to search, quote or reuse it." },
+  { from: "jpg", to: "txt", why: "Copy the text out of a photo of a page, a sign or a receipt instead of typing it again." },
+  { from: "png", to: "txt", why: "Get the words out of a screenshot, even ones the app wouldn't let you select." },
   { from: "pdf", to: "md", why: "Markdown keeps headings and lists from a PDF, ready for notes apps, wikis and AI tools." },
   { from: "md", to: "pdf", why: "Turn notes or a README into a clean, printable document." },
   { from: "html", to: "pdf", why: "Save a web page or an HTML export as a PDF that keeps its formatting." },
@@ -352,6 +354,12 @@ function familyFaq(p: Pair): Faq[] {
     return [
       { q: "Will the PSD have a real layer?", a: "Yes. The picture is saved as an unlocked layer, not a locked background, so transparency is kept and it can be moved, masked and blended straight away. The file also carries the merged picture, so previews in Finder, Explorer and Bridge show it." },
       { q: "Which apps open it?", a: "Every version of Photoshop, Photopea, GIMP, Affinity Photo, Krita and Pixelmator. To get a PSD with several layers, such as the photo, a text and a logo kept apart, build it in the image editor and save it as PSD, layered." },
+    ];
+  if (p.to === "txt" && categoryOf(p.from) === "image")
+    return [
+      { q: "How is the text read?", a: "Tesseract, the open source text recognition engine, runs in your browser. Small pictures are enlarged first, since it reads best when letters are about 30 pixels tall. Pick the languages of the text under the options: the right ones make a large difference." },
+      { q: "Which languages can it read?", a: "22: English, Italian, Spanish, French, German, Portuguese, Dutch, Polish, Czech, Romanian, Swedish, Turkish, Greek, Russian, Ukrainian, Arabic, Hindi, Vietnamese, Chinese, Japanese and Korean. Each is downloaded once, about 2 MB, and the picture is never uploaded." },
+      { q: "Does it read handwriting?", a: "Neat block letters often work. Joined-up handwriting is beyond Tesseract; printed and typed text, screenshots and photos of pages read best." },
     ];
   if (p.from === "psd")
     return [

@@ -1,5 +1,6 @@
+import { defaultOcrLangs, OCR_LANGS } from "@/engine/ocr";
 import { ArrowDownUp, Camera, Copy, Download, Languages, Sparkles } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   LANGUAGES,
   detectLanguage,
@@ -15,19 +16,13 @@ import {
 } from "@/engine/browserAi";
 import { canKeepLayout, translatePdfLayout } from "@/engine/pdfTranslate";
 import { pdfParagraphs } from "@/engine/pdf";
-import { convertOnServer } from "@/engine/server";
 import { download } from "@/lib/format";
-import { useStore } from "@/state/store";
 import Select from "../../ui/Select";
 import { useStudio } from "../studio";
 import { Apply, Choice, Note, Row, Stack, Switch } from "./ui";
 
 const ScanDialog = lazy(() => import("../ScanDialog"));
 const CompareDialog = lazy(() => import("../CompareDialog"));
-
-function ServerOff() {
-  return <Note tone="bad">This tool needs the server, which is turned off in settings.</Note>;
-}
 
 export function PptxPanel() {
   const s = useStudio();
@@ -118,66 +113,44 @@ export function ScanPanel() {
 
 export function OcrPanel() {
   const s = useStudio();
-  const installed = useStore((x) => x.caps?.ocr_languages);
-  const operations = useStore((x) => x.caps?.operations.pdf);
-  const options = useMemo(() => (installed?.length ? installed : ["eng"]), [installed]);
-  const [langs, setLangs] = useState<string[]>(() => [options.includes("eng") ? "eng" : options[0]!]);
-  if (!s.allowServer) return <ServerOff />;
-  // the server only offers ocr where tesseract is installed
-  if (operations && !operations.includes("ocr")) return <Note tone="bad">Text recognition isn't available on this server right now, so scanned pages can't be made searchable here.</Note>;
+  const [langs, setLangs] = useState<string[]>(() => defaultOcrLangs());
+  const [force, setForce] = useState(false);
   const toggle = (l: string) => setLangs((cur) => (cur.includes(l) ? (cur.length > 1 ? cur.filter((x) => x !== l) : cur) : [...cur, l].slice(-3)));
   return (
     <>
-      <Stack label="Languages in the document" hint="Pick up to three. The right language makes recognition much more accurate.">
+      <Stack label="Languages in the document" hint="Pick up to three. The right language makes recognition much more accurate; each is downloaded once.">
         <div className="flex flex-wrap gap-1.5">
-          {options.map((l) => (
+          {OCR_LANGS.map((l) => (
             <button
-              key={l}
+              key={l.code}
               type="button"
-              aria-pressed={langs.includes(l)}
-              onClick={() => toggle(l)}
-              className={`press rounded-lg border px-2.5 py-1 text-[0.78rem] font-medium ${langs.includes(l) ? "border-accent bg-accent-soft text-accent" : "border-line text-ink-2 hover:border-faint"}`}
+              aria-pressed={langs.includes(l.code)}
+              onClick={() => toggle(l.code)}
+              className={`press rounded-lg border px-2.5 py-1 text-[0.78rem] font-medium ${langs.includes(l.code) ? "border-accent bg-accent-soft text-accent" : "border-line text-ink-2 hover:border-faint"}`}
             >
-              {TESS_NAME[l] ?? l}
+              {l.name}
             </button>
           ))}
         </div>
       </Stack>
+      <Switch label="Read every page" hint="Also pages that already have text, such as a scan with a poor text layer" checked={force} onChange={setForce} />
       <Apply
         onClick={() =>
           s.run("Recognising text", async ({ progress }) => {
             const doc = await s.assemble();
-            const r = await convertOnServer(doc, `${s.baseName}.pdf`, "pdf", "ocr", { lang: langs.join("+") }, progress);
-            return { kind: "pdf", blob: r.blob, note: "Text is now searchable and can be copied" };
+            const { ocrPdf } = await import("@/engine/pdfOcr");
+            const r = await ocrPdf(doc, langs, (p) => progress(p), force);
+            const pages = `${r.read} page${r.read === 1 ? "" : "s"}`;
+            return { kind: "pdf", blob: r.blob, note: r.words ? `Text found on ${pages} is now searchable and can be copied` : `No text was found on ${pages}` };
           })
         }
       >
         Make searchable
       </Apply>
-      <Note>Only scanned pages are read, by Tesseract on the server; pages with real text stay as they are. Nothing changes how the pages look. The file is deleted right after.</Note>
+      <Note>Tesseract reads the scanned pages on your device, so the document is not uploaded. An invisible layer of text is laid over each page; nothing changes how the pages look.</Note>
     </>
   );
 }
-
-const TESS_NAME: Record<string, string> = {
-  eng: "English",
-  ita: "Italian",
-  deu: "German",
-  fra: "French",
-  spa: "Spanish",
-  por: "Portuguese",
-  nld: "Dutch",
-  pol: "Polish",
-  rus: "Russian",
-  ukr: "Ukrainian",
-  tur: "Turkish",
-  ara: "Arabic",
-  chi_sim: "Chinese (Simplified)",
-  chi_tra: "Chinese (Traditional)",
-  jpn: "Japanese",
-  kor: "Korean",
-  hin: "Hindi",
-};
 
 export function ComparePanel() {
   const s = useStudio();
