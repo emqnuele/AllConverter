@@ -8,6 +8,7 @@ import { PDF_PAGES, findPdfTool, pdfToolPath, type PdfTool } from "./pdf";
 import { IMAGE_PAGES, findImagePage, imagePath, type ImagePage } from "./image";
 import { VIDEO_PAGES, findVideoPage, videoPath, type VideoPage } from "./video";
 import { MOCKUP_PAGES, findMockupPage, mockupPath, type MockupPage } from "./mockup";
+import { LEGAL, LEGAL_UPDATED_ISO, findLegal, type LegalDoc } from "./legal";
 
 export const SITE_URL = "https://allconverter.emqnuele.dev";
 export const SITE_NAME = "AllConverter";
@@ -88,6 +89,7 @@ export type Route =
   | { kind: "mockup"; page: MockupPage | null }
   | { kind: "tools" }
   | { kind: "credits" }
+  | { kind: "legal"; doc: LegalDoc }
   | { kind: "notfound" };
 
 export function parseRoute(path: string): Route {
@@ -101,6 +103,8 @@ export function parseRoute(path: string): Route {
   }
   if (clean === "/tools") return { kind: "tools" };
   if (clean === "/credits") return { kind: "credits" };
+  const legal = findLegal(clean);
+  if (legal) return { kind: "legal", doc: legal };
   if (clean === "/mockup") return { kind: "mockup", page: null };
   const mk = /^\/mockup\/([a-z0-9-]+)$/.exec(clean);
   if (mk) {
@@ -144,6 +148,7 @@ export function routePath(r: Route): string {
   if (r.kind === "video") return videoPath(r.page);
   if (r.kind === "tools") return "/tools";
   if (r.kind === "credits") return "/credits";
+  if (r.kind === "legal") return r.doc.path;
   if (r.kind === "mockup") return mockupPath(r.page);
   return r.kind === "home" ? "/" : r.kind === "pair" ? pairPath(r.pair) : "/404";
 }
@@ -622,6 +627,8 @@ export function metaFor(r: Route): PageMeta {
         lede: "The 3D models, AI models, libraries and fonts AllConverter is built with, and the people who made them.",
         faq: [],
       };
+    case "legal":
+      return { title: r.doc.title, description: r.doc.description, path: r.doc.path, h1: r.doc.h1, lede: r.doc.lede, faq: [] };
     case "pair": {
       const p = r.pair;
       const from = name(p.from);
@@ -739,7 +746,7 @@ export function jsonLd(r: Route): object[] {
   ];
   if (r.kind === "notfound") return [{ "@context": "https://schema.org", "@graph": graph }];
 
-  const isTool = r.kind !== "tools" && r.kind !== "credits";
+  const isTool = r.kind !== "tools" && r.kind !== "credits" && r.kind !== "legal";
   const page: Record<string, unknown> = {
     "@type": r.kind === "tools" ? "CollectionPage" : "WebPage",
     "@id": pageId,
@@ -755,6 +762,7 @@ export function jsonLd(r: Route): object[] {
     encoding: { "@type": "MediaObject", encodingFormat: "text/markdown", contentUrl: SITE_URL + markdownPath(m.path) },
   };
   if (isTool) page.mainEntity = { "@id": appId };
+  if (r.kind === "legal") page.dateModified = LEGAL_UPDATED_ISO;
   graph.push(page);
 
   if (isTool) {
@@ -930,4 +938,6 @@ export const ALL_ROUTES: Route[] = [
   ...MOCKUP_PAGES.map((page) => ({ kind: "mockup" as const, page })),
   { kind: "tools" },
   { kind: "credits" },
+  { kind: "legal", doc: LEGAL.privacy },
+  { kind: "legal", doc: LEGAL.terms },
   ...PAIRS.map((pair) => ({ kind: "pair" as const, pair }))];
