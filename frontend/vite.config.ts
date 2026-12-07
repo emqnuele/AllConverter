@@ -17,6 +17,8 @@ export default defineConfig(({ isSsrBuild, command }) => ({
         injectRegister: "script-defer",
         manifest: false,
         workbox: {
+          // receives files from the system share sheet (see share_target in the manifest)
+          importScripts: ["/share-target.js"],
           // the app shell is precached; codecs and pdf data are cached the first time they are used
           globPatterns: ["assets/index-*.{js,css}", "assets/*.woff2", "*.{svg,png,webmanifest}"],
           globIgnores: ["__test__/**", "og-image.png"],

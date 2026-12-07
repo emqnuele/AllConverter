@@ -1,4 +1,5 @@
 import * as Comlink from "comlink";
+import ShareButton from "../ShareButton";
 import { ArrowLeft, ArrowLeftRight, Check, Cloud, Download, Lock, LockOpen, Plus, ShieldAlert, Undo2, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
@@ -411,6 +412,7 @@ export default function PdfStudio({ dragging, inbox, onInboxTaken, initialTool }
                           </div>
                         </div>
                         <div className="mt-3 flex gap-2">
+                          <ShareButton blob={shown.blob} name={shown.name} className="press flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line text-ink-2 hover:border-faint hover:text-ink" />
                           <button type="button" onClick={() => download(shown.blob, shown.name)} className="press flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-ink text-[0.82rem] font-medium text-canvas hover:opacity-90">
                             <Download className="h-3.5 w-3.5" /> Download
                           </button>

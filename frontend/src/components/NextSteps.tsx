@@ -10,6 +10,7 @@ import { isStudioImage, useImageStudio } from "@/state/imageStudio";
 import { usePdfInbox } from "@/state/inbox";
 import { useMockupLaunch } from "@/state/mockupLaunch";
 import { useStore } from "@/state/store";
+import ShareButton from "./ShareButton";
 import { isEditableMedia, useVideoStudio } from "@/state/videoStudio";
 
 export type StepFrom = "convert" | "compress" | "ai" | "image" | "video" | "mockup";
@@ -127,7 +128,14 @@ export default function NextSteps({ blob, name, from, onSave }: { blob: Blob; na
       Save
     </button>
   );
-  if (!steps.length) return save ?? null;
+  const share = <ShareButton blob={blob} name={name} onSave={onSave} />;
+  if (!steps.length)
+    return (
+      <div className="flex shrink-0 items-center gap-1.5">
+        {share}
+        {save}
+      </div>
+    );
   const moveFocus = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
     const at = items.indexOf(document.activeElement as HTMLButtonElement);
@@ -151,7 +159,9 @@ export default function NextSteps({ blob, name, from, onSave }: { blob: Blob; na
     title: "Open in another tool",
   };
   return (
-    <div ref={box} className="relative flex shrink-0">
+    <div className="flex shrink-0 items-center gap-1.5">
+      {share}
+      <div ref={box} className="relative flex shrink-0">
       {save ? (
         <>
           {save}
@@ -206,6 +216,7 @@ export default function NextSteps({ blob, name, from, onSave }: { blob: Blob; na
         </AnimatePresence>,
         document.body,
       )}
+      </div>
     </div>
   );
 }
