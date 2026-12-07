@@ -101,10 +101,9 @@ function compact(t: Cell[][]): Cell[][] {
 }
 
 export async function pdfToWorkbook(file: Blob, opts: { oneSheet: boolean }, progress: (p: number) => void): Promise<Blob> {
-  const XLSX = await import("xlsx");
   const doc = await openPdf(file);
   try {
-    const wb = XLSX.utils.book_new();
+    const sheets: { name: string; rows: Cell[][]; cols: { wch: number }[] }[] = [];
     const all: Cell[][] = [];
     let words = 0;
     for (let p = 1; p <= doc.numPages; p++) {
@@ -112,21 +111,14 @@ export async function pdfToWorkbook(file: Blob, opts: { oneSheet: boolean }, pro
       words += page.words.length;
       const table = compact(tableOf(page.words, page.width));
       if (opts.oneSheet) all.push(...table, []);
-      else if (table.length) {
-        const sheet = XLSX.utils.aoa_to_sheet(table);
-        sheet["!cols"] = widths(table);
-        XLSX.utils.book_append_sheet(wb, sheet, `Page ${p}`);
-      }
+      else if (table.length) sheets.push({ name: `Page ${p}`, rows: table, cols: widths(table) });
       progress(p / doc.numPages);
     }
     if (!words) throw new Error("This PDF has no text to read, it is probably a scan. Run OCR on it first, then convert it.");
-    if (opts.oneSheet) {
-      const sheet = XLSX.utils.aoa_to_sheet(all);
-      sheet["!cols"] = widths(all);
-      XLSX.utils.book_append_sheet(wb, sheet, "Tables");
-    }
-    const out = XLSX.write(wb, { type: "array", bookType: "xlsx", compression: true }) as ArrayBuffer;
-    return new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    if (opts.oneSheet) sheets.push({ name: "Tables", rows: all, cols: widths(all) });
+    // sheetjs lives in the office worker; importing it here too would ship a second copy
+    const { pools } = await import("./index");
+    return await pools.office.run((api) => api.workbook(sheets));
   } finally {
     await closePdf(doc);
   }

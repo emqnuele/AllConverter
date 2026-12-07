@@ -28,8 +28,9 @@ export async function addMedia(file: File): Promise<Media> {
   const id = `m${Date.now().toString(36)}${(seq++).toString(36)}`;
   let src: Blob = file;
   if (/\.(heic|heif)$/i.test(file.name) || /heic|heif/.test(file.type)) {
-    const { heicTo } = await import("heic-to/csp");
-    src = await heicTo({ blob: file, type: "image/png" });
+    // libheif lives in the image worker; importing it here too would ship a second copy
+    const { pools } = await import("../index");
+    src = await pools.image.run((api) => api.preview(file, "heic"));
   }
   const url = URL.createObjectURL(src);
   let m: Media;

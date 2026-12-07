@@ -191,6 +191,19 @@ const api = {
     progress(1, "done");
     return { blob };
   },
+
+  /** Writes rows into an xlsx here, so the page never loads its own copy of SheetJS. */
+  async workbook(sheets: { name: string; rows: unknown[][]; cols?: { wch: number }[] }[]): Promise<Blob> {
+    const XLSX = await xlsx();
+    const wb = XLSX.utils.book_new();
+    for (const s of sheets) {
+      const sheet = XLSX.utils.aoa_to_sheet(s.rows);
+      if (s.cols) sheet["!cols"] = s.cols;
+      XLSX.utils.book_append_sheet(wb, sheet, s.name);
+    }
+    const out = XLSX.write(wb, { type: "array", bookType: "xlsx", compression: true }) as ArrayBuffer;
+    return new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  },
 };
 
 export type OfficeWorkerApi = typeof api;
