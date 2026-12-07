@@ -65,6 +65,11 @@ export default function Footer() {
                   Source code
                 </a>
               </li>
+              <li>
+                <a href="https://emanuelefaraci.com" target="_blank" rel="noopener" className={link}>
+                  Made by emqnuele
+                </a>
+              </li>
             </Column>
           </div>
         </div>
