@@ -69,7 +69,7 @@ export const DEFAULT_BG: Background = {
 /** a sensible size for each kind of device on a 16:9 canvas */
 function defaultSize(device: string): number {
   const m = modelDef(device);
-  if (m?.group === "Mac") return 0.95;
+  if (m?.group === "Mac" || m?.group === "Display") return 0.95;
   if (m?.group === "iPad") return 0.78;
   if (m?.group === "Watch") return 0.5;
   if (m) return 0.78;

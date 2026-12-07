@@ -21,6 +21,7 @@ import {
   Monitor,
   Moon,
   Palette,
+  PanelsTopLeft,
   Plus,
   RectangleHorizontal,
   RectangleVertical,
@@ -47,6 +48,8 @@ import { shaderDef } from "@/engine/mockup/render";
 import type { Background, Item, LightKind, OverlayId, ShaderFill, ShadowKind, Slide, TextItem, Watermark } from "@/engine/mockup/types";
 import { FONTS, type FontId } from "@/engine/fonts";
 import { activeSlide, useMockup } from "@/state/mockupStudio";
+import { Link } from "@/lib/router";
+import { CC_BY, modelCredit } from "@/seo/credits";
 import Toggle from "../ui/Toggle";
 import { Adjust, Grid, Group, IconSeg, IconToggle, Knob, Popover, Tile, degs, pct } from "./kit";
 import { crossfade } from "./motion";
@@ -106,8 +109,9 @@ const SHELVES: { id: Shelf; label: string; icon: LucideIcon }[] = [
   { id: "iPhone", label: "Phones", icon: Smartphone },
   { id: "iPad", label: "Tablets", icon: Tablet },
   { id: "Mac", label: "Laptops", icon: Laptop },
+  { id: "Display", label: "Displays", icon: Monitor },
   { id: "Watch", label: "Watches", icon: Watch },
-  { id: "screens", label: "Screens", icon: Monitor },
+  { id: "screens", label: "Screens", icon: PanelsTopLeft },
 ];
 const FRAME_ICON: Record<string, LucideIcon> = { screenshot: ImageIcon, browser: Globe, window: AppWindow };
 
@@ -157,7 +161,7 @@ function DeviceGallery({ item, slide, onPick }: { item: Item; slide: Slide; onPi
                   <span className="block text-[0.66rem] text-faint">{failed ? "Not installed yet" : c.sub}</span>
                 </span>
                 <span className="block aspect-[4/3]">
-                  <Thumb slide={deviceSlide(slide, item, { device: c.id, variant, landscape: false, rx: 0, ry: 0, rotate: 0, shadow: "hug" }, { size: c.shelf === "Mac" ? 0.95 : 0.82 })} height={110} />
+                  <Thumb slide={deviceSlide(slide, item, { device: c.id, variant, landscape: false, rx: 0, ry: 0, rotate: 0, shadow: "hug" }, { size: c.shelf === "Mac" || c.shelf === "Display" ? 0.95 : 0.82 })} height={110} />
                 </span>
               </button>
             );
@@ -190,6 +194,7 @@ export function DeviceTab({ onPick }: { onPick(): void }) {
   const set = (p: Partial<Item>, key?: string) => setItem(item.id, p, key);
   const k = (n: string) => `${n}-${item.id}`;
   const model = modelDef(item.device);
+  const credit = model && modelCredit(model.id);
   const frame = frameDef(item.device);
   const media = getMedia(item.media);
   const variants = model?.variants ?? frame?.variants ?? [];
@@ -331,16 +336,20 @@ export function DeviceTab({ onPick }: { onPick(): void }) {
         <Knob label="Opacity" min={0} max={1} value={item.opacity} onChange={(v) => set({ opacity: v }, k("opacity"))} format={pct} reset={1} />
       </Group>
 
-      {model && (
+      {credit && (
         <p className="px-4 pt-2 text-[0.66rem] leading-snug text-faint">
           3D model{" "}
-          <a href={model.credit.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink-2">
-            {model.credit.title}
+          <a href={credit.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink-2">
+            {credit.title}
           </a>{" "}
-          by {model.credit.author},{" "}
-          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink-2">
-            CC BY 4.0
+          by {credit.author},{" "}
+          <a href={CC_BY.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink-2">
+            {CC_BY.name}
           </a>
+          , modified.{" "}
+          <Link href="/credits" className="underline underline-offset-2 hover:text-ink-2">
+            Credits
+          </Link>
         </p>
       )}
     </div>

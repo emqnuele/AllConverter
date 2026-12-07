@@ -6,14 +6,13 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import type { Variant } from "./frames";
 import { ShapeKit, type ShapeRender } from "./shape3d";
 
-export type ModelGroup = "iPhone" | "iPad" | "Mac" | "Watch";
+export type ModelGroup = "iPhone" | "iPad" | "Mac" | "Display" | "Watch";
 
 export interface ModelDef {
   id: string;
   label: string;
   group: ModelGroup;
   url: string;
-  credit: { title: string; author: string; url: string };
   /** names of the meshes or materials that make up the lit display */
   screen: string[];
   /** materials that take the variant's colour */
@@ -39,7 +38,6 @@ export const MODELS: ModelDef[] = [
     label: "iPhone 17 Pro Max",
     group: "iPhone",
     url: "/devices/iphone-17-pro-max.glb",
-    credit: { title: "iPhone 17 Pro Max", author: "MajdyModels", url: "https://sketchfab.com/3d-models/iphone-17-pro-max-87fc1df741384124a8ce0226d2b2058d" },
     screen: ["screen.001"],
     body: [],
     orient: [0, 90, 0],
@@ -51,7 +49,6 @@ export const MODELS: ModelDef[] = [
     label: "iPhone 15 Pro Max",
     group: "iPhone",
     url: "/devices/iphone-15-pro-max.glb",
-    credit: { title: "Apple iPhone 15 Pro Max Black", author: "polyman", url: "https://sketchfab.com/3d-models/apple-iphone-15-pro-max-black-df17520841214c1792fb8a44c6783ee7" },
     screen: ["xXDHkMplTIDAXLN"],
     body: [],
     orient: [0, 180, 0],
@@ -63,7 +60,6 @@ export const MODELS: ModelDef[] = [
     label: "iPhone 13 Pro Max",
     group: "iPhone",
     url: "/devices/iphone-13-pro-max.glb",
-    credit: { title: "Apple iPhone 13 Pro Max", author: "DatSketch", url: "https://sketchfab.com/3d-models/apple-iphone-13-pro-max-4328dea00e47497dbeac73c556121bc9" },
     screen: ["Wallpaper"],
     body: [],
     hide: ["Screen_Glass"],
@@ -76,7 +72,6 @@ export const MODELS: ModelDef[] = [
     label: "iPad mini",
     group: "iPad",
     url: "/devices/ipad-mini.glb",
-    credit: { title: "IPad Mini 6 2021", author: "DatSketch", url: "https://sketchfab.com/3d-models/ipad-mini-6-2021-f363c2b1c74a462588db184bd4fb024e" },
     screen: ["Screen"],
     body: [],
     orient: [0, 180, 0],
@@ -88,7 +83,6 @@ export const MODELS: ModelDef[] = [
     label: "MacBook Pro 14 OLED",
     group: "Mac",
     url: "/devices/macbook-pro.glb",
-    credit: { title: "MacBook Pro PROLED XDR", author: "Ranguel", url: "https://sketchfab.com/3d-models/macbook-pro-proled-xdr-3e67c4dc4c124d94a33489f844584d08" },
     screen: ["OLED"],
     body: [],
     // the model ships a nano-texture and a plain glass layer, both dark; the studio lays its own glass
@@ -102,7 +96,6 @@ export const MODELS: ModelDef[] = [
     label: "MacBook Pro 16",
     group: "Mac",
     url: "/devices/macbook-pro-16.glb",
-    credit: { title: "macbook pro M3 16 inch 2024", author: "jackbaeten", url: "https://sketchfab.com/3d-models/macbook-pro-m3-16-inch-2024-8e34fc2b303144f78490007d91ff57c4" },
     screen: ["Object_123"],
     body: [],
     hide: ["Object_117"],
@@ -115,7 +108,6 @@ export const MODELS: ModelDef[] = [
     label: "MacBook Air",
     group: "Mac",
     url: "/devices/macbook-air.glb",
-    credit: { title: "Macbook Air", author: "Jakob", url: "https://sketchfab.com/3d-models/macbook-air-5d42afbf23314921aed849ef7afc863c" },
     screen: ["Object_44"],
     body: [],
     matte: ["Material.003", "screen_black.001"],
@@ -125,11 +117,24 @@ export const MODELS: ModelDef[] = [
     variants: [ORIGINAL],
   },
   {
+    id: "pro-display-xdr",
+    label: "Pro Display XDR",
+    group: "Display",
+    url: "/devices/pro-display-xdr.glb",
+    // split out of the front glass by scripts/prep-pro-display.mjs
+    screen: ["Screen"],
+    body: [],
+    // the glass runs edge to edge; the real panel leaves a thin black border
+    inset: [0.0146, 0.0242, 0.0146, 0.0242],
+    orient: [0, -90, 0],
+    turns: false,
+    variants: [ORIGINAL],
+  },
+  {
     id: "apple-watch",
     label: "Apple Watch",
     group: "Watch",
     url: "/devices/apple-watch.glb",
-    credit: { title: "Apple Watch Series 7 - Free Watch-Face SDC", author: "SDC PERFORMANCE", url: "https://sketchfab.com/3d-models/apple-watch-series-7-free-watch-face-sdctm-cf15ecbf159f42a28df5e56bdfa666bb" },
     screen: ["Object_27"],
     body: [],
     orient: [30, 0, 0],
@@ -138,7 +143,7 @@ export const MODELS: ModelDef[] = [
   },
 ];
 
-export const MODEL_GROUPS: ModelGroup[] = ["iPhone", "iPad", "Mac", "Watch"];
+export const MODEL_GROUPS: ModelGroup[] = ["iPhone", "iPad", "Mac", "Display", "Watch"];
 export const modelDef = (id: string): ModelDef | undefined => MODELS.find((m) => m.id === id);
 
 /** a loaded model, centred, with its display ready to take a picture */
