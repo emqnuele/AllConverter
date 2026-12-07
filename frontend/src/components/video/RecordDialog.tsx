@@ -20,6 +20,80 @@ const MIMES = ["video/mp4;codecs=avc1,mp4a.40.2", "video/mp4", "video/webm;codec
 
 type Caps = MediaTrackCapabilities & { zoom?: { min: number; max: number; step: number }; focusMode?: string[] };
 
+const errName = (e: unknown) => (e instanceof DOMException || e instanceof Error ? e.name : "");
+
+function captureError(e: unknown): string {
+  switch (errName(e)) {
+    case "NotAllowedError":
+    case "SecurityError":
+      return "Camera access is blocked for this site. Allow the camera and microphone from the icon in the address bar, then try again.";
+    case "NotFoundError":
+      return "No camera was found. Connect one, then try again.";
+    case "NotReadableError":
+    case "AbortError":
+      return "The camera is busy in another app or tab. Close it there, then try again.";
+    case "OverconstrainedError":
+      return "That camera is no longer connected. Switched back to the default camera.";
+    default:
+      return "The camera could not be opened. Try again, or pick another camera.";
+  }
+}
+
+const SEGMENTS = 16;
+
+/** a live level for the microphone, drawn straight to the dom so it never re-renders the dialog */
+function MicMeter({ stream, off }: { stream: MediaStream | null; off: boolean }) {
+  const bars = useRef<HTMLDivElement>(null);
+  const track = stream?.getAudioTracks()[0];
+
+  useEffect(() => {
+    const el = bars.current;
+    if (!el || !stream || !track) return;
+    const ctx = new AudioContext();
+    const source = ctx.createMediaStreamSource(new MediaStream([track]));
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    analyser.smoothingTimeConstant = 0.2;
+    source.connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    const cells = Array.from(el.children) as HTMLElement[];
+    let level = 0;
+    let raf = 0;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      analyser.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (const v of buf) sum += v * v;
+      const db = 20 * Math.log10(Math.sqrt(sum / buf.length) || 1e-8);
+      // -60 dB reads as silence, -6 dB as full; fast attack and slow release like a hardware meter
+      const target = Math.min(1, Math.max(0, (db + 60) / 54));
+      level = target > level ? target : level + (target - level) * 0.12;
+      const lit = Math.round(level * SEGMENTS);
+      for (let i = 0; i < cells.length; i++) cells[i].dataset.on = i < lit ? (i >= SEGMENTS - 2 ? "hot" : "on") : "";
+    };
+    // the dialog opened from a click, so the context may start; resume covers browsers that start it suspended
+    void ctx.resume().catch(() => {});
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      source.disconnect();
+      void ctx.close();
+      for (const c of cells) c.dataset.on = "";
+    };
+  }, [stream, track]);
+
+  return (
+    <div className="flex items-center gap-2 pl-[1.375rem] text-[0.72rem] text-faint">
+      <div ref={bars} aria-hidden className="flex h-2.5 flex-1 items-stretch gap-[3px]">
+        {Array.from({ length: SEGMENTS }, (_, i) => (
+          <span key={i} className="flex-1 rounded-[2px] bg-line transition-colors duration-75 data-[on=hot]:bg-bad data-[on=on]:bg-accent" />
+        ))}
+      </div>
+      <span className="w-24 shrink-0 text-right">{off ? "No microphone" : track ? "Microphone level" : "Waiting for mic"}</span>
+    </div>
+  );
+}
+
 export default function RecordDialog({ open, canAppend, onClose, onDone }: { open: boolean; canAppend: boolean; onClose(): void; onDone(file: File, append: boolean, look: LiveLook | null): void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -35,6 +109,8 @@ export default function RecordDialog({ open, canAppend, onClose, onDone }: { ope
   const [mirror, setMirror] = useState(true);
   const [append, setAppend] = useState(canAppend);
   const [error, setError] = useState<string | null>(null);
+  const [noMic, setNoMic] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [caps, setCaps] = useState<Caps | null>(null);
@@ -60,8 +136,24 @@ export default function RecordDialog({ open, canAppend, onClose, onDone }: { ope
     let live = true;
     let got: MediaStream | null = null;
     setError(null);
-    void navigator.mediaDevices
-      ?.getUserMedia({ video: cam ? { deviceId: { exact: cam } } : { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: mic ? { deviceId: { exact: mic } } : true })
+    setNoMic(false);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError("This browser can't record from a camera.");
+      return;
+    }
+    const videoWanted: MediaTrackConstraints = cam ? { deviceId: { exact: cam } } : { width: { ideal: 1920 }, height: { ideal: 1080 } };
+    const open_ = async () => {
+      try {
+        return await navigator.mediaDevices.getUserMedia({ video: videoWanted, audio: mic ? { deviceId: { exact: mic } } : true });
+      } catch (e) {
+        // a denied prompt covers both devices; anything else may be only the microphone, so a silent clip still beats none
+        if (errName(e) === "NotAllowedError" || errName(e) === "SecurityError") throw e;
+        const s = await navigator.mediaDevices.getUserMedia({ video: videoWanted });
+        if (live) setNoMic(true);
+        return s;
+      }
+    };
+    void open_()
       .then(async (s) => {
         if (!live) return s.getTracks().forEach((t) => t.stop());
         got = s;
@@ -77,14 +169,32 @@ export default function RecordDialog({ open, canAppend, onClose, onDone }: { ope
         setCams(all.filter((d) => d.kind === "videoinput"));
         setMics(all.filter((d) => d.kind === "audioinput"));
       })
-      .catch(() => live && setError("The camera or microphone could not be opened. Allow access in the browser's address bar and try again."));
-    if (!navigator.mediaDevices) setError("This browser can't record from a camera.");
+      .catch((e) => {
+        if (!live) return;
+        setError(captureError(e));
+        if (errName(e) === "OverconstrainedError") setCam("");
+      });
     return () => {
       live = false;
       got?.getTracks().forEach((t) => t.stop());
       setStream(null);
     };
-  }, [open, cam, mic]);
+  }, [open, cam, mic, attempt]);
+
+  // allowing access from the address bar does not reload the page, so pick the change up here
+  useEffect(() => {
+    if (!open || !error) return;
+    let status: PermissionStatus | null = null;
+    const onChange = () => status?.state === "granted" && setAttempt((n) => n + 1);
+    navigator.permissions
+      ?.query({ name: "camera" as PermissionName })
+      .then((s) => {
+        status = s;
+        s.addEventListener("change", onChange);
+      })
+      .catch(() => {});
+    return () => status?.removeEventListener("change", onChange);
+  }, [open, error]);
 
   useEffect(() => {
     const v = video.current;
@@ -216,7 +326,14 @@ export default function RecordDialog({ open, canAppend, onClose, onDone }: { ope
                 <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" /> {clock(elapsed)}
               </span>
             )}
-            {error && <p className="absolute inset-x-6 text-center text-[0.86rem] text-white/85">{error}</p>}
+            {error && (
+              <div role="alert" className="absolute inset-x-6 flex flex-col items-center gap-3 text-center">
+                <p className="max-w-[34rem] text-[0.86rem] leading-snug text-white/85">{error}</p>
+                <button type="button" onClick={() => setAttempt((n) => n + 1)} className="press rounded-lg bg-white/12 px-3 py-1.5 text-[0.8rem] font-semibold text-white hover:bg-white/20">
+                  Try again
+                </button>
+              </div>
+            )}
           </div>
           <div className="grid gap-3 p-4 sm:grid-cols-2">
             <div className="space-y-2">
@@ -242,6 +359,7 @@ export default function RecordDialog({ open, canAppend, onClose, onDone }: { ope
                   ))}
                 </Select>
               </label>
+              <MicMeter stream={stream} off={noMic} />
               <div className="flex flex-wrap gap-1.5">
                 <button type="button" onClick={() => setMirror((v) => !v)} aria-pressed={mirror} className={chip(mirror)}>
                   Mirror preview
