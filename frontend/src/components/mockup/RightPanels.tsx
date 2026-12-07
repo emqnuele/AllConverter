@@ -1,6 +1,7 @@
 import {
   ArrowUpFromLine,
   BookmarkPlus,
+  CopyCheck,
   Hand,
   LogIn,
   LogOut,
@@ -64,6 +65,16 @@ export function AngleTab() {
 
   const save = () => keep({ rx: item.rx, ry, rotate: item.rotate });
   const turnTo = (p: Pick<Item, "rx" | "ry" | "rotate">) => tweenItems([{ id: item.id, to: { rx: p.rx, ry: full ? p.ry : Math.max(-range.ry, Math.min(range.ry, p.ry)), rotate: p.rotate } }]);
+  const pose = { rx: item.rx, ry, rotate: item.rotate };
+  const others = slide.items.filter((o) => !o.hidden && o.id !== item.id);
+  // a flat frame cannot follow a 3d model past its own limit, so each device is clamped to what it can do
+  const fit = (o: Item) => {
+    const r = angleRange(o.device);
+    const c = (v: number, m: number) => Math.max(-m, Math.min(m, v));
+    return { rx: c(pose.rx, r.rx), ry: canTurnFully(o.device) ? pose.ry : c(pose.ry, r.ry), rotate: pose.rotate };
+  };
+  const shareAngle = () => tweenItems(others.map((o) => ({ id: o.id, to: fit(o) })));
+  const shared = others.every((o) => samePose(o, fit(o)));
 
   return (
     <div className="pb-3">
@@ -77,6 +88,12 @@ export function AngleTab() {
           onReset={() => set({ rx: 0, ry: 0 })}
         />
         <p className="pt-1.5 text-[0.7rem] leading-snug text-faint">Put the dot where the camera should stand. Or grab the round handle under the device on the canvas and drag.</p>
+        {others.length > 0 && (
+          <button type="button" onClick={shareAngle} disabled={shared} className="press mt-2.5 flex h-9 w-full items-center justify-center gap-2 rounded-[10px] bg-sunken text-[0.76rem] font-medium text-ink-2 hover:text-ink disabled:opacity-50">
+            <CopyCheck className="h-4 w-4" />
+            {shared ? `All ${others.length + 1} devices share this angle` : `Use this angle on all ${others.length + 1} devices`}
+          </button>
+        )}
         <Knob label="Roll" min={-180} max={180} step={0.5} value={item.rotate} onChange={(v) => set({ rotate: v }, k("rot"))} format={degs} reset={0} />
         <Knob label="Size" min={0.1} max={2.5} step={0.005} value={item.size} onChange={(v) => set({ size: v }, k("size"))} format={pct} />
       </Group>
@@ -135,13 +152,7 @@ export function LayoutTab() {
   // every device glides to its new spot rather than jumping there
   const arrange = (l: (typeof LAYOUTS)[number]) => {
     const next = applyLayout(slide.items, l);
-    tweenItems(
-      next.map((it) => {
-        const { x, y, size, rx, ry, rotate, ...rest } = it;
-        return { id: it.id, to: { x, y, size, rx, ry, rotate }, set: { shadow: rest.shadow } };
-      }),
-      640,
-    );
+    tweenItems(next.map(({ id, x, y, size }) => ({ id, to: { x, y, size } })), 640);
   };
   const n = slide.items.filter((i) => !i.hidden).length;
   const quiet = { ...slide, texts: [] };
@@ -154,20 +165,21 @@ export function LayoutTab() {
           </Tile>
         ))}
       </Grid>
-      <p className="pt-2.5 text-[0.7rem] leading-snug text-faint">Drag any device on the canvas afterwards to fine-tune.</p>
+      <p className="pt-2.5 text-[0.7rem] leading-snug text-faint">Layouts only move and size the devices. Each keeps the angle you gave it in Angle.</p>
     </Group>
   );
 }
 
 // ---------- camera ----------
 
-export function CameraTab() {
+/** what the camera sees; still images use it as a crop, clips start every move from it */
+function Framing() {
   const slide = useSlide();
   const setSlide = useMockup((s) => s.setSlide);
   const cam = slide.camera;
   const set = (p: Partial<typeof cam>, key: string) => setSlide((s) => ({ camera: { ...s.camera, ...p } }), key);
   const frame = useRef<HTMLDivElement>(null);
-  const flat = { ...slide, camera: { ...CAMERA_REST, rx: cam.rx, ry: cam.ry } };
+  const flat = { ...slide, camera: { ...CAMERA_REST } };
 
   // the box shows what the camera sees; dragging it moves the camera over the scene
   const grab = (e: React.PointerEvent) => {
@@ -188,8 +200,7 @@ export function CameraTab() {
   };
 
   return (
-    <div className="pb-3">
-      <Group title="Framing" aside={<button type="button" onClick={() => setSlide({ camera: { ...CAMERA_REST } })} className="press flex h-7 items-center gap-1 rounded-lg px-2 text-[0.72rem] font-medium text-mute hover:bg-sunken hover:text-ink"><RotateCcw className="h-3.5 w-3.5" /> Reset</button>}>
+    <Group title="Framing" aside={<button type="button" onClick={() => setSlide({ camera: { ...CAMERA_REST } })} className="press flex h-7 items-center gap-1 rounded-lg px-2 text-[0.72rem] font-medium text-mute hover:bg-sunken hover:text-ink"><RotateCcw className="h-3.5 w-3.5" /> Reset</button>}>
         <div ref={frame} onPointerDown={grab} className="relative w-full cursor-move touch-none overflow-hidden rounded-xl ring-1 ring-line select-none" style={{ aspectRatio: `${slide.w}/${slide.h}` }} role="application" aria-label="Drag to move what the camera looks at">
           <Thumb slide={flat} height={140} />
           <span
@@ -200,12 +211,8 @@ export function CameraTab() {
         </div>
         <Knob label="Zoom" min={0.4} max={4} value={cam.zoom} onChange={(v) => set({ zoom: v }, "cz")} format={(v) => `${v.toFixed(2)}×`} reset={1} />
         <Knob label="Roll" min={-45} max={45} step={0.5} value={cam.rz} onChange={(v) => set({ rz: v }, "crz")} format={degs} reset={0} />
+        <p className="pt-1.5 text-[0.7rem] leading-snug text-faint">Drag the box to choose what the shot shows. Camera moves start from here.</p>
       </Group>
-      <Group title="Tilt every device">
-        <Pad label="Camera tilt" x={cam.ry / 60} y={cam.rx / 60} hint={`turn ${Math.round(cam.ry)}°, tilt ${Math.round(cam.rx)}°`} onChange={(x, y) => set({ ry: Math.round(x * 120) / 2, rx: Math.round(y * 120) / 2 }, "cpad")} onReset={() => set({ rx: 0, ry: 0 }, "cpad")} />
-        <p className="pt-1.5 text-[0.7rem] leading-snug text-faint">Turns the whole scene at once, on top of each device's own angle.</p>
-      </Group>
-    </div>
   );
 }
 
@@ -260,6 +267,8 @@ export function MotionTab() {
 
   return (
     <div className="pb-3">
+      <Framing />
+
       <Group title="Camera move">
         <Grid cols={3}>
           {MOVES.map((mv) => {
@@ -316,7 +325,7 @@ export function MotionTab() {
       </Group>
 
       <Adjust label="Your own camera path">
-        <p className="pb-2 text-[0.7rem] leading-snug text-faint">Frame the shot in Camera, move the playhead, add a key. Keys replace the move above.</p>
+        <p className="pb-2 text-[0.7rem] leading-snug text-faint">Frame the shot above, move the playhead, add a key. Keys replace the move above.</p>
         <div className="flex flex-wrap items-center gap-1.5">
           <button type="button" onClick={addKey} className="press flex h-7 items-center gap-1 rounded-lg bg-sunken px-2.5 text-[0.72rem] font-medium text-ink-2 hover:text-ink">
             <Plus className="h-3 w-3" /> Key at {time.toFixed(1)} s

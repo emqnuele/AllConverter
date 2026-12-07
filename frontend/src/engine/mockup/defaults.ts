@@ -155,7 +155,8 @@ export function newSlide(items: Item[] = [newItem("iphone-17-pro-max")]): Slide 
 
 // ---------- layouts ----------
 
-type Spot = Pick<Item, "x" | "y" | "size" | "rotate" | "rx" | "ry"> & Partial<Item>;
+// a layout is composition only: where devices sit and how big, never their angle
+type Spot = Pick<Item, "x" | "y" | "size">;
 
 export interface Layout {
   id: string;
@@ -164,19 +165,16 @@ export interface Layout {
   spots: Spot[][];
 }
 
-const S = (x: number, y: number, size: number, rx = 0, ry = 0, rotate = 0, extra: Partial<Item> = {}): Spot => ({ x, y, size, rx, ry, rotate, ...extra });
+const S = (x: number, y: number, size: number): Spot => ({ x, y, size });
 
 export const LAYOUTS: Layout[] = [
   { id: "center", label: "Centred", spots: [[S(0.5, 0.5, 0.8)], [S(0.34, 0.5, 0.74), S(0.66, 0.5, 0.74)], [S(0.22, 0.5, 0.64), S(0.5, 0.5, 0.74), S(0.78, 0.5, 0.64)]] },
-  { id: "tilt-left", label: "Tilted left", spots: [[S(0.5, 0.52, 0.82, -12, 28)], [S(0.38, 0.52, 0.78, -12, 28), S(0.64, 0.5, 0.78, -12, 28)]] },
-  { id: "tilt-right", label: "Tilted right", spots: [[S(0.5, 0.52, 0.82, -12, -28)], [S(0.36, 0.5, 0.78, -12, -28), S(0.62, 0.52, 0.78, -12, -28)]] },
-  { id: "hero", label: "Hero angle", spots: [[S(0.52, 0.56, 0.9, -32, -22, -8)], [S(0.4, 0.56, 0.82, -32, -22, -8), S(0.66, 0.5, 0.82, -32, -22, -8)]] },
-  { id: "flat", label: "Lying flat", spots: [[S(0.5, 0.52, 0.86, -55, 0, -22)], [S(0.38, 0.52, 0.78, -55, 0, -22), S(0.64, 0.48, 0.78, -55, 0, -22)]] },
-  { id: "fan", label: "Fan", spots: [[S(0.5, 0.55, 0.82, 0, 0, -6)], [S(0.4, 0.55, 0.76, 0, 0, -10), S(0.6, 0.52, 0.76, 0, 0, 8)], [S(0.28, 0.58, 0.68, 0, 0, -14), S(0.5, 0.5, 0.76), S(0.72, 0.58, 0.68, 0, 0, 14)]] },
-  { id: "cascade", label: "Cascade", spots: [[S(0.5, 0.5, 0.82, -8, -18)], [S(0.38, 0.44, 0.76, -8, -18), S(0.62, 0.58, 0.76, -8, -18)], [S(0.28, 0.4, 0.66, -8, -18), S(0.5, 0.52, 0.66, -8, -18), S(0.72, 0.64, 0.66, -8, -18)]] },
-  { id: "bleed", label: "Bleed from bottom", spots: [[S(0.5, 0.82, 1.25)], [S(0.35, 0.86, 1.1, 0, 0, -6), S(0.65, 0.8, 1.1, 0, 0, 6)]] },
-  { id: "side", label: "Side with text", spots: [[S(0.68, 0.52, 0.86, -6, -20)], [S(0.6, 0.52, 0.78, -6, -20), S(0.82, 0.55, 0.7, -6, -20)]] },
-  { id: "float", label: "Floating", spots: [[S(0.5, 0.46, 0.76, -18, 0, 0, { shadow: "float" })], [S(0.36, 0.44, 0.7, -18, 14, 0, { shadow: "float" }), S(0.64, 0.5, 0.7, -18, -14, 0, { shadow: "float" })]] },
+  { id: "overlap", label: "Overlap", spots: [[S(0.5, 0.5, 0.84)], [S(0.43, 0.47, 0.8), S(0.58, 0.55, 0.8)], [S(0.36, 0.44, 0.72), S(0.5, 0.5, 0.76), S(0.64, 0.56, 0.72)]] },
+  { id: "arc", label: "Arc", spots: [[S(0.5, 0.48, 0.82)], [S(0.36, 0.54, 0.74), S(0.64, 0.46, 0.74)], [S(0.24, 0.6, 0.62), S(0.5, 0.46, 0.76), S(0.76, 0.6, 0.62)]] },
+  { id: "cascade", label: "Cascade", spots: [[S(0.5, 0.5, 0.82)], [S(0.38, 0.44, 0.76), S(0.62, 0.58, 0.76)], [S(0.28, 0.4, 0.66), S(0.5, 0.52, 0.66), S(0.72, 0.64, 0.66)]] },
+  { id: "bleed", label: "Bleed from bottom", spots: [[S(0.5, 0.82, 1.25)], [S(0.34, 0.84, 1.1), S(0.66, 0.84, 1.1)]] },
+  { id: "text-left", label: "Text on the left", spots: [[S(0.68, 0.52, 0.86)], [S(0.6, 0.52, 0.78), S(0.82, 0.55, 0.7)]] },
+  { id: "text-right", label: "Text on the right", spots: [[S(0.32, 0.52, 0.86)], [S(0.4, 0.52, 0.78), S(0.18, 0.55, 0.7)]] },
 ];
 
 export function applyLayout(items: Item[], layout: Layout): Item[] {

@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { applyLayout, newItem, newSlide, newText, ratioOf, uid, type Layout } from "@/engine/mockup/defaults";
 import type { Item, Slide, TextItem } from "@/engine/mockup/types";
 
-export type MockupTool = "device" | "angle" | "layout" | "backdrop" | "scene" | "camera" | "text" | "motion";
+export type MockupTool = "device" | "angle" | "layout" | "backdrop" | "scene" | "text" | "motion";
 
 interface Snapshot {
   slides: Slide[];

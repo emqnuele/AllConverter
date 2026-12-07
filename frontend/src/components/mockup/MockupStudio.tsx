@@ -2,7 +2,6 @@ import { AnimatePresence, m } from "motion/react";
 import {
   ArrowDown,
   ArrowUp,
-  Camera,
   Check,
   ClipboardCopy,
   Clapperboard,
@@ -41,7 +40,7 @@ import { Knob, Popover, Rail, type ToolDef } from "./kit";
 import { BackdropTab, DeviceTab, SceneTab, TextTab } from "./LeftPanels";
 import { SPRING, reducedMotion, registerCrossfade } from "./motion";
 import { angleRange, canTurnFully, wrap } from "./previews";
-import { AngleTab, CameraTab, LayoutTab, MotionTab } from "./RightPanels";
+import { AngleTab, LayoutTab, MotionTab } from "./RightPanels";
 import { Thumb } from "./Thumb";
 
 /** grouped the way a mockup is made: the thing itself, the world around it, then the story it tells */
@@ -51,7 +50,7 @@ const GROUPS: { label: string; tools: ToolDef<MockupTool>[] }[] = [
     tools: [
       { id: "device", label: "Device", blurb: "The device, its screen and finish", icon: Smartphone, key: "d" },
       { id: "angle", label: "Angle", blurb: "Turn it in 3D or pick a ready angle", icon: Rotate3d, key: "a" },
-      { id: "layout", label: "Layout", blurb: "Arrangements for every device on the slide", icon: LayoutTemplate, key: "l" },
+      { id: "layout", label: "Layout", blurb: "Where the devices sit and how big", icon: LayoutTemplate, key: "l" },
     ],
   },
   {
@@ -59,14 +58,13 @@ const GROUPS: { label: string; tools: ToolDef<MockupTool>[] }[] = [
     tools: [
       { id: "backdrop", label: "Backdrop", blurb: "Studio light, motion, colour or a photo", icon: Paintbrush, key: "b" },
       { id: "scene", label: "Scene", blurb: "Light, cast shadows, shapes and a watermark", icon: Sun, key: "s" },
-      { id: "camera", label: "Camera", blurb: "Frame and tilt the whole scene", icon: Camera, key: "k" },
     ],
   },
   {
     label: "Story",
     tools: [
       { id: "text", label: "Text", blurb: "Headlines, captions and badges", icon: Type, key: "t" },
-      { id: "motion", label: "Motion", blurb: "Camera moves and entrances for video", icon: Clapperboard, key: "m" },
+      { id: "motion", label: "Motion", blurb: "Framing, camera moves and entrances", icon: Clapperboard, key: "m" },
     ],
   },
 ];
@@ -743,7 +741,6 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
                 {tool === "layout" && <LayoutTab />}
                 {tool === "backdrop" && <BackdropTab onPickImage={() => bgInput.current?.click()} />}
                 {tool === "scene" && <SceneTab />}
-                {tool === "camera" && <CameraTab />}
                 {tool === "text" && <TextTab />}
                 {tool === "motion" && <MotionTab />}
               </m.div>
