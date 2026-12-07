@@ -43,6 +43,9 @@ import {
   Type,
   Volume2,
   Wand2,
+  QrCode,
+  Globe,
+  LayoutGrid,
   type LucideIcon,
 } from "lucide-react";
 import type { ImageToolId } from "@/seo/image";
@@ -106,6 +109,7 @@ export function iconFor(id: string): LucideIcon {
   if (kind === "mockup") return MOCKUP_ICON[rest] ?? Smartphone;
   if (kind === "image") return IMAGE_ICON[rest as ImageToolId] ?? FileImage;
   if (kind === "video") return VIDEO_ICON[rest as VideoToolId] ?? FileVideo;
+  if (kind === "make") return ({ qr: QrCode, favicon: Globe, gif: Film, collage: LayoutGrid } as Record<string, LucideIcon>)[rest] ?? Images;
   if (kind === "ai") return rest === "image" ? Wand2 : AudioLines;
   if (kind === "compress") return rest === "Images" ? Minimize2 : rest === "Video and audio" ? FileArchive : Minimize2;
   return FILE_ICON[categoryOf(rest)] ?? FileText;

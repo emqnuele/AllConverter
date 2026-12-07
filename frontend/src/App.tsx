@@ -19,6 +19,7 @@ import { useImageStudio } from "@/state/imageStudio";
 import { isEditableMedia, useVideoStudio } from "@/state/videoStudio";
 import { applyHead } from "@/seo/head";
 import { TOOLS } from "@/seo/tools";
+import { utilityPage } from "@/seo/utility";
 import { useAi } from "@/state/ai";
 import { useCompress } from "@/state/compress";
 import { usePdfInbox } from "@/state/inbox";
@@ -42,7 +43,7 @@ import History from "./components/History";
 import StudioDropZone from "./components/StudioDropZone";
 import { LinkDirectory, RelatedLinks } from "./components/ToolLinks";
 import ToolsGrid, { MoreTools } from "./components/ToolsGrid";
-import { Captions, FileArchive, Film, Images, ListChecks } from "lucide-react";
+import { Captions, FileArchive, Film, Globe, Images, LayoutGrid, ListChecks, QrCode } from "lucide-react";
 import { sendUtilityFiles } from "./components/utility/useUtilityFiles";
 
 /** The kind of file a compression page is about, for suggesting the AI tool that fits it. */
@@ -60,10 +61,26 @@ const UTILITY = {
   subtitles: lazy(() => import("./components/utility/SubtitleStudio")),
   archive: lazy(() => import("./components/utility/ArchiveStudio")),
   recipes: lazy(() => import("./components/utility/RecipeStudio")),
+  qr: lazy(() => import("./components/utility/QrStudio")),
+  favicon: lazy(() => import("./components/utility/FaviconStudio")),
+  gif: lazy(() => import("./components/utility/GifStudio")),
+  collage: lazy(() => import("./components/utility/CollageStudio")),
 };
-const UTILITY_ICON = { subtitles: Captions, archive: FileArchive, recipes: ListChecks };
-const UTILITY_DROP = { subtitles: "Drop subtitles, a video or a recording", archive: "Drop an archive to open, or files to pack", recipes: "Drop images to run a recipe on" };
+const UTILITY_ICON = { subtitles: Captions, archive: FileArchive, recipes: ListChecks, qr: QrCode, favicon: Globe, gif: Images, collage: LayoutGrid };
+const UTILITY_DROP = {
+  subtitles: "Drop subtitles, a video or a recording",
+  archive: "Drop an archive to open, or files to pack",
+  recipes: "Drop images to run a recipe on",
+  qr: "Opening the QR code generator",
+  favicon: "Opening the favicon generator",
+  gif: "Drop the pictures to animate",
+  collage: "Drop the photos for your collage",
+};
 
+const MAKE_DIR = [
+  { title: "Make", links: (["qr", "favicon", "gif", "collage"] as const).map((id) => ({ href: utilityPage(id).path, label: utilityPage(id).h1 })) },
+  { title: "Files", links: (["subtitles", "archive", "recipes"] as const).map((id) => ({ href: utilityPage(id).path, label: utilityPage(id).h1 })) },
+];
 const IMAGE_DIR = IMAGE_GROUPS.map((g) => ({ title: g.title, links: g.pages.map((p) => ({ href: imagePath(p), label: p.title })) }));
 // the width the mockup studio opens at, so its placeholder does not jump
 const STUDIO_WIDE = "min(118rem, calc(100vw - 2rem))";
@@ -200,7 +217,14 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
           ) : route.kind === "utility" ? (
             (() => {
               const Tool = UTILITY[route.page.id];
-              const placeholder = <StudioDropZone icon={UTILITY_ICON[route.page.id]} title={UTILITY_DROP[route.page.id]} dragging={dragging} />;
+              const id = route.page.id;
+              // the generators open on their settings, not on a drop zone, so they wait behind a quiet card of the same size
+              const placeholder =
+                id === "qr" || id === "favicon" ? (
+                  <div role="status" aria-label="Opening" className="surface mx-auto h-[36rem] max-w-[64rem] animate-pulse rounded-[1.6rem]" />
+                ) : (
+                  <StudioDropZone icon={UTILITY_ICON[id]} title={UTILITY_DROP[id]} dragging={dragging} />
+                );
               return hydrated ? (
                 <Suspense fallback={placeholder}>
                   <Tool dragging={dragging} />
@@ -263,6 +287,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
                   <LinkDirectory id="image-dir" title="Edit images" groups={IMAGE_DIR} />
                   <LinkDirectory id="video-dir" title="Edit video and audio" groups={VIDEO_DIR} />
                   <LinkDirectory id="mockup-dir" title="Make mockups" groups={MOCKUP_DIR} />
+                  <LinkDirectory id="make-dir" title="Make QR codes, favicons, GIFs and collages" groups={MAKE_DIR} />
                   <AiDirectory title="Clean up with AI" />
                   <p className="mt-10 text-[0.86rem]">
                     <Link href="/tools" className="font-medium text-accent underline-offset-[3px] hover:underline">
