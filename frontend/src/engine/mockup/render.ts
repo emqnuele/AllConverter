@@ -70,7 +70,7 @@ export function renderSlide(c: Ctx, s: Slide, W: number, H: number, o: RenderOpt
   const m = c.getTransform();
   const enter = s.anim.enter;
   const shape = (sh: Shape) => {
-    const p = drawShape(c, sh, W, H, o.t, s.anim.duration);
+    const p = drawShape(c, sh, W, H, o.t, s.anim.duration, o.quick);
     const at = m.transformPoint(new DOMPoint(p.cx, p.cy));
     placed.push({ ...p, cx: at.x, cy: at.y, w: p.w * cam.zoom, h: p.h * cam.zoom, rot: p.rot + cam.rz });
   };
@@ -457,7 +457,7 @@ function drawWithEffects(c: Ctx, it: Item, img: CanvasImageSource, x: number, y:
 
 // ---------- shapes ----------
 
-export function drawShape(c: Ctx, sh: Shape, W: number, H: number, t = 0, duration = 1): Placed {
+export function drawShape(c: Ctx, sh: Shape, W: number, H: number, t = 0, duration = 1, quick = false): Placed {
   const s = sh.size * Math.min(W, H);
   const [a, b] = sh.colors;
   // each shape drifts on its own phase, a whole number of times per clip so loops have no seam
@@ -466,6 +466,9 @@ export function drawShape(c: Ctx, sh: Shape, W: number, H: number, t = 0, durati
   const cx = sh.x * W;
   const cy = sh.y * H + (sh.float ? Math.sin(p) * Math.min(W, H) * 0.014 : 0);
   const rot = sh.rotate + (sh.float ? Math.sin(p + 1.3) * 5 : 0);
+  const round = sh.kind === "sphere" || sh.kind === "ring" || sh.kind === "torus" || sh.kind === "blob" || sh.kind === "star";
+  const placed: Placed = { id: sh.id, kind: "shape", front: sh.front, cx, cy, w: s, h: s, rot, round, hole: sh.kind === "ring" ? 0.7 : sh.kind === "torus" ? 0.3 : 0 };
+  if (s >= 2 && drawShape3D(c, sh, s, cx, cy, rot, sh.float ? Math.sin(p + 0.7) * 14 : 0, phase, quick)) return placed;
   c.save();
   c.globalAlpha = sh.opacity ?? 1;
   c.translate(cx, cy);
@@ -596,8 +599,53 @@ export function drawShape(c: Ctx, sh: Shape, W: number, H: number, t = 0, durati
     }
   }
   c.restore();
-  const round = sh.kind === "sphere" || sh.kind === "ring" || sh.kind === "torus" || sh.kind === "blob" || sh.kind === "star";
-  return { id: sh.id, kind: "shape", front: sh.front, cx, cy, w: s, h: s, rot, round, hole: sh.kind === "ring" ? 0.7 : sh.kind === "torus" ? 0.3 : 0 };
+  return placed;
+}
+
+// rendered shapes by everything that changes their picture, so a still redraw never goes back to the gpu
+const shapeCache = new Map<string, HTMLCanvasElement>();
+
+function drawShape3D(c: Ctx, sh: Shape, s: number, cx: number, cy: number, rot: number, bob: number, seed: number, quick: boolean): boolean {
+  let studio;
+  try {
+    studio = getStudio3D();
+  } catch {
+    return false;
+  }
+  // while dragging, half the pixels are plenty and keep the canvas responsive
+  const px = Math.round(quick ? s * 0.6 : s);
+  const finish = sh.finish ?? "gloss";
+  const rx = sh.rx ?? 0;
+  const ry = (sh.ry ?? 0) + bob;
+  const key = `${sh.kind}|${finish}|${sh.colors.join()}|${sh.kind === "blob" ? seed.toFixed(6) : ""}|${rx.toFixed(1)}|${ry.toFixed(1)}|${rot.toFixed(1)}|${px}`;
+  let img = shapeCache.get(key);
+  if (img) {
+    shapeCache.delete(key);
+    shapeCache.set(key, img);
+  } else {
+    const r = studio.renderShape({ kind: sh.kind, finish, colors: sh.colors, seed, rx, ry, rz: rot, px });
+    img = document.createElement("canvas");
+    img.width = r.size;
+    img.height = r.size;
+    img.getContext("2d")!.drawImage(r.canvas, 0, 0);
+    // a floating shape changes every frame, so it is drawn but not kept
+    if (!sh.float && px < 1400) {
+      shapeCache.set(key, img);
+      if (shapeCache.size > 32) shapeCache.delete(shapeCache.keys().next().value!);
+    }
+  }
+  const size = s * 1.2;
+  c.save();
+  c.globalAlpha = sh.opacity ?? 1;
+  if (sh.blur > 0) c.filter = `blur(${sh.blur * s * 0.15}px)`;
+  // a soft shadow underneath grounds it in the scene; a blurred shape is out of focus, so its shadow fades with it
+  const shade = finish === "glass" ? 0.12 : 0.26;
+  c.shadowColor = `rgba(0,0,0,${shade * Math.max(0, 1 - sh.blur * 2)})`;
+  c.shadowBlur = s * 0.12;
+  c.shadowOffsetY = s * 0.07;
+  c.drawImage(img, cx - size / 2, cy - size / 2, size, size);
+  c.restore();
+  return true;
 }
 
 /** a steady number in 0..1 from an id */

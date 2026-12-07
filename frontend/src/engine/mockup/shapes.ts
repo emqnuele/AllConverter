@@ -1,7 +1,7 @@
 // ready made arrangements of shapes, laid around the edges so the devices in the middle stay clear
-import { darken, lighten, rng } from "./color";
+import { darken, hsl, lighten, rng, toHsl } from "./color";
 import { uid } from "./defaults";
-import type { Shape, ShapeKind, Slide } from "./types";
+import type { Shape, ShapeFinish, ShapeKind, Slide } from "./types";
 
 export type ShapePresetId = "orbit" | "corners" | "halo" | "bokeh" | "geo" | "confetti" | "waves" | "pop";
 
@@ -21,8 +21,20 @@ export const SHAPE_PRESETS: ShapePreset[] = [
   { id: "pop", label: "Pop" },
 ];
 
-// kind, across, down, size, turn, in front, blur
-type Spec = [ShapeKind, number, number, number, number, boolean?, number?];
+// kind, across, down, size, turn, in front, blur, finish
+type Spec = [ShapeKind, number, number, number, number, boolean?, number?, ShapeFinish?];
+
+// each arrangement has its own material, so they differ in feel as well as layout
+const FINISH: Record<ShapePresetId, ShapeFinish[]> = {
+  orbit: ["gloss", "pearl", "glass"],
+  geo: ["matte"],
+  bokeh: ["glass"],
+  corners: ["chrome", "gloss"],
+  halo: ["chrome", "pearl", "pearl"],
+  confetti: ["gloss", "pearl"],
+  waves: ["chrome", "chrome", "gloss"],
+  pop: ["gloss", "pearl", "matte"],
+};
 
 const SPECS: Record<Exclude<ShapePresetId, "confetti">, Spec[]> = {
   orbit: [
@@ -69,10 +81,20 @@ export function shapeColors(s: Slide): [string, string][] {
   const bg = s.bg;
   const base =
     bg.kind === "shader" ? bg.shader.colors : bg.kind === "gradient" ? bg.gradient.stops.map(([c]) => c) : bg.kind === "solid" ? [lighten(bg.color, 0.35), darken(bg.color, 0.25), lighten(bg.color, 0.6)] : ["#8fb8ff", "#c3a6ff", "#ffb4c8"];
-  const cs = base.length >= 2 ? base : [...base, "#c3a6ff"];
+  // a backdrop's pale tones would vanish into it, so the shapes take its most colourful ones and a deeper shade of each
+  const vivid = [...new Set(base)]
+    .map((c) => ({ c, hsl: toHsl(c) }))
+    .sort((a, b) => b.hsl[1] * (1 - Math.abs(b.hsl[2] - 0.55)) - a.hsl[1] * (1 - Math.abs(a.hsl[2] - 0.55)));
+  const pick = (i: number) => {
+    const v = vivid[i % vivid.length]!.hsl;
+    // keep it out of the near white and near black ends
+    return hsl(v[0], Math.max(v[1], 0.45), Math.min(0.68, Math.max(0.42, v[2])));
+  };
+  const a = pick(0);
+  const b = vivid.length > 1 ? pick(1) : hsl((toHsl(a)[0] + 40) % 360, 0.6, 0.55);
   return [
-    [cs[1] ?? cs[0]!, cs[2] ?? cs[0]!],
-    [cs[0]!, cs[cs.length - 1]!],
+    [lighten(a, 0.1), darken(b, 0.15)],
+    [lighten(b, 0.1), darken(a, 0.2)],
   ];
 }
 
@@ -83,7 +105,8 @@ export function presetShapes(s: Slide, id: ShapePresetId, seed = 0): Shape[] {
   const pairs = shapeColors(s);
   const rand = rng(seed * 7919 + id.length * 31 + 1);
   const jitter = (v: number, by: number) => (seed ? v + (rand() - 0.5) * 2 * by : v);
-  const make = ([kind, x, y, size, rotate, front = false, blur = 0]: Spec, i: number): Shape => ({
+  const fin = FINISH[id];
+  const make = ([kind, x, y, size, rotate, front = false, blur = 0, finish]: Spec, i: number): Shape => ({
     id: uid("s"),
     kind,
     x: jitter(x, 0.05),
@@ -95,6 +118,7 @@ export function presetShapes(s: Slide, id: ShapePresetId, seed = 0): Shape[] {
     blur,
     opacity: 1,
     float: true,
+    finish: finish ?? fin[i % fin.length]!,
   });
   if (id !== "confetti") return SPECS[id].map(make);
   // scattered pieces that keep out of the middle band, where the devices usually stand

@@ -4,6 +4,7 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import type { Variant } from "./frames";
+import { ShapeKit, type ShapeRender } from "./shape3d";
 
 export type ModelGroup = "iPhone" | "iPad" | "Mac" | "Watch";
 
@@ -199,6 +200,7 @@ class Studio3D {
   private readonly failed = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private readonly glassMat: THREE.MeshPhysicalMaterial;
+  private readonly shapes = new ShapeKit();
   readonly maxSize: number;
 
   constructor() {
@@ -221,6 +223,7 @@ class Studio3D {
     this.turn.add(this.tilt);
     this.tilt.add(this.side);
     this.scene.add(this.turn);
+    this.scene.add(this.shapes.root);
     this.tilt.rotation.order = "YXZ";
     this.loader = new GLTFLoader();
     this.loader.setMeshoptDecoder(MeshoptDecoder);
@@ -312,6 +315,8 @@ class Studio3D {
     }
 
     for (const [, other] of this.ready) other.root.visible = other === prep;
+    this.shapes.root.visible = false;
+    this.turn.visible = true;
     if (prep.root.parent !== this.side) this.side.add(prep.root);
     this.glassMat.opacity = r.glare;
     for (const g of prep.glass) g.visible = r.glare > 0.01;
@@ -351,6 +356,27 @@ class Studio3D {
     }
     const half = size / 2;
     return { canvas: this.renderer.domElement, scale, bounds: { x0: half + lo.x * half, x1: half + hi.x * half, y0: half - hi.y * half, y1: half - lo.y * half } };
+  }
+
+  /** Draws one scene shape on a transparent square canvas, `px` across, centred. */
+  renderShape(r: ShapeRender): { canvas: HTMLCanvasElement; size: number } {
+    this.turn.visible = false;
+    this.shapes.root.visible = true;
+    const reach = this.shapes.pose(r);
+    // a little room round the shape so its bevels and the light on its edge are never clipped
+    const size = Math.max(2, Math.min(this.maxSize, Math.ceil(r.px * 1.2)));
+    const dist = (reach * 1.2) / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    this.camera.position.set(0, 0, dist);
+    this.camera.near = dist / 10;
+    this.camera.far = dist * 10;
+    this.camera.aspect = 1;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(size, size, false);
+    this.renderer.render(this.scene, this.camera);
+    this.shapes.root.visible = false;
+    this.turn.visible = true;
+    return { canvas: this.renderer.domElement, size };
   }
 }
 

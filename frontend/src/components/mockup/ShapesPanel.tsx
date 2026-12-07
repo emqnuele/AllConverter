@@ -4,7 +4,7 @@ import { AnimatePresence, m } from "motion/react";
 import { useMemo, useState } from "react";
 import { newShape } from "@/engine/mockup/defaults";
 import { SHAPE_PRESETS, presetShapes, shapeColors, type ShapePresetId } from "@/engine/mockup/shapes";
-import type { Shape, ShapeKind, Slide } from "@/engine/mockup/types";
+import type { Shape, ShapeFinish, ShapeKind, Slide } from "@/engine/mockup/types";
 import { useMockup } from "@/state/mockupStudio";
 import Toggle from "../ui/Toggle";
 import { Grid, Group, IconSeg, Knob, Tile, degs, pct } from "./kit";
@@ -24,6 +24,14 @@ const KINDS: { id: ShapeKind; label: string }[] = [
   { id: "capsule", label: "Capsule" },
   { id: "wave", label: "Wave" },
 ];
+const FINISHES: { id: ShapeFinish; label: string }[] = [
+  { id: "gloss", label: "Gloss" },
+  { id: "matte", label: "Clay" },
+  { id: "glass", label: "Glass" },
+  { id: "chrome", label: "Chrome" },
+  { id: "pearl", label: "Pearl" },
+];
+
 const nameOf = (k: ShapeKind) => KINDS.find((x) => x.id === k)?.label ?? "Shape";
 
 /** a small picture of one shape on its own */
@@ -60,7 +68,7 @@ export function ShapesGroup() {
   const add = (kind: ShapeKind) => {
     // a new shape lands beside the devices, not on top of them
     const n = shapes.length;
-    const sh: Shape = { ...newShape(kind, colors[n % colors.length]!), x: n % 2 ? 0.8 : 0.2, y: 0.25 + ((n * 0.37) % 0.5), float: true, opacity: 1 };
+    const sh: Shape = { ...newShape(kind, colors[n % colors.length]!), x: n % 2 ? 0.8 : 0.2, y: 0.25 + ((n * 0.37) % 0.5), float: true, opacity: 1, finish: sel?.finish ?? shapes[shapes.length - 1]?.finish ?? "gloss" };
     setShapes((s) => [...s, sh]);
     select(sh.id);
   };
@@ -151,8 +159,27 @@ export function ShapesGroup() {
                 ]}
               />
             </div>
+            <div className="pt-1.5 pb-1">
+              <div className="flex items-center pb-1.5">
+                <span className="flex-1 px-1 text-[0.72rem] font-medium text-ink-2">Finish</span>
+                {shapes.length > 1 && (
+                  <button type="button" onClick={() => setShapes((s) => s.map((x) => ({ ...x, finish: sel.finish ?? "gloss" })))} disabled={shapes.every((x) => (x.finish ?? "gloss") === (sel.finish ?? "gloss"))} className="press rounded-md px-1.5 py-0.5 text-[0.68rem] font-medium text-accent hover:bg-accent-soft disabled:text-faint disabled:hover:bg-transparent">
+                    Use on all
+                  </button>
+                )}
+              </div>
+              <Grid cols={5}>
+                {FINISHES.map((f) => (
+                  <Tile key={f.id} aspect="1/1" on={(sel.finish ?? "gloss") === f.id} onClick={() => setShape(sel.id, { finish: f.id })} label={f.label} className="w-full">
+                    <ShapeThumb slide={quiet} shape={{ ...sel, id: `fin-${sel.kind}-${f.id}`, finish: f.id, rx: sel.rx, ry: sel.ry, rotate: 0 }} height={44} />
+                  </Tile>
+                ))}
+              </Grid>
+            </div>
             <Knob label="Size" min={0.02} max={1.2} step={0.005} value={sel.size} onChange={(v) => setShape(sel.id, { size: v }, `shs-${sel.id}`)} format={pct} />
             <Knob label="Turn" min={-180} max={180} step={1} value={sel.rotate} onChange={(v) => setShape(sel.id, { rotate: v }, `shr-${sel.id}`)} format={degs} reset={0} />
+            <Knob label="Tilt" min={-90} max={90} step={1} value={sel.rx ?? 0} onChange={(v) => setShape(sel.id, { rx: v }, `shtx-${sel.id}`)} format={degs} reset={0} />
+            <Knob label="Spin" min={-180} max={180} step={1} value={sel.ry ?? 0} onChange={(v) => setShape(sel.id, { ry: v }, `shty-${sel.id}`)} format={degs} reset={0} />
             <Knob label="Blur" min={0} max={1} value={sel.blur} onChange={(v) => setShape(sel.id, { blur: v }, `shb-${sel.id}`)} format={pct} reset={0} />
             <Knob label="Opacity" min={0.05} max={1} value={sel.opacity ?? 1} onChange={(v) => setShape(sel.id, { opacity: v }, `sho-${sel.id}`)} format={pct} reset={1} />
             <div className="flex items-center gap-2 px-1 pt-0.5">
