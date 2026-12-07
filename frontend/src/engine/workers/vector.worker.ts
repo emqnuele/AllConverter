@@ -22,21 +22,29 @@ function vtracer() {
   return ready;
 }
 
-/** vtracer's settings for each level of detail: fewer, larger shapes at low, closer to the photo at high. */
+const rad = (deg: number) => (deg * Math.PI) / 180;
+
+/**
+ * vtracer's settings for each level of detail: fewer, larger shapes at low, closer to the photo at high. The wasm build
+ * takes its settings raw, the way its own web app passes them: angles in radians, colour precision as the bits dropped
+ * from each channel, and the speckle filter as an area in pixels. Given in degrees and kept bits instead, every shape
+ * comes out as one smooth blob in a couple of colours.
+ */
 function config(mode: VectorMode, detail: VectorDetail) {
   const d = { low: 0, medium: 1, high: 2 }[detail];
+  const speckle = [12, 4, 2][d]!;
   return {
     binary: mode === "bw",
     mode: mode === "pixel" ? "pixel" : "spline",
     hierarchical: "stacked",
-    filterSpeckle: [12, 4, 2][d]!,
-    colorPrecision: [5, 6, 8][d]!,
+    filterSpeckle: speckle * speckle,
+    colorPrecision: 8 - [5, 6, 7][d]!,
     layerDifference: [32, 16, 8][d]!,
-    cornerThreshold: 60,
+    cornerThreshold: rad(60),
     lengthThreshold: 4,
     maxIterations: 10,
-    spliceThreshold: 45,
-    pathPrecision: [2, 3, 4][d]!,
+    spliceThreshold: rad(45),
+    pathPrecision: [2, 3, 3][d]!,
   };
 }
 
