@@ -142,7 +142,10 @@ def _cache_control(rel: str) -> str:
     if rel.startswith("assets/") or rel.startswith("models/"):
         # vite fingerprints everything in assets and model files carry a version, so a url never changes meaning
         return "public, max-age=31536000, immutable"
-    if rel.endswith(".html") or rel in {"sw.js", "registerSW.js", "site.webmanifest"}:
+    if rel.endswith(".html"):
+        # no-transform stops cloudflare injecting its inline bot script, which the csp blocks; the zone toggle is shared
+        return "no-cache, no-transform"
+    if rel in {"sw.js", "registerSW.js", "site.webmanifest"}:
         return "no-cache"
     return "public, max-age=86400"
 

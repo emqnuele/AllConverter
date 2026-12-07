@@ -58,6 +58,12 @@ def test_pages_and_redirects(site: TestClient) -> None:
     assert site.get("/../main.py").status_code == 404
 
 
+def test_pages_forbid_proxy_transforms(site: TestClient) -> None:
+    for path in ("/", "/pdf", "/nope"):
+        assert "no-transform" in site.get(path).headers["cache-control"]
+    assert "no-transform" not in site.get("/assets/app-1234.js").headers["cache-control"]
+
+
 def test_api_requires_header(site: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.config import settings
 
