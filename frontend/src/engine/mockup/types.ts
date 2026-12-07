@@ -115,6 +115,8 @@ export interface TextItem {
   upper: boolean;
 }
 
+export type ShapeFinish = "gloss" | "matte" | "glass" | "chrome" | "pearl";
+
 export type ShapeKind = "sphere" | "torus" | "cube" | "pill" | "blob" | "cone" | "star" | "ring" | "capsule" | "wave";
 
 export interface Shape {
@@ -131,6 +133,10 @@ export interface Shape {
   opacity?: number;
   /** drifts gently in a clip */
   float?: boolean;
+  finish?: ShapeFinish;
+  /** degrees it leans back and turns round, on top of its own resting angle */
+  rx?: number;
+  ry?: number;
 }
 
 export type OverlayId = "none" | "blinds" | "window" | "leaves" | "palm" | "lattice" | "arch" | "ripples" | "grid";
