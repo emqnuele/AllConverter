@@ -274,3 +274,45 @@ def test_file_name_stays_out_of_the_job_folder(client, samples, tmp_path):
     assert state["out_name"] == "Holiday Rome 2026.jpg"
     on_disk = [p.name for p in (settings.JOBS_DIR / state["id"]).iterdir()]
     assert not any("Holiday" in n for n in on_disk), on_disk
+
+
+def test_kill_children_stops_engines_below_the_worker():
+    import subprocess
+
+    from app.jobs import cancel
+
+    # a shell stands in for the worker; its sleep is the engine, the shell returns once the sleep dies
+    worker = subprocess.Popen(["sh", "-c", "sleep 30 & wait"])
+    time.sleep(0.3)
+    started = time.time()
+    cancel.kill_children(worker.pid)
+    worker.wait(timeout=5)
+    assert time.time() - started < 5
+
+
+def _engine_running(job_id: str) -> bool:
+    import subprocess
+
+    return bool(subprocess.run(["pgrep", "-f", job_id], capture_output=True, text=True).stdout.strip())
+
+
+def test_deleting_a_running_job_stops_its_encoder(client, tmp_path):
+    import subprocess
+
+    # long and large enough that a vp9 encode is still running when the delete arrives
+    src = tmp_path / "long.mp4"
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=40",
+        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(src),
+    ], check=True)
+    resp = client.post("/api/jobs", content=src.read_bytes(), headers={"X-File-Name": "long.mp4", "X-Target": "webm"})
+    job = resp.json()
+    deadline = time.time() + 30
+    while time.time() < deadline and not _engine_running(job["id"]):
+        time.sleep(0.1)
+    assert _engine_running(job["id"]), "the encoder never started"
+    assert client.delete(f"/api/jobs/{job['id']}", params={"token": job["token"]}).status_code == 204
+    deadline = time.time() + 5
+    while time.time() < deadline and _engine_running(job["id"]):
+        time.sleep(0.1)
+    assert not _engine_running(job["id"])

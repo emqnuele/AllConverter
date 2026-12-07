@@ -114,6 +114,10 @@ def run(cmd: Sequence[str], duration: float, progress: ProgressFn, stage: str, t
         proc.wait()
     finally:
         timer.cancel()
+        # a cancelled job raises out of the progress callback while ffmpeg is still encoding
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
         drain.join(timeout=2)
     if proc.returncode != 0:
         logger.error("ffmpeg failed (%s):\n%s", proc.returncode, "".join(tail))

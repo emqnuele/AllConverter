@@ -20,7 +20,7 @@ from app.config import settings
 from app.converters import capabilities, resolve
 from app.converters.document import PDF_OPERATIONS
 from app.converters.enhance import MEDIA_OPERATIONS, denoise_target
-from app.jobs import runner, store
+from app.jobs import cancel, runner, store
 from app.jobs.options import JobOptions
 from app.ratelimit import limiter
 
@@ -274,4 +274,6 @@ async def job_result(job_id: str, token: str = Query(...)) -> FileResponse:
 @router.delete("/jobs/{job_id}", status_code=204)
 async def delete_job(job_id: str, token: str = Query(...)) -> None:
     _load(job_id, token)
+    # the worker watches for this and kills the engine it is running for the job
+    cancel.request(job_id)
     await asyncio.to_thread(shutil.rmtree, store.job_dir(job_id), True)
