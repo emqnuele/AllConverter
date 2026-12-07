@@ -6,6 +6,7 @@ import logging
 import shutil
 import subprocess
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any, Mapping
@@ -21,9 +22,11 @@ EBOOK_CONVERT = shutil.which("ebook-convert")
 BOOKS = frozenset({"epub", "mobi", "azw3", "azw", "fb2"})
 # what calibre writes well; azw (the old kindle format) is read but no longer written
 BOOK_OUT = frozenset({"epub", "mobi", "azw3", "fb2"})
-# documents that become a book, and what a book becomes besides another book
-DOC_IN = frozenset({"pdf", "docx", "txt", "html", "md", "rtf", "odt"})
-DOC_OUT = frozenset({"pdf", "docx", "txt", "html", "rtf"})
+# documents that become a book, and what a book becomes besides another book. calibre follows links and linked
+# images to any path on the disk in html, markdown, word and odt input, so those stay with pandoc and its sandbox
+DOC_IN = frozenset({"pdf"})
+# calibre's html output puts the pictures in a folder beside the page, which a single download would lose
+DOC_OUT = frozenset({"pdf", "docx", "txt", "rtf"})
 
 # the first bytes each container starts with; calibre sniffs content, so a mislabelled file is refused first
 _MAGIC = {
@@ -79,8 +82,6 @@ def _args(src_ext: str, dst: str, opts: dict[str, Any]) -> list[str]:
     if src_ext == "pdf":
         # pdf input has no reflowable structure: joining lines that end mid sentence gives readable paragraphs
         args += ["--unwrap-factor", "0.45"]
-    if src_ext == "md":
-        args += ["--formatting-type", "markdown", "--paragraph-type", "off"]
     return args
 
 
@@ -106,8 +107,8 @@ class EbookConverter(BaseConverter):
         progress(0.05, "reading the book")
         with tempfile.TemporaryDirectory(prefix="calibre-") as tmp:
             tmp_path = Path(tmp)
-            # calibre picks the input plugin from the extension, and markdown arrives as txt with markdown formatting
-            src_copy = tmp_path / f"in.{'txt' if src_ext == 'md' else src_ext}"
+            # calibre picks the input plugin from the extension
+            src_copy = tmp_path / f"in.{src_ext}"
             shutil.copyfile(input_path, src_copy)
             out = tmp_path / f"out.{dst}"
             env = {
@@ -126,6 +127,19 @@ class EbookConverter(BaseConverter):
             except OSError as exc:
                 raise ConversionError("Ebook conversion is not available on this server.") from exc
             tail: list[str] = []
+            timed_out = threading.Event()
+
+            def stop() -> None:
+                from app.jobs.cancel import kill_children
+
+                timed_out.set()
+                # calibre renders pdfs in helper processes, which would outlive their parent
+                kill_children(proc.pid)
+                proc.kill()
+
+            # reading the output blocks for as long as calibre stays silent, so the deadline runs on its own timer
+            timer = threading.Timer(settings.OFFICE_TIMEOUT_SECONDS, stop)
+            timer.start()
             try:
                 assert proc.stdout is not None
                 for line in proc.stdout:
@@ -133,10 +147,11 @@ class EbookConverter(BaseConverter):
                     head = line.strip().split(" ", 1)[0]
                     if head.endswith(_PROGRESS_LINE) and head[:-1].isdigit():
                         progress(0.05 + 0.9 * int(head[:-1]) / 100, "converting the book")
-                proc.wait(timeout=settings.OFFICE_TIMEOUT_SECONDS)
-            except subprocess.TimeoutExpired as exc:
-                proc.kill()
-                raise ConversionError("The ebook converter timed out on this book.") from exc
+                proc.wait()
+            finally:
+                timer.cancel()
+            if timed_out.is_set():
+                raise ConversionError("The ebook converter timed out on this book.")
             if proc.returncode != 0 or not out.exists() or out.stat().st_size == 0:
                 logger.error("ebook-convert failed: %s", "".join(tail)[-1500:])
                 text = "".join(tail)

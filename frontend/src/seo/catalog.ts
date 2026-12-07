@@ -363,7 +363,7 @@ function familyFaq(p: Pair): Faq[] {
       { q: "How is the archive converted?", a: `libarchive, the library behind macOS and BSD's tar, runs in your browser as WebAssembly. It unpacks the ${from} in memory and packs every file and folder into the new ${to}, with the same names and paths. Nothing is uploaded.` },
       { q: "What about password protected archives?", a: "Open them in the archive tool, which asks for the password and can extract single files or everything. RAR 4 and 5, 7z and ZIP with AES encryption are supported." },
     ];
-  if (["epub", "mobi", "azw3", "azw", "fb2"].includes(p.from) || ["epub", "mobi", "azw3"].includes(p.to))
+  if (["epub", "mobi", "azw3", "azw", "fb2"].includes(p.from) || (p.from === "pdf" && ["epub", "mobi", "azw3"].includes(p.to)))
     return [
       { q: "How is the ebook converted?", a: "Calibre, the open source ebook manager, converts it on the server, keeping the chapters, the table of contents, pictures and the cover. The file is deleted as soon as you download the result." },
       { q: "Can it convert Kindle books I bought?", a: "Only books without DRM. Books bought in the Kindle store are usually locked to your account, and the converter can't and won't remove that protection." },

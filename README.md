@@ -12,7 +12,7 @@
 - **RAW photos.** DNG, CR2, CR3, NEF, ARW, RAF, ORF, RW2 and more, developed on the device by [LibRaw](https://www.libraw.org) compiled to WebAssembly, with the camera's white balance, then saved as JPG, TIFF, PNG or any other image format.
 - **Vector.** Photos, logos and drawings traced to SVG by [VTracer](https://github.com/visioncortex/vtracer) in WebAssembly: in colour, black and white or as pixel art, at three levels of detail.
 - **Fonts.** TTF, OTF, WOFF and WOFF2 in every direction, on the device.
-- **Ebooks.** EPUB, MOBI, AZW3 and FB2 to each other and to PDF, Word or text, and PDF or Word into an ebook, converted by Calibre on the server.
+- **Ebooks.** EPUB, MOBI, AZW3 and FB2 to each other and to PDF, Word or text, and PDF into any of them, converted by Calibre on the server; Word, Markdown and HTML become EPUB through pandoc.
 - **Subtitles.** SRT, WebVTT, ASS/SSA and SBV in every direction, and a subtitle editor at `/subtitles`: edit lines and timings, shift, convert between frame rates, stretch to fit, generate subtitles from a video with Whisper and translate them on the device.
 - **Archives.** ZIP, RAR, 7z, TAR, TAR.GZ and more opened with libarchive in WebAssembly, including encrypted ZIP and RAR; save one file, a selection or everything as a ZIP. The archive tool at `/archive` also packs files into ZIP, TAR or TAR.GZ.
 - **Recipes.** Save a chain of steps (resize, strip EXIF, convert to WebP at 80%) and run it on a batch at `/recipes`. A recipe can be shared as a link: its steps travel compressed in the URL hash, which never reaches the server, and the page rebuilds it on load.
