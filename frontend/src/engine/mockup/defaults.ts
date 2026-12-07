@@ -101,7 +101,7 @@ export function newItem(device: string, media: string | null = null, at?: Partia
     reflection: 0,
     opacity: 1,
     hidden: false,
-    browser: { url: "allconverter.com", title: "allconverter" },
+    browser: { url: "allconverter.emqnuele.dev", title: "allconverter" },
     ...at,
   };
 }
@@ -147,7 +147,7 @@ export function newSlide(items: Item[] = [newItem("iphone-17-pro-max")]): Slide 
     texts: [],
     fx: { overlay: "none", overlayOpacity: 0.35, overlayBlend: "multiply", overlayAngle: -20, overlayScale: 1, shapes: [] },
     light: { kind: "none", x: 0.3, y: 0.2, size: 0.7, rotate: 0, intensity: 0.7, noise: 0, shape: 0 },
-    watermark: { on: false, text: "allconverter.com", style: "glass", theme: "light", pos: "br", size: 0.022, inset: 0.03 },
+    watermark: { on: false, text: "allconverter.emqnuele.dev", style: "glass", theme: "light", pos: "br", size: 0.022, inset: 0.03 },
     camera: { ...CAMERA_REST },
     anim: { duration: 6, fps: 30, move: "none", keys: [], scroll: false, enter: {} },
   };
