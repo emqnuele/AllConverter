@@ -157,6 +157,8 @@ Jobs live in `/app/jobs` and are temporary, so no volume is needed. To add OCR l
 
 The app works behind Cloudflare's proxy. Uploads over 64 MiB are sent in pieces (`POST /api/jobs/chunked`, then `PATCH /api/jobs/{id}/content`), so the 100 MB request body limit of the free plan never applies, and progress arrives over a stream with keep-alives, so long conversions never hit the 100 second timeout.
 
+- Two cache rules apply to this host only: the AI models and wasm runtimes are cached as the origin says, and the prerendered pages (paths without a dot, outside `/api/`) are kept at the edge for 5 minutes. Requests that ask for `text/markdown` skip that cache, because Cloudflare ignores `Vary: Accept` and would otherwise hand the markdown copy to browsers. The deploy workflow clears this host's cache when it has an API token.
+- Pages are sent with `Cache-Control: no-transform`, so Cloudflare does not inject its JavaScript Detections script, which the CSP would block. The zone-wide toggle stays as it is for the other sites on the zone.
 - Set `TRUSTED_PROXY_HOPS=2` when the domain is proxied (Cloudflare, then Traefik), or every visitor behind one Cloudflare node shares a rate limit.
 - Accept traffic on ports 80 and 443 only from [Cloudflare's addresses](https://www.cloudflare.com/ips/), or use Cloudflare Tunnel, otherwise the server can still be reached directly by its IP.
 - An IP that was ever published in a DNS-only record stays in DNS history services; move to a new one if hiding it matters.
