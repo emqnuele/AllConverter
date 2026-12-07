@@ -46,6 +46,9 @@ CSP = "; ".join(
     ]
 )
 
+# the recorder and the pdf scanner need the camera and microphone on this origin; no other page may ask
+PERMISSIONS_POLICY = "camera=(self), microphone=(self), geolocation=(), browsing-topics=()"
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -100,7 +103,7 @@ def create_app() -> FastAPI:
         h["X-Content-Type-Options"] = "nosniff"
         h["X-Frame-Options"] = "DENY"
         h["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+        h["Permissions-Policy"] = PERMISSIONS_POLICY
         h["Content-Security-Policy"] = CSP
         # cross-origin isolation lets the AI models run on several threads; everything the page loads is its own
         h["Cross-Origin-Opener-Policy"] = "same-origin"

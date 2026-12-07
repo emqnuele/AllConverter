@@ -52,7 +52,11 @@ export default defineConfig(({ isSsrBuild, command }) => ({
   server: {
     port: 5173,
     // the same isolation the production server sends, so the AI models get their threads in development too
-    headers: { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp" },
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "require-corp",
+      "Permissions-Policy": "camera=(self), microphone=(self), geolocation=(), browsing-topics=()",
+    },
     proxy: { "/api": { target: "http://localhost:8000", changeOrigin: true } },
   },
   build: {

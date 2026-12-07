@@ -105,3 +105,8 @@ def test_markdown_by_negotiation(site: TestClient, accept: str, markdown: bool) 
 
 def test_home_negotiates_too(site: TestClient) -> None:
     assert site.get("/", headers={"Accept": "text/markdown"}).text.startswith("# Convert anything")
+
+
+def test_camera_and_microphone_allowed_on_own_origin(site: TestClient) -> None:
+    policy = site.get("/").headers["permissions-policy"]
+    assert "camera=(self)" in policy and "microphone=(self)" in policy
