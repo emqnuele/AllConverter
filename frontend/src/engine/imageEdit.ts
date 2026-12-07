@@ -2031,3 +2031,73 @@ export function isIdentity(e: ImageEdit): boolean {
     e.background.mode === "keep"
   );
 }
+
+export interface LayeredPart {
+  name: string;
+  canvas: Canvas;
+  opacity: number;
+  blend: BlendMode;
+  hidden: boolean;
+}
+
+/**
+ * The edit split back into the pieces it was built from, each at its place in the finished picture:
+ * the photo with its colour work and border at the bottom, then every layer, the drawings, each text and the
+ * watermark, so a layered file can be edited further where the picture left off.
+ */
+export function renderParts(src: CanvasImageSource, sw: number, sh: number, e: ImageEdit, o: RenderOptions): { composite: Canvas; parts: LayeredPart[] } {
+  const composite = renderEdit(src, sw, sh, e, o);
+  const bare: ImageEdit = { ...e, layers: [], strokes: [], texts: [], watermark: { ...e.watermark, enabled: false } };
+  const photo = renderEdit(src, sw, sh, bare, o);
+  // the frame the marks are drawn on, before resizing: the photo cropped and toned
+  const toned = renderEdit(src, sw, sh, bare, { ...o, stage: "annotate" });
+  const [fw, fh] = orientedSize(o.fullW, o.fullH, e);
+  const cw = e.crop ? Math.round(e.crop.w * fw) : fw;
+  const ch = e.crop ? Math.round(e.crop.h * fh) : fh;
+  const blank = () => canvas(toned.width, toned.height);
+  // a mark is sized like the photo, then moved in by the border, with nothing painted around it
+  const sized = (c: Canvas): Canvas => {
+    if (e.resize.mode !== "pad") return resizeTo(c, e.resize, cw, ch, o.scale);
+    const [tw, th] = outputSize(cw, ch, e.resize).map((v) => Math.max(1, v * o.scale)) as [number, number];
+    const k = Math.min(tw / c.width, th / c.height);
+    const out = canvas(tw, th);
+    const fit = scaleTo(c, c.width * k, c.height * k);
+    ctx2d(out).drawImage(fit, Math.round((tw - fit.width) / 2), Math.round((th - fit.height) / 2));
+    return out;
+  };
+  const framed = (c: Canvas): Canvas => {
+    if (!e.frame.padding && !e.frame.radius) return c;
+    const pad = framePadding(c.width, c.height, e.frame);
+    const out = canvas(c.width + pad * 2, c.height + pad * 2);
+    const x = ctx2d(out);
+    const r = (Math.min(c.width, c.height) / 2) * (Math.max(0, Math.min(100, e.frame.radius)) / 100);
+    x.beginPath();
+    x.roundRect(pad, pad, c.width, c.height, r);
+    x.clip();
+    x.drawImage(c, pad, pad);
+    return out;
+  };
+  const parts: LayeredPart[] = [{ name: "Photo", canvas: photo, opacity: 100, blend: "normal", hidden: false }];
+  for (const l of e.layers) {
+    const c = blank();
+    applyLayers(c, [{ ...l, visible: true, opacity: 100, blend: "normal" }], o.assets ?? {});
+    parts.push({ name: l.name || (l.kind === "image" ? "Picture" : l.kind === "gradient" ? "Gradient" : "Shape"), canvas: framed(sized(c)), opacity: l.opacity, blend: l.blend, hidden: !l.visible });
+  }
+  if (e.strokes.length) {
+    const c = blank();
+    applyStrokes(c, e.strokes);
+    parts.push({ name: "Drawing", canvas: framed(sized(c)), opacity: 100, blend: "normal", hidden: false });
+  }
+  for (const t of e.texts) {
+    if (!t.text.trim()) continue;
+    const c = blank();
+    applyTexts(c, [t]);
+    parts.push({ name: t.text.trim().split("\n")[0]!.slice(0, 60), canvas: framed(sized(c)), opacity: 100, blend: "normal", hidden: false });
+  }
+  if (e.watermark.enabled) {
+    const c = sized(blank());
+    applyWatermark(c, e.watermark, o.logo);
+    parts.push({ name: "Watermark", canvas: framed(c), opacity: 100, blend: "normal", hidden: false });
+  }
+  return { composite, parts };
+}

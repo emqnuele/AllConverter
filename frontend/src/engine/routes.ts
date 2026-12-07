@@ -4,8 +4,8 @@ export type LocalEngine = "image" | "media" | "pdf" | "office" | "dom" | "subtit
 export type Engine = LocalEngine | "server";
 
 export const RAW_IN = ["dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr", "iiq", "erf", "mrw", "kdc", "dcr", "rwl"];
-const IMAGE_IN = ["jpg", "png", "webp", "avif", "gif", "bmp", "ico", "heic", "tiff", "svg", ...RAW_IN];
-const IMAGE_OUT = ["jpg", "png", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"];
+const IMAGE_IN = ["jpg", "png", "webp", "avif", "gif", "bmp", "ico", "heic", "tiff", "svg", "psd", ...RAW_IN];
+const IMAGE_OUT = ["jpg", "png", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf", "psd"];
 const VIDEO_IN = ["mp4", "m4v", "mov", "webm", "mkv", "ts"];
 const AUDIO_IN = ["mp3", "wav", "ogg", "oga", "opus", "aac", "m4a", "flac", "weba", "mka"];
 const VIDEO_OUT = ["mp4", "webm", "mov", "mkv", "gif"];

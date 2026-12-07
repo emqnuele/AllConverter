@@ -3,6 +3,7 @@ import * as Comlink from "comlink";
 import type { CompressResult, CompressSettings, ImageOptions, ProgressFn, WorkerResult } from "../types";
 import { LocalUnsupported } from "../types";
 import { decode, pixels, render } from "./raster";
+import { encodePsd } from "./psd";
 import { compressGif, compressImage, compressPackage } from "./shrink";
 
 function encodeBmp(img: ImageData): ArrayBuffer {
@@ -151,6 +152,12 @@ const api = {
       case "ico":
         data = await encodeIco(await createImageBitmap(canvas));
         break;
+      case "psd": {
+        const img = pixels(canvas);
+        // one real layer rather than a locked background, so transparency survives and it can be moved at once
+        data = encodePsd({ width: img.width, height: img.height, layers: [{ name: "Layer 1", image: img, left: 0, top: 0 }], composite: img }).buffer as ArrayBuffer;
+        break;
+      }
       case "pdf":
         data = await encodePdf(canvas, quality);
         break;

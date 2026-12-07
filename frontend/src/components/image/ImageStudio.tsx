@@ -126,7 +126,7 @@ const TITLE: Record<StudioTool, string> = {
 const STAGE: Partial<Record<StudioTool, RenderStage>> = { crop: "uncropped", privacy: "uncropped", retouch: "uncropped", wand: "uncropped", text: "annotate", draw: "annotate", layers: "annotate" };
 
 /** Formats kept as they are; the rest are saved as something every app opens. */
-const SAME: Record<string, StudioFormat> = { jpg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "jpg", gif: "png", bmp: "png", tiff: "png" };
+const SAME: Record<string, StudioFormat> = { jpg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "jpg", gif: "png", bmp: "png", tiff: "png", psd: "psd" };
 const wantsAlpha = (e: ImageEdit) => e.background.mode === "transparent" || (e.frame.color === "transparent" && (e.frame.padding > 0 || e.frame.radius > 0));
 function formatFor(img: StudioImage, f: ExportFormat, e: ImageEdit): StudioFormat {
   if (f !== "same") return f;
@@ -964,9 +964,11 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
                 <option value="png">PNG</option>
                 <option value="webp">WebP</option>
                 <option value="avif">AVIF</option>
+                <option value="psd">PSD, layered</option>
               </Select>
             </div>
-            {fmt !== "png" && (
+            {fmt === "psd" && <p className="mt-1 text-[0.74rem] text-faint">Opens in Photoshop, Photopea, GIMP and Affinity with the photo, every layer, text and drawing on its own layer.</p>}
+            {fmt !== "png" && fmt !== "psd" && (
               <div className="mt-1.5">
                 <Slider label="Quality" min={40} max={100} value={quality} onChange={setQuality} format={(v) => `${v}%`} />
               </div>

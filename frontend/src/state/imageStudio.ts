@@ -44,7 +44,7 @@ interface Snapshot {
   per: Record<string, PerImage>;
 }
 
-export type ExportFormat = "same" | "jpg" | "png" | "webp" | "avif";
+export type ExportFormat = "same" | "jpg" | "png" | "webp" | "avif" | "psd";
 
 export interface Pen {
   kind: StrokeKind;
@@ -133,7 +133,7 @@ let lastAt = 0;
 
 export const isStudioImage = (name: string) => {
   const ext = canonical(extOf(name));
-  return categoryOf(ext) === "image" && ext !== "svg" && ext !== "ico" && ext !== "psd";
+  return categoryOf(ext) === "image" && ext !== "svg" && ext !== "ico";
 };
 
 export function editFor(s: Pick<State, "now">, id: string | null): ImageEdit {
