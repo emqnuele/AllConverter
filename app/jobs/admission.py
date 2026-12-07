@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import threading
+import time
 
 from fastapi import HTTPException
 
@@ -16,6 +17,8 @@ _ACTIVE = ("uploading", "queued", "running")
 _by_ip: dict[str, set[str]] = {}
 _lock = threading.Lock()
 _SWEEP_EVERY = 200
+# an upload that sends nothing for this long stops holding space, so announcing and stalling cannot fill the disk
+_STALLED_SECONDS = 300
 _tracked = 0
 
 
@@ -48,7 +51,8 @@ def _promised() -> int:
     for job_id in jobs:
         try:
             state = store.read_state(job_id)
-            if state.status == "uploading" and state.upload_size:
+            stalled = time.time() - state.updated > _STALLED_SECONDS
+            if state.status == "uploading" and state.upload_size and not stalled:
                 total += max(0, state.upload_size - store.input_path(state).stat().st_size)
         except (KeyError, ValueError, OSError):
             continue
