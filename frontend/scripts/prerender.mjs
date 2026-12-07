@@ -8,7 +8,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const ssr = join(root, "dist-ssr");
 const mod = await import(pathToFileURL(join(ssr, "entry-server.js")).href);
-const { CHANGELOG, ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, markdownPath, PAIRS, metaFor, name, pairPath, COMPRESS_PAGES, compressPath, compressTitle, PDF_PAGES, pdfToolPath, AI_PAGES, aiPath, IMAGE_PAGES, imagePath, VIDEO_PAGES, videoPath, MOCKUP_PAGES, mockupPath } = mod;
+const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, markdownPath, PAIRS, metaFor, name, pairPath, COMPRESS_PAGES, compressPath, compressTitle, PDF_PAGES, pdfToolPath, AI_PAGES, aiPath, IMAGE_PAGES, imagePath, VIDEO_PAGES, videoPath, MOCKUP_PAGES, mockupPath } = mod;
 
 const template = await readFile(join(dist, "index.html"), "utf8");
 if (!template.includes("<!--app-head-->") || !template.includes("<!--app-html-->")) throw new Error("index.html lost its placeholders");
@@ -84,7 +84,6 @@ const video = metaFor({ kind: "video", page: null });
 const mockup = metaFor({ kind: "mockup", page: null });
 const tools = metaFor({ kind: "tools" });
 const credits = metaFor({ kind: "credits" });
-const changelog = metaFor({ kind: "changelog" });
 await writeFile(
   join(dist, "llms.txt"),
   `# AllConverter
@@ -117,7 +116,6 @@ AllConverter is a free web app that converts and compresses files. Most conversi
 - [Mockup generator](${SITE_URL}/mockup.md): ${mockup.lede}
 - [All tools](${SITE_URL}/tools.md): ${tools.lede}
 - [Credits](${SITE_URL}/credits.md): ${credits.lede}
-- [What's new](${SITE_URL}/changelog.md): ${changelog.lede}
 
 ## Conversions
 
@@ -166,7 +164,7 @@ await writeFile(join(dist, "llms-full.txt"), `# AllConverter, every page\n\n> ${
   )
   .join("\n---\n\n")}`);
 
-const CATEGORY = { home: "Converter", pair: "Conversion", compress: "Compression", pdf: "PDF", ai: "AI", image: "Image editing", video: "Video and audio editing", mockup: "Mockups", tools: "Directory", credits: "Credits", changelog: "Changelog", legal: "Legal" };
+const CATEGORY = { home: "Converter", pair: "Conversion", compress: "Compression", pdf: "PDF", ai: "AI", image: "Image editing", video: "Video and audio editing", mockup: "Mockups", tools: "Directory", credits: "Credits", legal: "Legal" };
 await writeFile(
   join(dist, "tools.json"),
   JSON.stringify(
@@ -176,7 +174,7 @@ await writeFile(
       description: home.description,
       generated: new Date().toISOString().slice(0, 10),
       tools: docs
-        .filter((d) => d.route.kind !== "tools" && d.route.kind !== "credits" && d.route.kind !== "changelog" && d.route.kind !== "legal")
+        .filter((d) => d.route.kind !== "tools" && d.route.kind !== "credits" && d.route.kind !== "legal")
         .map((d) => {
           const m = metaFor(d.route);
           return { name: m.h1, title: m.title, category: CATEGORY[d.route.kind], description: m.description, url: SITE_URL + (d.path === "/" ? "/" : d.path), markdown: SITE_URL + markdownPath(d.path), how: m.how ?? null };
@@ -185,31 +183,6 @@ await writeFile(
     null,
     2,
   ) + "\n",
-);
-
-// an atom feed, so people and readers can follow new tools without visiting
-const xml = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-await writeFile(
-  join(dist, "changelog.xml"),
-  `<?xml version="1.0" encoding="utf-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
-  <title>AllConverter: what's new</title>
-  <id>${SITE_URL}/changelog</id>
-  <link href="${SITE_URL}/changelog"/>
-  <link rel="self" href="${SITE_URL}/changelog.xml"/>
-  <updated>${CHANGELOG[0].date}T00:00:00Z</updated>
-  <author><name>Emanuele Faraci</name></author>
-${CHANGELOG.map(
-  (r) => `  <entry>
-    <title>${xml(r.title)}</title>
-    <id>${SITE_URL}/changelog#${r.date}</id>
-    <link href="${SITE_URL}/changelog"/>
-    <updated>${r.date}T00:00:00Z</updated>
-    <content type="html">${xml(`<ul>${r.items.map((i) => `<li>${xml(i)}</li>`).join("")}</ul>`)}</content>
-  </entry>`,
-).join("\n")}
-</feed>
-`,
 );
 
 await rm(ssr, { recursive: true, force: true });

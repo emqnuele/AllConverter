@@ -15,7 +15,6 @@ const TOOLS = [
 ];
 
 const ABOUT = [
-  { href: "/changelog", label: "What's new" },
   { href: "/credits", label: "Credits" },
   { href: LEGAL.privacy.path, label: "Privacy policy" },
   { href: LEGAL.terms.path, label: "Terms of use" },

@@ -59,7 +59,7 @@ jobs:
             --data "{\"hosts\":[\"$HOST\"]}" | jq -e '.success'
       - name: Check the main pages
         run: |
-          for path in / /pdf /compress /image /video /mockup /ai /tools /changelog /convert/heic-to-jpg /sitemap.xml /llms.txt "/$INDEXNOW_KEY.txt"; do
+          for path in / /pdf /compress /image /video /mockup /ai /tools /convert/heic-to-jpg /sitemap.xml /llms.txt "/$INDEXNOW_KEY.txt"; do
             code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE$path")
             echo "$code $path"
             [ "$code" = 200 ] || { echo "::error::$path answered $code"; exit 1; }

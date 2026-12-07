@@ -9,7 +9,7 @@ import Toggle from "./ui/Toggle";
 
 const CommandPalette = lazy(() => import("./CommandPalette"));
 
-export type Mode = "convert" | "compress" | "pdf" | "image" | "video" | "mockup" | "ai" | "tools" | "credits" | "changelog" | "legal";
+export type Mode = "convert" | "compress" | "pdf" | "image" | "video" | "mockup" | "ai" | "tools" | "credits" | "legal";
 
 function LogoMark() {
   return (
