@@ -8,7 +8,8 @@ import { Dial, Section, TextEditor, chip, newText } from "../image/ImagePanels";
 import { ColorField, Note, Row, Switch } from "../pdf/panels/ui";
 import Select from "../ui/Select";
 import { Effects, newLayer } from "../image/LayersPanel";
-import { parseCaptions, toSrt } from "@/engine/captions";
+import { parseAny, toSrt, type Cue } from "@/engine/captions";
+import { transcribe } from "@/engine/ai";
 import { SmartCut } from "./SmartPanels";
 import type { DenoiseStrength } from "@/engine/types";
 import { clock } from "./time";
@@ -340,23 +341,59 @@ export function VideoTextPanel({ now, duration }: { now: number; duration: numbe
   const select = useVideoStudio((st) => st.select);
   const picker = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState<string | null>(null);
-  const importCaptions = async (file: File) => {
-    const cues = parseCaptions(await file.text()).filter((c) => c.start < duration);
-    if (!cues.length) {
-      setNote("No captions found in that file. SRT and WebVTT work.");
-      return;
-    }
+  const file = useVideoStudio((st) => st.file);
+  const ext = useVideoStudio((st) => st.ext);
+  const hasAudio = useVideoStudio((st) => st.info?.hasAudio ?? true);
+  const [listening, setListening] = useState<{ ctrl: AbortController; progress: number; stage: string } | null>(null);
+  const [size, setSize] = useState<"tiny" | "base">("base");
+  const addCues = (cues: Cue[]) =>
     set((st) => ({
       texts: [
         ...st.texts,
-        ...cues.map((c) => ({
-          ...newText(0.5, 0.86, { size: 0.055, text: c.text, box: "#000000b3", shadow: false, weight: 400 }),
-          from: c.start,
-          to: Math.min(duration, c.end),
-        })),
+        ...cues
+          .filter((c) => c.start < duration)
+          .map((c) => ({
+            ...newText(0.5, 0.86, { size: 0.055, text: c.text, box: "#000000b3", shadow: false, weight: 400 }),
+            from: c.start,
+            to: Math.min(duration, c.end),
+          })),
       ],
     }));
+  const importCaptions = async (f: File) => {
+    const cues = parseAny(await f.text()).filter((c) => c.start < duration);
+    if (!cues.length) {
+      setNote("No captions found in that file. SRT, WebVTT, ASS and SBV work.");
+      return;
+    }
+    addCues(cues);
     setNote(`Added ${cues.length} caption${cues.length > 1 ? "s" : ""}. Each is a text you can restyle or move on the timeline.`);
+  };
+  // whisper listens on the device and each line lands on the timeline as soon as it is heard
+  const generate = async () => {
+    if (!file || listening) return;
+    const ctrl = new AbortController();
+    setListening({ ctrl, progress: 0, stage: "starting" });
+    setNote(null);
+    let count = 0;
+    try {
+      const r = await transcribe(
+        file,
+        ext,
+        { size, language: "auto", translate: false },
+        (p, stage) => setListening((l) => l && { ...l, progress: p, stage }),
+        ctrl.signal,
+        (cue) => {
+          count++;
+          addCues([cue]);
+        },
+      );
+      setNote(count ? `Added ${count} caption${count > 1 ? "s" : ""} in ${new Intl.DisplayNames(["en"], { type: "language" }).of(r.language) ?? r.language}. Fix any word by selecting its text.` : "No speech was heard in this video.");
+    } catch (e) {
+      if (!ctrl.signal.aborted) setNote((e as Error).message || "The captions couldn't be made.");
+      else if (count) setNote(`Stopped after ${count} caption${count > 1 ? "s" : ""}.`);
+    } finally {
+      setListening(null);
+    }
   };
   const exportCaptions = () => {
     const url = URL.createObjectURL(new Blob([toSrt(texts.map((t) => ({ start: t.from, end: t.to, text: t.text })))], { type: "application/x-subrip" }));
@@ -369,15 +406,38 @@ export function VideoTextPanel({ now, duration }: { now: number; duration: numbe
   return (
     <>
     <Section title="Captions">
+      {listening ? (
+        <div className="mb-2 flex items-center gap-2" role="status">
+          <div className="relative h-8 flex-1 overflow-hidden rounded-lg bg-sunken">
+            <div className="absolute inset-y-0 left-0 bg-accent/20 transition-[width] duration-300" style={{ width: `${Math.round(listening.progress * 100)}%` }} />
+            <p className="tabular relative flex h-full items-center px-2.5 text-[0.76rem] text-ink-2">
+              {Math.round(listening.progress * 100)}% {listening.stage}
+            </p>
+          </div>
+          <button type="button" className={iconBtn} onClick={() => listening.ctrl.abort()}>
+            Stop
+          </button>
+        </div>
+      ) : (
+        <div className="mb-2 flex gap-2">
+          <button type="button" className={`${iconBtn} flex-1 disabled:opacity-40`} disabled={!file || !hasAudio} onClick={() => void generate()} data-testid="generate-captions">
+            Generate captions
+          </button>
+          <Select value={size} onChange={(e) => setSize(e.target.value as "tiny" | "base")} aria-label="Speech model">
+            <option value="tiny">Fast</option>
+            <option value="base">Accurate</option>
+          </Select>
+        </div>
+      )}
       <div className="flex gap-2">
         <button type="button" className={iconBtn} onClick={() => picker.current?.click()}>
-          Import .srt / .vtt
+          Import subtitles
         </button>
         <button type="button" className={`${iconBtn} disabled:opacity-40`} disabled={!texts.length} onClick={exportCaptions}>
           Export .srt
         </button>
       </div>
-      <input ref={picker} type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void importCaptions(f); }} />
+      <input ref={picker} type="file" accept=".srt,.vtt,.ass,.ssa,.sbv,text/vtt,application/x-subrip" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void importCaptions(f); }} />
       {note && <Note>{note}</Note>}
     </Section>
     <TextEditor<VideoText>

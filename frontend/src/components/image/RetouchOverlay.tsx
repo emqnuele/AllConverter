@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { Retouch } from "@/engine/imageEdit";
 import type { Brush } from "@/state/imageStudio";
 
@@ -16,6 +16,8 @@ export default function RetouchOverlay({
   frameH,
   onSource,
   onChange,
+  onErase,
+  erasing = false,
 }: {
   retouch: Retouch[];
   brush: Brush;
@@ -24,10 +26,20 @@ export default function RetouchOverlay({
   frameH: number;
   onSource(p: [number, number]): void;
   onChange(list: Retouch[], key: string): void;
+  /** the AI eraser's stroke, once the pointer lifts; the fill is made by the page */
+  onErase?(stroke: Retouch): void;
+  erasing?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const live = useRef<Retouch | null>(null);
   const [hover, setHover] = useState<[number, number] | null>(null);
+  // the eraser's stroke is shown as a red trail until the network has filled it in
+  const [trail, setTrail] = useState<[number, number][] | null>(null);
+  const erase = brush.kind === "erase";
+  // the trail goes once the fill is in, or the attempt failed
+  useEffect(() => {
+    if (!erasing) setTrail(null);
+  }, [erasing]);
   const point = (e: PointerEvent): [number, number] => {
     const b = box.current!.getBoundingClientRect();
     return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height];
@@ -44,6 +56,12 @@ export default function RetouchOverlay({
         if (e.button !== 0) return;
         e.preventDefault();
         const p = point(e);
+        if (erase) {
+          if (erasing) return;
+          box.current!.setPointerCapture(e.pointerId);
+          setTrail([p]);
+          return;
+        }
         if (brush.kind === "clone" && (e.altKey || !cloneFrom)) {
           onSource(p);
           return;
@@ -57,16 +75,40 @@ export default function RetouchOverlay({
       onPointerMove={(e) => {
         const p = point(e);
         setHover(p);
+        if (erase) {
+          if (trail && !erasing) setTrail([...trail, p]);
+          return;
+        }
         const cur = live.current;
         if (!cur) return;
         cur.points = [...cur.points, p];
         live.current = { ...cur };
         onChange([...retouch.filter((r) => r.id !== cur.id), live.current], `retouch-${live.current?.id ?? "x"}`);
       }}
-      onPointerUp={() => (live.current = null)}
-      onPointerCancel={() => (live.current = null)}
+      onPointerUp={() => {
+        live.current = null;
+        if (erase && trail && !erasing) {
+          onErase?.({ id: `rt${++seq}${Date.now().toString(36)}`, kind: "erase", points: trail, size: brush.size, hardness: 100, strength: 100, dx: 0, dy: 0 });
+        }
+      }}
+      onPointerCancel={() => {
+        live.current = null;
+        setTrail(null);
+      }}
       onPointerLeave={() => setHover(null)}
     >
+      {trail && (erasing || erase) && (
+        <svg className={`pointer-events-none absolute inset-0 h-full w-full ${erasing ? "animate-pulse" : ""}`} viewBox={`0 0 ${frameW} ${frameH}`} preserveAspectRatio="none" aria-hidden>
+          <polyline
+            points={trail.map(([x, y]) => `${x * frameW},${y * frameH}`).join(" ")}
+            fill="none"
+            stroke="rgb(239 68 68 / 0.55)"
+            strokeWidth={dia}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      )}
       {hover && (
         <span
           className="pointer-events-none absolute rounded-full border border-white shadow-[0_0_0_1px_rgb(0_0_0/0.6)]"

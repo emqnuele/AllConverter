@@ -31,8 +31,8 @@ import {
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { pools } from "@/engine";
-import { mattingPool } from "@/engine/ai";
-import { DEFAULT_EDIT, finalSize, isIdentity, orientedSize, type ImageEdit, type RenderStage } from "@/engine/imageEdit";
+import { mattingPool, visionPool } from "@/engine/ai";
+import { DEFAULT_EDIT, finalSize, isIdentity, orientedSize, type ImageEdit, type RenderStage, type Retouch } from "@/engine/imageEdit";
 import type { StudioFormat } from "@/engine/workers/imagestudio.worker";
 import { bytes, download, sizeDelta } from "@/lib/format";
 import { zipBlobs } from "@/lib/zip";
@@ -177,6 +177,7 @@ let logoSeq = 0;
 function usedAssets(e: ImageEdit, all: Record<string, Blob>): Record<string, Blob> {
   const out: Record<string, Blob> = {};
   for (const l of e.layers) if (l.asset && l.visible && all[l.asset]) out[l.asset] = all[l.asset]!;
+  for (const r of e.retouch) if (r.patch && all[r.patch]) out[r.patch] = all[r.patch]!;
   return out;
 }
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -229,6 +230,32 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   // bumped when the worker gets a new logo, cut-out or layer picture, so the picture is drawn again
   const [inputs, setInputs] = useState(0);
   const renderer = previewRenderer();
+  // the AI eraser: the stroke is filled in by mi-gan in a worker and kept as a small patch the brush list draws back
+  const [erasing, setErasing] = useState<number | null>(null);
+  const [eraseNote, setEraseNote] = useState<string | null>(null);
+  const eraseStroke = async (stroke: Retouch) => {
+    const st = useImageStudio.getState();
+    const target = st.activeId;
+    if (!preview || !target || erasing !== null) return;
+    setErasing(0);
+    setEraseNote(null);
+    try {
+      const e = editFor(st, target);
+      const used = usedAssets({ ...e, layers: [] }, st.assets);
+      const picture = await createImageBitmap(preview.bitmap);
+      const { patch, box } = await visionPool.run((api) =>
+        api.erase(Comlink.transfer(picture, [picture]), e, used, stroke, Comlink.proxy((p: number) => setErasing(Math.min(0.99, p)))),
+      );
+      const key = useImageStudio.getState().addAsset(patch);
+      useImageStudio.getState().setPer(target, (p) => ({ retouch: [...p.retouch, { ...stroke, patch: key, box }] }), `retouch-${stroke.id}`);
+    } catch (err) {
+      console.warn("[allconverter] ai erase failed:", err);
+      setEraseNote((err as Error).message || "The eraser couldn't fill this in.");
+      setTimeout(() => setEraseNote(null), 5000);
+    } finally {
+      setErasing(null);
+    }
+  };
   useEffect(() => () => renderer.release(), [renderer]);
   const [asSaved, setAsSaved] = useState(false);
   const [savedBitmap, setSavedBitmap] = useState<ImageBitmap | null>(null);
@@ -817,7 +844,22 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
                   {overlays && tool === "crop" && <CropOverlay rect={edit.crop} ratio={ratioNorm} onChange={(r, key) => setPer(id, { crop: r }, key)} />}
                   {overlays && tool === "privacy" && <RegionOverlay regions={edit.regions} mode={regionMode} onChange={(regions, key) => setPer(id, { regions }, key)} />}
                   {overlays && tool === "retouch" && (
-                    <RetouchOverlay retouch={edit.retouch} brush={brush} cloneFrom={cloneFrom} frameW={cssW} frameH={cssH} onSource={setCloneFrom} onChange={(retouch, key) => setPer(id, { retouch }, key)} />
+                    <RetouchOverlay
+                      retouch={edit.retouch}
+                      brush={brush}
+                      cloneFrom={cloneFrom}
+                      frameW={cssW}
+                      frameH={cssH}
+                      onSource={setCloneFrom}
+                      onChange={(retouch, key) => setPer(id, { retouch }, key)}
+                      onErase={(stroke) => void eraseStroke(stroke)}
+                      erasing={erasing !== null}
+                    />
+                  )}
+                  {overlays && tool === "retouch" && (erasing !== null || eraseNote) && (
+                    <p className="pointer-events-none absolute inset-x-0 bottom-3 mx-auto w-fit rounded-full bg-black/70 px-3 py-1.5 text-[0.78rem] text-white" role="status" data-testid="erase-status">
+                      {erasing !== null ? `Filling in… ${Math.round(erasing * 100)}%` : eraseNote}
+                    </p>
                   )}
                   {overlays && tool === "wand" && <WandOverlay selects={edit.selects} wand={wand} onChange={(selects, key) => setPer(id, { selects }, key)} />}
                   {overlays && tool === "layers" && maskPaint && edit.layers.find((l) => l.id === selected && l.mask?.on) && (

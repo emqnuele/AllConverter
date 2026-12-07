@@ -9,6 +9,7 @@ import { encodeJpeg, encodeWebp, hasAlpha } from "./codecs";
 import { detect, hide, warmUp } from "./detect";
 import { ModelSlot, openSession, type Loaded } from "./ort";
 import { decode } from "./raster";
+import { brushMask, retouched, type ImageEdit, type Retouch } from "../imageEdit";
 
 // the result of an upscale has to fit in memory as a canvas and its pixels at once
 const MAX_OUT_PIXELS = 40_000_000;
@@ -51,6 +52,45 @@ async function upscaleTile(l: Loaded, px: Uint8ClampedArray, w: number, h: numbe
   const res = (await t.getData()) as Float32Array;
   t.dispose();
   return res;
+}
+
+async function fill(image: ImageData, mask: Uint8Array, progress: ProgressFn): Promise<ImageData> {
+  const { width: W, height: H } = image;
+  const plane = W * H;
+  const rgb = new Uint8Array(plane * 3);
+  for (let i = 0; i < plane; i++) {
+    rgb[i] = image.data[i * 4]!;
+    rgb[plane + i] = image.data[i * 4 + 1]!;
+    rgb[2 * plane + i] = image.data[i * 4 + 2]!;
+  }
+  // the model's mask keeps what is 255 and fills what is 0
+  const keep = new Uint8Array(plane);
+  for (let i = 0; i < plane; i++) keep[i] = mask[i]! > 127 ? 0 : 255;
+  return migan.run(
+    "migan",
+    false,
+    (b) => openSession(MIGAN, b, progress, [0, 0.7]),
+    async (l) => {
+      progress(0.75, "filling in");
+      const a = new l.ort.Tensor("uint8", rgb, [1, 3, H, W]);
+      const m = new l.ort.Tensor("uint8", keep, [1, 1, H, W]);
+      const out = await l.session.run({ image: a, mask: m });
+      a.dispose();
+      m.dispose();
+      const t = out.result!;
+      const res = (await t.getData()) as Uint8Array;
+      t.dispose();
+      const img = new ImageData(W, H);
+      for (let i = 0; i < plane; i++) {
+        img.data[i * 4] = res[i]!;
+        img.data[i * 4 + 1] = res[plane + i]!;
+        img.data[i * 4 + 2] = res[2 * plane + i]!;
+        img.data[i * 4 + 3] = image.data[i * 4 + 3]!;
+      }
+      progress(1, "done");
+      return img;
+    },
+  );
 }
 
 const api = {
@@ -168,47 +208,39 @@ const api = {
     }
   },
 
+  /** Fills the masked area (white, at the picture's size) with what the network thinks was behind it. */
+  inpaint: fill,
+
   /**
-   * Paints over the masked area with what the network thinks was behind it. The mask is white where the picture goes,
-   * at the picture's size. MI-GAN's pipeline crops around the mask, inpaints at 512 pixels and blends the result back.
+   * The AI eraser: the photo as the editor shows it before colour changes, straightened and with the earlier strokes,
+   * with this stroke filled in by MI-GAN. Only the stroke's box comes back, as a PNG, with where it goes.
    */
-  async inpaint(image: ImageData, mask: Uint8Array, progress: ProgressFn): Promise<ImageData> {
-    const { width: W, height: H } = image;
-    const plane = W * H;
-    const rgb = new Uint8Array(plane * 3);
-    for (let i = 0; i < plane; i++) {
-      rgb[i] = image.data[i * 4]!;
-      rgb[plane + i] = image.data[i * 4 + 1]!;
-      rgb[2 * plane + i] = image.data[i * 4 + 2]!;
-    }
-    // the model's mask keeps what is 255 and fills what is 0
-    const keep = new Uint8Array(plane);
-    for (let i = 0; i < plane; i++) keep[i] = mask[i]! > 127 ? 0 : 255;
-    return migan.run(
-      "migan",
-      false,
-      (b) => openSession(MIGAN, b, progress, [0, 0.7]),
-      async (l) => {
-        progress(0.75, "filling in");
-        const a = new l.ort.Tensor("uint8", rgb, [1, 3, H, W]);
-        const m = new l.ort.Tensor("uint8", keep, [1, 1, H, W]);
-        const out = await l.session.run({ image: a, mask: m });
-        a.dispose();
-        m.dispose();
-        const t = out.result!;
-        const res = (await t.getData()) as Uint8Array;
-        t.dispose();
-        const img = new ImageData(W, H);
-        for (let i = 0; i < plane; i++) {
-          img.data[i * 4] = res[i]!;
-          img.data[i * 4 + 1] = res[plane + i]!;
-          img.data[i * 4 + 2] = res[2 * plane + i]!;
-          img.data[i * 4 + 3] = image.data[i * 4 + 3]!;
-        }
-        progress(1, "done");
-        return img;
-      },
-    );
+  async erase(picture: ImageBitmap, edit: ImageEdit, assets: Record<string, Blob>, stroke: Retouch, progress: ProgressFn): Promise<{ patch: Blob; box: [number, number, number, number] }> {
+    const bitmaps = Object.fromEntries(await Promise.all(Object.entries(assets).map(async ([k, b]) => [k, await createImageBitmap(b)] as const)));
+    const base = retouched(picture, picture.width, picture.height, edit, bitmaps);
+    picture.close();
+    for (const b of Object.values(bitmaps)) b.close();
+    const W = base.width;
+    const H = base.height;
+    // a hard-edged brush makes a clean mask; the network blends the edge itself
+    const built = brushMask({ ...stroke, hardness: 100 }, W, H);
+    if (!built) throw new Error("Paint over what should go.");
+    const full = new OffscreenCanvas(W, H);
+    full.getContext("2d")!.drawImage(built.mask, built.box.x, built.box.y);
+    const alpha = full.getContext("2d")!.getImageData(0, 0, W, H).data;
+    const mask = new Uint8Array(W * H);
+    for (let i = 0; i < mask.length; i++) mask[i] = alpha[i * 4 + 3]! > 20 ? 255 : 0;
+    const bctx = base.getContext("2d", { willReadFrequently: true })!;
+    const filled = await fill(bctx.getImageData(0, 0, W, H), mask, progress);
+    // a little margin around the stroke, so the blended edge comes along
+    const pad = Math.ceil(Math.max(built.box.w, built.box.h) * 0.08) + 2;
+    const x = Math.max(0, built.box.x - pad);
+    const y = Math.max(0, built.box.y - pad);
+    const w = Math.min(W, built.box.x + built.box.w + pad) - x;
+    const h = Math.min(H, built.box.y + built.box.h + pad) - y;
+    const out = new OffscreenCanvas(w, h);
+    out.getContext("2d")!.putImageData(filled, -x, -y, x, y, w, h);
+    return { patch: await out.convertToBlob({ type: "image/png" }), box: [x / W, y / H, w / W, h / H] };
   },
 };
 

@@ -262,7 +262,7 @@ export interface Layer {
   strokeWidth: number;
 }
 
-export type RetouchKind = "heal" | "clone" | "blur" | "dodge" | "burn" | "smudge" | "sharpen" | "saturate" | "desaturate" | "push" | "bloat" | "pucker";
+export type RetouchKind = "erase" | "heal" | "clone" | "blur" | "dodge" | "burn" | "smudge" | "sharpen" | "saturate" | "desaturate" | "push" | "bloat" | "pucker";
 
 /** A brush stroke that repairs or touches up the photo itself, in fractions of the straightened picture. */
 export interface Retouch {
@@ -277,6 +277,9 @@ export interface Retouch {
   /** where clone takes its pixels from, relative to the brush, as fractions of the picture */
   dx: number;
   dy: number;
+  /** for the AI eraser: the filled-in pixels, an asset key, and where they go as x, y, w, h fractions of the picture */
+  patch?: string;
+  box?: [number, number, number, number];
 }
 
 export type SelectAction = "delete" | "fill" | "blur" | "mono" | "lighten" | "darken" | "saturate";
@@ -1027,7 +1030,7 @@ export function applyLayers(c: Canvas, layers: Layer[], assets: Record<string, C
 }
 
 /** The brush as a soft-edged mask, drawn along the stroke with overlapping dabs. */
-function brushMask(r: Retouch, W: number, H: number): { mask: Canvas; box: { x: number; y: number; w: number; h: number } } | null {
+export function brushMask(r: Retouch, W: number, H: number): { mask: Canvas; box: { x: number; y: number; w: number; h: number } } | null {
   const rad2 = (r.size * Math.min(W, H)) / 2;
   if (rad2 < 0.5 || !r.points.length) return null;
   const xs = r.points.map((p) => p[0] * W);
@@ -1461,11 +1464,24 @@ export function applySelections(c: Canvas, list: Selection[]) {
   }
 }
 
+/** The straightened photo with its brush strokes, which is what the AI eraser fills in. */
+export function retouched(src: CanvasImageSource, sw: number, sh: number, e: ImageEdit, assets: Record<string, CanvasImageSource>): Canvas {
+  const c = orient(src, sw, sh, e);
+  applyRetouch(c, e.retouch, assets);
+  return c;
+}
+
 /** Every retouch brush, applied in order to the straightened photo. */
-export function applyRetouch(c: Canvas, list: Retouch[]) {
+export function applyRetouch(c: Canvas, list: Retouch[], assets: Record<string, CanvasImageSource> = {}) {
   const W = c.width;
   const H = c.height;
   for (const r of list) {
+    if (r.kind === "erase") {
+      // the network's fill was made once, when the stroke was painted; it is drawn back at whatever size this is
+      const a = r.patch ? assets[r.patch] : null;
+      if (a && r.box) ctx2d(c).drawImage(a, r.box[0] * W, r.box[1] * H, r.box[2] * W, r.box[3] * H);
+      continue;
+    }
     if (r.kind === "push" || r.kind === "bloat" || r.kind === "pucker") {
       liquify(c, r);
       continue;
@@ -1803,7 +1819,7 @@ export function renderEdit(src: CanvasImageSource, sw: number, sh: number, e: Im
   const stage = o.stage ?? "full";
   const base = o.matte && e.background.mode !== "keep" ? composeBackground(src, sw, sh, o.matte, e.background) : src;
   let c = orient(base, sw, sh, e);
-  applyRetouch(c, e.retouch);
+  applyRetouch(c, e.retouch, o.assets);
   applySelections(c, e.selects);
   applyRegions(c, e.regions, e.regionStrength);
   if (stage === "uncropped") return applyAdjust(c, e.adjust, e.filter, e.filterStrength, e.develop);
@@ -1897,7 +1913,9 @@ function renderCached(src: CanvasImageSource, sw: number, sh: number, e: ImageEd
   const shaped = slot(k, "shape", [src, sw, sh, cut && o.matte, cut && e.background, e.rotate, e.flipH, e.flipV, e.straighten], () =>
     orient(cut ? composeBackground(src, sw, sh, o.matte!, e.background) : src, sw, sh, e),
   );
-  const touched = stepped(k, "retouch", shaped, e.retouch, applyRetouch);
+  // an erase whose pixels haven't reached this renderer yet gets a fresh identity each time, so it is never cached without them
+  const strokes = e.retouch.map((r) => (r.kind === "erase" && r.patch && !o.assets?.[r.patch] ? { ...r } : r));
+  const touched = stepped(k, "retouch", shaped, strokes, (c, list) => applyRetouch(c, list, o.assets));
   const picked = stepped(k, "select", touched, e.selects, applySelections);
   const hidden = slot(k, "regions", [picked, e.regions, e.regionStrength], () => {
     if (!e.regions.length) return picked;
