@@ -190,7 +190,26 @@ export interface Entrance {
   kind: EntranceKind;
   delay: number;
   duration: number;
+  /** leaves the way it came as the clip ends */
+  out?: boolean;
 }
+
+/** a moment where the camera leans in on one spot, holds, and eases back */
+export interface Focus {
+  id: string;
+  /** when the lean in starts, in seconds */
+  t: number;
+  /** seconds it stays close */
+  hold: number;
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/** a loop a device keeps doing for the whole clip, on top of its pose */
+export type ActKind = "none" | "turntable" | "sway" | "hover" | "wobble" | "breathe" | "reveal";
+
+export type TransitionKind = "cut" | "fade" | "push" | "zoom" | "rise" | "blur";
 
 export interface Anim {
   duration: number;
@@ -200,6 +219,10 @@ export interface Anim {
   /** scroll tall screenshots from top to bottom across the clip */
   scroll: boolean;
   enter: Record<string, Entrance>;
+  focus: Focus[];
+  act: Record<string, ActKind>;
+  /** how this slide hands over to the next when slides play as one video */
+  transition: TransitionKind;
 }
 
 export interface Slide {

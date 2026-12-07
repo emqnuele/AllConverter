@@ -9,6 +9,8 @@ interface Job {
   slide: Slide;
   w: number;
   h: number;
+  /** the moment drawn, for previews of motion */
+  t?: number;
   done?(): void;
 }
 
@@ -29,7 +31,7 @@ function pump() {
       c.width = j.w;
       c.height = j.h;
     }
-    renderSlide(c.getContext("2d")!, j.slide, j.w, j.h, { t: 0, quick: true });
+    renderSlide(c.getContext("2d")!, j.slide, j.w, j.h, { t: j.t ?? 0, quick: true });
     j.done?.();
     if (performance.now() - t0 > 10) break;
   }
@@ -72,7 +74,7 @@ export function still(s: Slide, idPrefix: string): Slide {
     ...s,
     // own ids keep the previews from resizing the stage's scratch canvases on every draw
     items: s.items.map((i, n) => ({ ...i, id: `${idPrefix}${n}` })),
-    anim: { ...s.anim, move: "none", keys: [], enter: {} },
+    anim: { ...s.anim, move: "none", keys: [], enter: {}, focus: [], act: {} },
   };
 }
 
@@ -120,4 +122,73 @@ export function Thumb({ slide, height = 90, className = "" }: { slide: Slide; he
   useEffect(() => () => void (ref.current && queue.delete(ref.current)), []);
 
   return <canvas ref={ref} className={`block h-full w-full transition-opacity duration-300 ease-out ${ready ? "opacity-100" : "opacity-0"} ${className}`} aria-hidden />;
+}
+
+/** the slide with its own ids, keeping the motion that hangs off them */
+function moving(s: Slide, idPrefix: string): Slide {
+  const ids = new Map([...s.items.map((i, n) => [i.id, `${idPrefix}${n}`] as const), ...s.texts.map((t, n) => [t.id, `${idPrefix}t${n}`] as const)]);
+  const rekey = <V,>(r: Record<string, V>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [ids.get(k) ?? k, v]));
+  return {
+    ...s,
+    items: s.items.map((i) => ({ ...i, id: ids.get(i.id)! })),
+    texts: s.texts.map((t) => ({ ...t, id: ids.get(t.id)! })),
+    anim: { ...s.anim, enter: rekey(s.anim.enter), act: rekey(s.anim.act) },
+  };
+}
+
+/**
+ * A preview of a slide in motion: a still at `at` (a fraction of the clip) until `play`, then the clip on a loop.
+ * Only the one being pointed at plays, so a panel of them stays cheap.
+ */
+export function LiveThumb({ slide, height = 90, play, at = 0.5 }: { slide: Slide; height?: number; play: boolean; at?: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [prefix] = useState(() => `lv${(seq++).toString(36)}-`);
+  const [seen, setSeen] = useState(false);
+  const [ready, setReady] = useState(false);
+  const assets = useAssetTick();
+  const key = JSON.stringify(slide);
+  const size = () => {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const h = Math.max(2, Math.round(height * dpr));
+    return { w: Math.max(2, Math.round((h * slide.w) / slide.h)), h };
+  };
+
+  useEffect(() => {
+    const c = ref.current;
+    if (!c || seen) return;
+    const io = new IntersectionObserver(([e]) => e?.isIntersecting && (setSeen(true), io.disconnect()), { rootMargin: "120px" });
+    io.observe(c);
+    return () => io.disconnect();
+  }, [seen]);
+
+  useEffect(() => {
+    const c = ref.current;
+    if (!c || !seen || play) return;
+    const t = setTimeout(() => enqueue(c, { slide: moving(slide, prefix), ...size(), t: slide.anim.duration * at, done: () => setReady(true) }), 60);
+    return () => clearTimeout(t);
+  }, [key, assets, seen, height, play, at]);
+
+  useEffect(() => {
+    const c = ref.current;
+    if (!c || !play) return;
+    queue.delete(c);
+    const s = moving(slide, prefix);
+    const { w, h } = size();
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d")!;
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      renderSlide(ctx, s, w, h, { t: ((now - t0) / 1000) % Math.max(0.1, s.anim.duration), quick: true, live: true });
+      setReady(true);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [play, key, height]);
+
+  useEffect(() => () => void (ref.current && queue.delete(ref.current)), []);
+
+  return <canvas ref={ref} className={`block h-full w-full transition-opacity duration-300 ease-out ${ready ? "opacity-100" : "opacity-0"}`} aria-hidden />;
 }

@@ -2,8 +2,9 @@
 import { ensureFonts } from "../fonts";
 import { getStudio3D, modelDef } from "./device3d";
 import { getMedia } from "./media";
-import { renderSlide, type RenderOpts } from "./render";
+import { renderSlide } from "./render";
 import type { ScreenSource } from "./frames";
+import { renderShow, showPlan, spansAt } from "./show";
 import type { Slide } from "./types";
 
 export type StillFormat = "png" | "jpeg" | "webp";
@@ -61,11 +62,13 @@ export async function exportStill(s: Slide, f: StillFormat, scale: number, quali
   return toBlob(c, f, quality);
 }
 
-/** decoded frames of every clip a slide shows, fetched by time */
-async function clipFrames(s: Slide) {
+/** decoded frames of every clip the slides show, fetched by clip and time */
+async function clipFrames(slides: Slide[]) {
   const ids = new Set<string>();
-  for (const i of s.items) if (i.media && getMedia(i.media)?.kind === "video") ids.add(i.media);
-  if (s.bg.kind === "image" && s.bg.image && getMedia(s.bg.image)?.kind === "video") ids.add(s.bg.image);
+  for (const s of slides) {
+    for (const i of s.items) if (i.media && getMedia(i.media)?.kind === "video") ids.add(i.media);
+    if (s.bg.kind === "image" && s.bg.image && getMedia(s.bg.image)?.kind === "video") ids.add(s.bg.image);
+  }
   if (!ids.size) return null;
   const { Input, BlobSource, ALL_FORMATS, CanvasSink } = await import("mediabunny");
   const sinks = new Map<string, { sink: InstanceType<typeof CanvasSink>; dur: number; w: number; h: number }>();
@@ -78,10 +81,13 @@ async function clipFrames(s: Slide) {
     sinks.set(id, { sink: new CanvasSink(track, { width: Math.round(m.w * scale), height: Math.round(m.h * scale), poolSize: 2 }), dur: (await track.computeDuration()) || m.duration || 1, w: m.w, h: m.h });
   }
   const current = new Map<string, ScreenSource>();
+  const mediaOf = (s: Slide) => [...s.items.map((i) => i.media), s.bg.kind === "image" ? s.bg.image : null].filter((x): x is string => Boolean(x && sinks.has(x)));
   return {
-    async seek(t: number) {
-      for (const [id, s0] of sinks) {
-        // a clip shorter than the export loops, as it does in the preview
+    /** every clip of `s` at the slide's own time */
+    async seek(s: Slide, t: number) {
+      for (const id of mediaOf(s)) {
+        const s0 = sinks.get(id)!;
+        // a clip shorter than the slide loops, as it does in the preview
         const f = await s0.sink.getCanvas(t % s0.dur);
         if (f) current.set(id, { image: f.canvas as CanvasImageSource, w: s0.w, h: s0.h });
       }
@@ -109,9 +115,18 @@ export interface ClipOpts {
   signal?: AbortSignal;
 }
 
-export async function exportClip(s: Slide, o: ClipOpts): Promise<Blob> {
-  await prepare([s]);
-  let [w, h] = exportSize(s, o.scale);
+interface Job {
+  /** the frame size at scale 1 */
+  base: Slide;
+  duration: number;
+  transparent: boolean;
+  draw(ctx: CanvasRenderingContext2D, w: number, h: number, t: number): Promise<void>;
+}
+
+const stopped = () => new DOMException("Stopped", "AbortError");
+
+async function encode(job: Job, o: ClipOpts): Promise<Blob> {
+  let [w, h] = exportSize(job.base, o.scale);
   if (o.format === "gif") {
     // a gif's palette and size limits make anything larger pointless and huge
     const k = Math.min(1, 960 / Math.max(w, h));
@@ -122,28 +137,18 @@ export async function exportClip(s: Slide, o: ClipOpts): Promise<Blob> {
   c.width = w;
   c.height = h;
   const ctx = c.getContext("2d", { willReadFrequently: o.format === "gif" })!;
-  const clips = await clipFrames(s);
-  const n = Math.max(1, Math.round(s.anim.duration * o.fps));
-  const frame = async (i: number) => {
-    const t = i / o.fps;
-    await clips?.seek(t);
-    const opts: RenderOpts = { t, live: true, frameOf: clips?.frameOf };
-    renderSlide(ctx, s, w, h, opts);
-  };
 
   if (o.format === "gif") {
     const { GIFEncoder, quantize, applyPalette } = await import("gifenc");
     const gif = GIFEncoder();
     const fps = Math.min(o.fps, 25);
-    const frames = Math.max(1, Math.round(s.anim.duration * fps));
+    const frames = Math.max(1, Math.round(job.duration * fps));
     for (let i = 0; i < frames; i++) {
-      if (o.signal?.aborted) throw new DOMException("Stopped", "AbortError");
-      const t = i / fps;
-      await clips?.seek(t);
-      renderSlide(ctx, s, w, h, { t, live: true, frameOf: clips?.frameOf });
+      if (o.signal?.aborted) throw stopped();
+      await job.draw(ctx, w, h, i / fps);
       const { data } = ctx.getImageData(0, 0, w, h);
       const palette = quantize(data, 256, { format: "rgba4444", oneBitAlpha: true });
-      gif.writeFrame(applyPalette(data, palette, "rgba4444"), w, h, { palette, delay: Math.round(1000 / fps), transparent: s.bg.kind === "transparent" });
+      gif.writeFrame(applyPalette(data, palette, "rgba4444"), w, h, { palette, delay: Math.round(1000 / fps), transparent: job.transparent });
       o.onProgress((i + 1) / frames);
       await yieldToPage();
     }
@@ -158,13 +163,14 @@ export async function exportClip(s: Slide, o: ClipOpts): Promise<Blob> {
   const src = new CanvasSource(c, { codec, bitrate: QUALITY_VERY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(src, { frameRate: o.fps });
   await output.start();
+  const n = Math.max(1, Math.round(job.duration * o.fps));
   for (let i = 0; i < n; i++) {
     if (o.signal?.aborted) {
       await output.cancel();
-      throw new DOMException("Stopped", "AbortError");
+      throw stopped();
     }
-    await frame(i);
-    if (o.format === "mp4" && s.bg.kind === "transparent") {
+    await job.draw(ctx, w, h, i / o.fps);
+    if (o.format === "mp4" && job.transparent) {
       // h.264 has no alpha, so a see-through background is filled black in the video
       ctx.save();
       ctx.globalCompositeOperation = "destination-over";
@@ -178,4 +184,40 @@ export async function exportClip(s: Slide, o: ClipOpts): Promise<Blob> {
   await output.finalize();
   const buf = (output.target as InstanceType<typeof BufferTarget>).buffer!;
   return new Blob([buf], { type: o.format === "mp4" ? "video/mp4" : "video/webm" });
+}
+
+export async function exportClip(s: Slide, o: ClipOpts): Promise<Blob> {
+  await prepare([s]);
+  const clips = await clipFrames([s]);
+  return encode(
+    {
+      base: s,
+      duration: s.anim.duration,
+      transparent: s.bg.kind === "transparent",
+      async draw(ctx, w, h, t) {
+        await clips?.seek(s, t);
+        renderSlide(ctx, s, w, h, { t, live: true, frameOf: clips?.frameOf });
+      },
+    },
+    o,
+  );
+}
+
+/** Every slide back to back in one video, framed like the first, each handing over with its transition. */
+export async function exportShow(slides: Slide[], o: ClipOpts): Promise<Blob> {
+  await prepare(slides);
+  const clips = await clipFrames(slides);
+  const { spans, duration } = showPlan(slides);
+  return encode(
+    {
+      base: slides[0]!,
+      duration,
+      transparent: false,
+      async draw(ctx, w, h, t) {
+        if (clips) for (const sp of spansAt(spans, t)) await clips.seek(sp.slide, t - sp.start);
+        renderShow(ctx, spans, w, h, t, { live: true, frameOf: clips?.frameOf });
+      },
+    },
+    o,
+  );
 }

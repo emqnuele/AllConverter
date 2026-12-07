@@ -1,5 +1,5 @@
 // one function draws a slide at any size and any moment; the preview, thumbnails and every export call it
-import { cameraAt, poseAt, REST, type Pose } from "./anim";
+import { actAt, cameraAt, poseAt, REST, stack, type Pose } from "./anim";
 import { STUDIO_SHADERS } from "./bgStudio";
 import { MOTION_SHADERS } from "./bgMotion";
 import { darken, hexRgb, lighten, rgba, rng } from "./color";
@@ -67,7 +67,7 @@ export function renderSlide(c: Ctx, s: Slide, W: number, H: number, o: RenderOpt
   for (const sh of s.fx.shapes) if (!sh.front) drawShape(c, sh, W, H);
   for (const it of s.items) {
     if (it.hidden) continue;
-    const pose = poseAt(enter[it.id], o.t);
+    const pose = stack(poseAt(enter[it.id], o.t, s.anim.duration), actAt(s.anim.act?.[it.id], o.t, s.anim.duration, Boolean(modelDef(it.device))));
     const p = drawItem(c, it, s, W, H, cam, pose, o);
     if (p) {
       const at = m.transformPoint(new DOMPoint(p.cx, p.cy));
@@ -79,7 +79,7 @@ export function renderSlide(c: Ctx, s: Slide, W: number, H: number, o: RenderOpt
   drawOverlay(c, s.fx, W, H);
   drawLight(c, s.light, W, H);
   for (const t of s.texts) {
-    const pose = poseAt(enter[t.id], o.t);
+    const pose = poseAt(enter[t.id], o.t, s.anim.duration);
     const p = drawText(c, t, W, H, pose);
     if (p) placed.push(p);
   }
@@ -281,8 +281,11 @@ function drawItem(c: Ctx, it: Item, s: Slide, W: number, H: number, cam: Camera,
   if (px < 2) return null;
   const cx = (it.x + pose.dx) * W;
   const cy = (it.y + pose.dy) * H;
-  const rx = it.rx + cam.rx;
-  const ry = it.ry + cam.ry + pose.ry;
+  const turnable = Boolean(modelDef(it.device));
+  // a flat frame is a picture in perspective, so motion never turns it past edge-on
+  const lim = (v: number, m: number) => (turnable ? v : Math.max(-m, Math.min(m, v)));
+  const rx = lim(it.rx + cam.rx + pose.rx, 80);
+  const ry = lim(it.ry + cam.ry + pose.ry, 80);
   const rz = it.rotate + pose.rot;
   const alpha = it.opacity * pose.alpha;
   if (alpha <= 0.001) return null;

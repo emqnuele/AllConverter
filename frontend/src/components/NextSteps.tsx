@@ -1,4 +1,4 @@
-import { ChevronDown, Download, Eraser, FileArchive, Film, Images, Mic, Repeat, FileText, type LucideIcon } from "lucide-react";
+import { ChevronDown, Download, Eraser, FileArchive, Film, Images, Mic, Repeat, FileText, Smartphone, type LucideIcon } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
@@ -11,7 +11,7 @@ import { usePdfInbox } from "@/state/inbox";
 import { useStore } from "@/state/store";
 import { isEditableMedia, useVideoStudio } from "@/state/videoStudio";
 
-export type StepFrom = "convert" | "compress" | "ai" | "image" | "video";
+export type StepFrom = "convert" | "compress" | "ai" | "image" | "video" | "mockup";
 
 interface Step {
   id: string;
@@ -40,6 +40,18 @@ function stepsFor(name: string, from: StepFrom): Step[] {
       label: kind === "audio" ? "Edit in the audio editor" : "Edit in the video editor",
       icon: Film,
       go: (f) => (useVideoStudio.getState().load(f), navigate("/video")),
+    });
+  if (from !== "mockup" && (kind === "video" || (kind === "image" && isStudioImage(name))))
+    out.push({
+      id: "mockup",
+      label: "Put it on a device",
+      icon: Smartphone,
+      // the studio is loaded only when asked for, so other tools stay light
+      go: (f) =>
+        void Promise.all([import("@/engine/mockup/media"), import("@/state/mockupStudio")])
+          .then(async ([media, studio]) => studio.useMockup.getState().placeMedia((await media.addMedia(f)).id))
+          .catch(() => undefined)
+          .finally(() => navigate("/mockup")),
     });
   if (ext === "pdf")
     out.push({
