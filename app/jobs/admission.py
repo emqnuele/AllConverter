@@ -43,6 +43,15 @@ def active(ip: str) -> int:
         return _prune(ip)
 
 
+def stalled(state: store.JobState) -> bool:
+    """True when no byte has arrived for a while; the input file grows while a piece streams in."""
+    try:
+        last = store.input_path(state).stat().st_mtime
+    except OSError:
+        return True
+    return time.time() - max(last, state.updated) > _STALLED_SECONDS
+
+
 def _promised() -> int:
     """Bytes that announced uploads have yet to send, so many slow uploads cannot overbook the disk together."""
     total = 0
@@ -51,8 +60,7 @@ def _promised() -> int:
     for job_id in jobs:
         try:
             state = store.read_state(job_id)
-            stalled = time.time() - state.updated > _STALLED_SECONDS
-            if state.status == "uploading" and state.upload_size and not stalled:
+            if state.status == "uploading" and state.upload_size and not stalled(state):
                 total += max(0, state.upload_size - store.input_path(state).stat().st_size)
         except (KeyError, ValueError, OSError):
             continue
