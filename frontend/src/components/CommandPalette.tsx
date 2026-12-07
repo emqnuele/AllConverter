@@ -30,7 +30,6 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     return searchTools(query).slice(0, 40);
   }, [query]);
 
-  useEffect(() => setActive(0), [query]);
   useEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
@@ -68,7 +67,10 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
           <input
             ref={input}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActive(0);
+            }}
             onKeyDown={key}
             placeholder="What do you want to do?"
             aria-label="Find a tool"

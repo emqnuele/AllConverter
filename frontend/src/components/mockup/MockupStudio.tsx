@@ -132,6 +132,76 @@ function hasVideo(s: Slide) {
 
 type DragKind = "move" | "scale" | "rotate" | "orbit";
 
+type Draw = (t: number, live: boolean, quick: boolean) => Placed[] | null;
+
+/** Keeps the canvas in step with the playhead; it alone re-renders as the clip plays, not the whole studio. */
+function Playback(props: {
+  draw: Draw;
+  slide: Slide;
+  slides: Slide[];
+  showOn: boolean;
+  duration: number;
+  mediaTick: number;
+  modelTick: number;
+  fontsReady: boolean;
+  dragKind: DragKind | null;
+  onPlaced(p: Placed[]): void;
+}) {
+  const { draw, slide, slides, showOn, duration, mediaTick, modelTick, fontsReady, dragKind, onPlaced } = props;
+  const time = useMockup((s) => s.time);
+  const setTime = useMockup((s) => s.setTime);
+  const playing = useMockup((s) => s.playing);
+
+  // a still redraw whenever anything it shows changes
+  useEffect(() => {
+    if (playing) return;
+    const p = draw(time, false, dragKind !== null);
+    if (p) onPlaced(p);
+  }, [draw, slide, slides, showOn, time, playing, mediaTick, modelTick, fontsReady, dragKind]);
+
+  // playback runs the clip in a loop; clips on screens play along with it
+  useEffect(() => {
+    if (!playing) return;
+    const vids = [...new Set(slide.items.map((i) => getMedia(i.media)).filter((m) => m?.el instanceof HTMLVideoElement))].map((m) => m!.el as HTMLVideoElement);
+    vids.forEach((v) => void v.play().catch(() => {}));
+    let raf = 0;
+    const t0 = performance.now() - time * 1000;
+    let lastSync = 0;
+    const tick = (now: number) => {
+      const t = ((now - t0) / 1000) % duration;
+      draw(t, true, false);
+      if (now - lastSync > 120) {
+        lastSync = now;
+        setTime(t);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      vids.forEach((v) => v.pause());
+    };
+  }, [playing, draw, slide, slides, showOn]);
+
+  // a paused clip shows the frame under the playhead
+  useEffect(() => {
+    if (playing) return;
+    for (const i of slide.items) {
+      const m = getMedia(i.media);
+      if (m?.el instanceof HTMLVideoElement && m.duration) {
+        const v = m.el;
+        const want = time % m.duration;
+        if (Math.abs(v.currentTime - want) > 0.04) {
+          v.currentTime = want;
+          v.addEventListener("seeked", () => draw(time, false, false), { once: true });
+        }
+      }
+    }
+  }, [time, playing, slide, draw]);
+
+  return null;
+}
+
 export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const slides = useMockup((s) => s.slides);
   const slide = useMockup((s) => activeSlide(s));
@@ -148,8 +218,6 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const redo = useMockup((s) => s.redo);
   const canUndo = useMockup((s) => s.past.length > 0);
   const canRedo = useMockup((s) => s.future.length > 0);
-  const time = useMockup((s) => s.time);
-  const setTime = useMockup((s) => s.setTime);
   const playing = useMockup((s) => s.playing);
   const setPlaying = useMockup((s) => s.setPlaying);
   const removeSelected = useMockup((s) => s.removeSelected);
@@ -255,54 +323,6 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     },
     [W, H],
   );
-
-  // a still redraw whenever anything it shows changes
-  useEffect(() => {
-    if (playing) return;
-    const p = draw(time, false, dragKind !== null);
-    if (p) setPlaced(p);
-  }, [draw, slide, slides, showOn, time, playing, mediaTick, modelTick, fontsReady, dragKind]);
-
-  // playback runs the clip in a loop; clips on screens play along with it
-  useEffect(() => {
-    if (!playing) return;
-    const dur = plan ? plan.duration : slide.anim.duration;
-    const vids = [...new Set(slide.items.map((i) => getMedia(i.media)).filter((m) => m?.el instanceof HTMLVideoElement))].map((m) => m!.el as HTMLVideoElement);
-    vids.forEach((v) => void v.play().catch(() => {}));
-    let raf = 0;
-    const t0 = performance.now() - time * 1000;
-    let lastSync = 0;
-    const tick = (now: number) => {
-      const t = ((now - t0) / 1000) % dur;
-      draw(t, true, false);
-      if (now - lastSync > 120) {
-        lastSync = now;
-        setTime(t);
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(raf);
-      vids.forEach((v) => v.pause());
-    };
-  }, [playing, draw, slide, slides, showOn]);
-
-  // a paused clip shows the frame under the playhead
-  useEffect(() => {
-    if (playing) return;
-    for (const i of slide.items) {
-      const m = getMedia(i.media);
-      if (m?.el instanceof HTMLVideoElement && m.duration) {
-        const v = m.el;
-        const want = time % m.duration;
-        if (Math.abs(v.currentTime - want) > 0.04) {
-          v.currentTime = want;
-          v.addEventListener("seeked", () => draw(time, false, false), { once: true });
-        }
-      }
-    }
-  }, [time, playing, slide, draw]);
 
   const importFiles = useCallback(
     async (files: File[], to: "screen" | "bg" = "screen") => {
@@ -579,6 +599,18 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
       style={{ width: wide, marginLeft: `calc((100% - ${wide}) / 2)` }}
       aria-label="Mockup studio"
     >
+      <Playback
+        draw={draw}
+        slide={slide}
+        slides={slides}
+        showOn={showOn}
+        duration={plan ? plan.duration : slide.anim.duration}
+        mediaTick={mediaTick}
+        modelTick={modelTick}
+        fontsReady={fontsReady}
+        dragKind={dragKind}
+        onPlaced={setPlaced}
+      />
       <input ref={screenInput} type="file" accept="image/*,video/*,.heic,.heif" multiple hidden onChange={(e) => (e.target.files && void importFiles([...e.target.files]), (e.target.value = ""))} />
       <input ref={bgInput} type="file" accept="image/*,video/*,.heic,.heif" hidden onChange={(e) => (e.target.files && void importFiles([...e.target.files], "bg"), (e.target.value = ""))} />
 

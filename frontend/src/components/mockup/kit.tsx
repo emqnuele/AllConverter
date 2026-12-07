@@ -249,7 +249,11 @@ export function Popover({ open, onClose, children, className = "", anchor, place
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const side = place === "left" && vw < 1024 ? "below-start" : place;
-      if (side === "left") setPos({ style: { right: vw - r.left + 16, top: Math.max(12, Math.min(r.top, vh - 460)), maxHeight: vh - 24 }, origin: "right top", from: { x: 10, y: 0 } });
+      if (side === "left") {
+        const top = Math.max(12, Math.min(r.top, vh - 460));
+        // it opens level with its button, so only the room below that edge is free; the list scrolls inside it
+        setPos({ style: { right: vw - r.left + 16, top, maxHeight: vh - top - 12 }, origin: "right top", from: { x: 10, y: 0 } });
+      }
       else if (side === "below-start") setPos({ style: { left: Math.max(12, r.left), top: r.bottom + 8, maxHeight: vh - r.bottom - 20 }, origin: "left top", from: { x: 0, y: -6 } });
       else if (side === "below") setPos({ style: { right: Math.max(12, vw - r.right), top: r.bottom + 8, maxHeight: vh - r.bottom - 20 }, origin: "right top", from: { x: 0, y: -6 } });
       else setPos({ style: { left: Math.max(12, Math.min(r.left, vw - 400)), bottom: vh - r.top + 10, maxHeight: r.top - 24 }, origin: "left bottom", from: { x: 0, y: 6 } });

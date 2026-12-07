@@ -1,5 +1,5 @@
 import { Cloud, Search, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { memo, useDeferredValue, useMemo, useState } from "react";
 import { Link } from "@/lib/router";
 import { CATS, TOOLS, picksFor, searchTools, type ToolCat, type ToolEntry } from "@/seo/tools";
 import { CAT_ICON, iconFor } from "./toolIcons";
@@ -19,7 +19,7 @@ const wide = "min(76rem, calc(100vw - 2rem))";
 const PILL = "bg-surface text-ink shadow-[0_1px_2px_rgb(16_24_40/0.08),0_0_0_1px_var(--color-line)]";
 
 /** One tool as a row, the same shape as the studios' tool lists. */
-function ToolRow({ t }: { t: ToolEntry }) {
+const ToolRow = memo(function ToolRow({ t }: { t: ToolEntry }) {
   const Icon = iconFor(t.icon);
   return (
     <Link href={t.href} className="press group flex items-start gap-3 rounded-xl px-3 py-2.5 hover:bg-sunken">
@@ -35,9 +35,9 @@ function ToolRow({ t }: { t: ToolEntry }) {
       </span>
     </Link>
   );
-}
+});
 
-function RowPanel({ tools }: { tools: ToolEntry[] }) {
+const RowPanel = memo(function RowPanel({ tools }: { tools: ToolEntry[] }) {
   return (
     <ul className="surface grid gap-0.5 rounded-[1.6rem] p-2 sm:grid-cols-2 lg:grid-cols-3">
       {tools.map((t) => (
@@ -47,23 +47,29 @@ function RowPanel({ tools }: { tools: ToolEntry[] }) {
       ))}
     </ul>
   );
-}
+});
 
 /** Every tool on the site, searchable and grouped by family. */
 export default function ToolsGrid() {
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState<ToolCat | "all">("all");
+  // the field answers every keystroke; the long list catches up when the browser has a moment
+  const found = useDeferredValue(query);
 
-  const shown = useMemo(() => searchTools(query, cat === "all" ? TOOLS : TOOLS.filter((t) => t.cat === cat)), [query, cat]);
+  const shown = useMemo(() => searchTools(found, cat === "all" ? TOOLS : TOOLS.filter((t) => t.cat === cat)), [found, cat]);
 
   // without a search the list reads best in families; conversions are many, so only a few show at first
-  const sections = query.trim()
-    ? null
-    : CATS.filter((c) => cat === "all" || c.id === cat).map((c) => {
-        const all = shown.filter((t) => t.cat === c.id);
-        const cut = c.id === "convert" && cat === "all" ? 9 : all.length;
-        return { ...c, tools: all.slice(0, cut), more: all.length - cut };
-      });
+  const sections = useMemo(
+    () =>
+      found.trim()
+        ? null
+        : CATS.filter((c) => cat === "all" || c.id === cat).map((c) => {
+            const all = shown.filter((t) => t.cat === c.id);
+            const cut = c.id === "convert" && cat === "all" ? 9 : all.length;
+            return { ...c, tools: all.slice(0, cut), more: all.length - cut };
+          }),
+    [found, shown, cat],
+  );
 
   return (
     <div style={{ width: wide, marginLeft: `calc((100% - ${wide}) / 2)` }}>
@@ -130,7 +136,7 @@ export default function ToolsGrid() {
             )}
         {!shown.length && (
           <p className="py-16 text-center text-[0.9rem] text-mute">
-            Nothing matches “{query}”. Try a format such as{" "}
+            Nothing matches “{found}”. Try a format such as{" "}
             <button type="button" className="font-medium text-accent" onClick={() => setQuery("pdf")}>
               PDF
             </button>{" "}

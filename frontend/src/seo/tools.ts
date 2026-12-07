@@ -134,19 +134,32 @@ export function picksFor(cat: ToolCat, n = 4): ToolEntry[] {
   return [...new Set([...popular, ...own])].slice(0, n);
 }
 
+const lowered = new WeakMap<ToolEntry, { title: string; hay: string }>();
+// the lowercased text is built once per tool, not on every keystroke
+function indexOf(t: ToolEntry) {
+  let x = lowered.get(t);
+  if (!x) {
+    const title = t.title.toLowerCase();
+    x = { title, hay: `${title} ${t.desc.toLowerCase()} ${t.words ?? ""} ${t.cat}` };
+    lowered.set(t, x);
+  }
+  return x;
+}
+
 /** Matches every word of the query against the title, description and extra words, best title hits first. */
 export function searchTools(query: string, list: ToolEntry[] = TOOLS): ToolEntry[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return list;
+  const starts = words.map((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
   const scored: { t: ToolEntry; score: number }[] = [];
   for (const t of list) {
-    const title = t.title.toLowerCase();
-    const hay = `${title} ${t.desc.toLowerCase()} ${t.words ?? ""} ${t.cat}`;
+    const { title, hay } = indexOf(t);
     if (!words.every((w) => hay.includes(w))) continue;
     let score = 0;
-    for (const w of words) {
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i]!;
       if (title.startsWith(w)) score += 6;
-      else if (new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(title)) score += 4;
+      else if (starts[i]!.test(title)) score += 4;
       else if (title.includes(w)) score += 2;
     }
     if (t.cat !== "convert") score += 1;

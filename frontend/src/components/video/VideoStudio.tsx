@@ -30,7 +30,8 @@ import {
   Volume2,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { pools } from "@/engine";
 import { tabFolder } from "@/engine/opfs";
 import { Composer, fxLabel, isNeutralLook, isNoMotion, layoutFor, type ComposeSpec } from "@/engine/videoCompose";
@@ -151,6 +152,38 @@ function Clockface({ playhead, total, toOut }: { playhead: Clock; total: number;
 
 const RATES = [1, 1.5, 2];
 
+/** The playhead a few times a second, not every frame, so readouts follow it without re-rendering the whole editor. */
+function useCoarseNow(playhead: Clock, media: RefObject<HTMLVideoElement | null>) {
+  const [now, setNow] = useState(playhead.get);
+  useEffect(() => {
+    let last = -1;
+    return playhead.subscribe(() => {
+      const t = playhead.get();
+      if (Math.abs(t - last) > 0.08 || media.current?.paused) {
+        last = t;
+        setNow(t);
+      }
+    });
+  }, [playhead]);
+  return now;
+}
+
+function AtPlayhead({ playhead, media, children }: { playhead: Clock; media: RefObject<HTMLVideoElement | null>; children(now: number): ReactNode }) {
+  return children(useCoarseNow(playhead, media));
+}
+
+function SplitButton({ playhead, media }: { playhead: Clock; media: RefObject<HTMLVideoElement | null> }) {
+  const now = useCoarseNow(playhead, media);
+  const segments = useVideoStudio((st) => st.s.segments);
+  const split = useVideoStudio((st) => st.split);
+  const canSplit = segments.some((g) => now > g.start + 0.05 && now < g.end - 0.05);
+  return (
+    <button type="button" disabled={!canSplit} onClick={() => split(playhead.get())} title="Split at the playhead (S)" className={`${barBtn} px-2`}>
+      <Scissors className="h-3.5 w-3.5" /> Split <kbd className={kbd}>S</kbd>
+    </button>
+  );
+}
+
 /** Every edit under the playhead, named; a click opens it to change or remove it. */
 function ActiveEdits({ playhead }: { playhead: Clock }) {
   const now = useSyncExternalStore(playhead.subscribe, playhead.get, playhead.get);
@@ -238,7 +271,7 @@ function Shortcuts({ onClose }: { onClose(): void }) {
 }
 
 export default function VideoStudio({ dragging }: { dragging: boolean }) {
-  const { file, ext, stem, info, error, tool, s, selected } = useVideoStudio();
+  const { file, ext, stem, info, error, tool, s, selected } = useVideoStudio(useShallow((st) => ({ file: st.file, ext: st.ext, stem: st.stem, info: st.info, error: st.error, tool: st.tool, s: st.s, selected: st.selected })));
   const load = useVideoStudio((st) => st.load);
   const setInfo = useVideoStudio((st) => st.setInfo);
   const setError = useVideoStudio((st) => st.setError);
@@ -276,7 +309,6 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [out, setOut] = useState<Output | null>(null);
-  const [now, setNow] = useState(0);
   const [keys, setKeys] = useState(false);
   const playhead = useMemo(createClock, []);
   const assets = useVideoStudio((st) => st.assets);
@@ -456,18 +488,6 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       el.removeEventListener("loadeddata", mark);
     };
   }, [url, composer]);
-
-  // the timeline's readouts follow the playhead a few times a second, not every frame
-  useEffect(() => {
-    let last = -1;
-    return playhead.subscribe(() => {
-      const t = playhead.get();
-      if (Math.abs(t - last) > 0.08 || media.current?.paused) {
-        last = t;
-        setNow(t);
-      }
-    });
-  }, [playhead]);
 
   function draw() {
     const el = media.current;
@@ -806,7 +826,6 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const cssH = Math.max(1, layout.outH * fit);
   const wide = "min(100rem, calc(100vw - 2rem))";
   const selectedClip = s.segments.find((g) => g.id === selected);
-  const canSplit = s.segments.some((g) => now > g.start + 0.05 && now < g.end - 0.05);
 
   return (
     <section
@@ -947,9 +966,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                   <Clockface playhead={playhead} total={span.duration} toOut={span.map.toOut} />
                 </span>
                 <span className="mx-2 h-5 w-px bg-line" />
-                <button type="button" disabled={!canSplit} onClick={() => split(playhead.get())} title="Split at the playhead (S)" className={`${barBtn} px-2`}>
-                  <Scissors className="h-3.5 w-3.5" /> Split <kbd className={kbd}>S</kbd>
-                </button>
+                <SplitButton playhead={playhead} media={media} />
                 <button type="button" disabled={!selected || (Boolean(selectedClip) && s.segments.length < 2)} onClick={removeSelected} title="Delete the selected clip or text (Delete)" className={`${barBtn} px-2`}>
                   <Trash2 className="h-3.5 w-3.5" /> Delete
                 </button>
@@ -977,15 +994,15 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
               <p className="animate-pulse pt-2 text-[0.84rem] text-mute">{error ? "" : "Reading the file…"}</p>
             ) : (
               <>
-                {railItem.id === "cut" && <CutPanel now={now} duration={info.duration} isVideo={isVideo} hasAudio={info.hasAudio} onJoin={() => joinInput.current?.click()} onRecord={() => setRecording(true)} busy={busy} />}
-                {railItem.id === "zoom" && <ZoomPanel now={now} duration={info.duration} source={{ w: vw, h: vh }} />}
+                {railItem.id === "cut" && <AtPlayhead playhead={playhead} media={media}>{(now) => <CutPanel now={now} duration={info.duration} isVideo={isVideo} hasAudio={info.hasAudio} onJoin={() => joinInput.current?.click()} onRecord={() => setRecording(true)} busy={busy} />}</AtPlayhead>}
+                {railItem.id === "zoom" && <AtPlayhead playhead={playhead} media={media}>{(now) => <ZoomPanel now={now} duration={info.duration} source={{ w: vw, h: vh }} />}</AtPlayhead>}
                 {railItem.id === "style" && <StylePanel />}
                 {railItem.id === "frame" && <FramePanel ratio={s.aspect ?? ratio} setRatio={setRatio} mode={s.aspect ? "fit" : frameMode} setMode={setFrameMode} turnedRatio={turnedRatio} />}
                 {railItem.id === "resize" && <ResizePanel outW={final.outW} outH={final.outH} fullH={layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, null).outH} />}
                 {railItem.id === "colour" && <ColourPanel frame={frames[Math.floor(frames.length / 3)]} />}
-                {railItem.id === "fx" && <EffectsPanel now={now} duration={info.duration} />}
-                {railItem.id === "text" && <VideoTextPanel now={now} duration={info.duration} />}
-                {railItem.id === "layers" && <VideoLayersPanel now={now} duration={info.duration} />}
+                {railItem.id === "fx" && <AtPlayhead playhead={playhead} media={media}>{(now) => <EffectsPanel now={now} duration={info.duration} />}</AtPlayhead>}
+                {railItem.id === "text" && <AtPlayhead playhead={playhead} media={media}>{(now) => <VideoTextPanel now={now} duration={info.duration} />}</AtPlayhead>}
+                {railItem.id === "layers" && <AtPlayhead playhead={playhead} media={media}>{(now) => <VideoLayersPanel now={now} duration={info.duration} />}</AtPlayhead>}
                 {railItem.id === "motion" && <MotionPanel clips={s.segments.length} />}
                 {railItem.id === "speed" && <SpeedPanel />}
                 {railItem.id === "audio" && <AudioPanel isVideo={isVideo} audioOut={audioOut} hasAudio={info.hasAudio} />}
