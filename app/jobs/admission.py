@@ -15,6 +15,8 @@ _ACTIVE = ("uploading", "queued", "running")
 # held in memory only: visitor addresses never reach the job folders
 _by_ip: dict[str, set[str]] = {}
 _lock = threading.Lock()
+_SWEEP_EVERY = 200
+_tracked = 0
 
 
 def _still_active(job_id: str) -> bool:
@@ -24,15 +26,43 @@ def _still_active(job_id: str) -> bool:
         return False
 
 
+def _prune(ip: str) -> int:
+    jobs = {j for j in _by_ip.get(ip, set()) if _still_active(j)}
+    if jobs:
+        _by_ip[ip] = jobs
+    else:
+        _by_ip.pop(ip, None)
+    return len(jobs)
+
+
 def active(ip: str) -> int:
     with _lock:
-        jobs = _by_ip.get(ip, set())
-        jobs = {j for j in jobs if _still_active(j)}
-        if jobs:
-            _by_ip[ip] = jobs
-        else:
-            _by_ip.pop(ip, None)
-        return len(jobs)
+        return _prune(ip)
+
+
+def _promised() -> int:
+    """Bytes that announced uploads have yet to send, so many slow uploads cannot overbook the disk together."""
+    total = 0
+    with _lock:
+        jobs = [j for ids in _by_ip.values() for j in ids]
+    for job_id in jobs:
+        try:
+            state = store.read_state(job_id)
+            if state.status == "uploading" and state.upload_size:
+                total += max(0, state.upload_size - store.input_path(state).stat().st_size)
+        except (KeyError, ValueError, OSError):
+            continue
+    return total
+
+
+def room() -> int:
+    """Free bytes on the jobs disk beyond the reserve and what is already promised."""
+    settings.JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    return shutil.disk_usage(settings.JOBS_DIR).free - settings.MIN_FREE_DISK_BYTES - _promised()
+
+
+def short_on_space() -> HTTPException:
+    return _busy("The server is short on space right now. Please try again in a few minutes.", 120)
 
 
 def _busy(message: str, retry_after: int) -> HTTPException:
@@ -47,11 +77,16 @@ def admit(ip: str, size: int) -> None:
         )
     if runner.backlog() >= settings.MAX_QUEUED_JOBS + settings.worker_count:
         raise _busy("The server is busy right now. Please try again in a minute.", 30)
-    settings.JOBS_DIR.mkdir(parents=True, exist_ok=True)
-    if shutil.disk_usage(settings.JOBS_DIR).free - size < settings.MIN_FREE_DISK_BYTES:
-        raise _busy("The server is short on space right now. Please try again in a few minutes.", 120)
+    if room() < size:
+        raise short_on_space()
 
 
 def track(ip: str, job_id: str) -> None:
+    global _tracked
     with _lock:
         _by_ip.setdefault(ip, set()).add(job_id)
+        _tracked += 1
+        # visitors who never come back would otherwise stay in the map for good
+        if _tracked % _SWEEP_EVERY == 0:
+            for other in list(_by_ip):
+                _prune(other)

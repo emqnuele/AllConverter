@@ -189,6 +189,9 @@ async def upload_chunk(
         too_large = HTTPException(413, "The file is larger than announced.")
         if content_length is not None and content_length > room:
             raise too_large
+        # the space was promised when the upload began; this only catches a disk filled by something else since
+        if shutil.disk_usage(settings.JOBS_DIR).free - (content_length or room) < settings.MIN_FREE_DISK_BYTES // 2:
+            raise admission.short_on_space()
 
         await fh.seek(offset)
         try:
