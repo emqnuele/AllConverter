@@ -15,6 +15,8 @@ def client(tmp_path_factory: pytest.TempPathFactory):
     os.environ["REQUIRE_INTERNAL_HEADER"] = "false"
     os.environ["MAX_WORKERS"] = "2"
     os.environ["RATE_LIMIT_JOBS"] = "10000/minute"
+    # chunked upload tests leave half-sent jobs behind on purpose
+    os.environ["MAX_ACTIVE_JOBS_PER_IP"] = "1000"
     from fastapi.testclient import TestClient
 
     from main import create_app

@@ -4,7 +4,7 @@ from fastapi import Request
 from slowapi import Limiter
 
 
-def _get_real_ip(request: Request) -> str:
+def client_ip(request: Request) -> str:
     from app.config import settings  # deferred to avoid circular import at module load
 
     if settings.TRUST_PROXY_HEADERS:
@@ -18,4 +18,4 @@ def _get_real_ip(request: Request) -> str:
     return (request.client.host if request.client else None) or "unknown"
 
 
-limiter = Limiter(key_func=_get_real_ip)
+limiter = Limiter(key_func=client_ip)

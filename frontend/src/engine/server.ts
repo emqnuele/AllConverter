@@ -43,7 +43,7 @@ const CHUNK_SIZE = 64 * 1024 * 1024;
 const CHUNK_RETRIES = 4;
 
 class RequestFailed extends Error {
-  constructor(message: string, readonly status: number, readonly offset: number | null = null) {
+  constructor(message: string, readonly status: number, readonly offset: number | null = null, readonly retryAfter: number | null = null) {
     super(message);
     this.name = "RequestFailed";
   }
@@ -72,7 +72,8 @@ function send<T>(
     xhr.onload = () => {
       if (xhr.status === expected) return resolve(JSON.parse(xhr.responseText) as T);
       const offset = xhr.getResponseHeader("X-Upload-Offset");
-      reject(new RequestFailed(detail(xhr.responseText) ?? `Server error ${xhr.status}`, xhr.status, offset === null ? null : Number(offset)));
+      const after = Number(xhr.getResponseHeader("Retry-After"));
+      reject(new RequestFailed(detail(xhr.responseText) ?? `Server error ${xhr.status}`, xhr.status, offset === null ? null : Number(offset), after > 0 ? after : null));
     };
     xhr.onerror = () => reject(new RequestFailed("Network error while uploading.", 0));
     xhr.onabort = () => reject(new Cancelled());
@@ -100,6 +101,21 @@ function removeJob(job: Job): void {
   void fetch(jobUrl(job), { method: "DELETE", headers: HEADERS }).catch(() => {});
 }
 
+const BUSY_RETRIES = 5;
+
+/** A busy or full server says when to come back; the file waits for it instead of failing. */
+async function whenFree<T>(start: () => Promise<T>, progress: ProgressFn, signal?: AbortSignal): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await start();
+    } catch (e) {
+      if (!(e instanceof RequestFailed) || (e.status !== 429 && e.status !== 503) || attempt >= BUSY_RETRIES) throw e;
+      progress(0, "waiting for the server");
+      await wait(Math.min(60, e.retryAfter ?? 10) * 1000, signal);
+    }
+  }
+}
+
 async function upload(file: Blob, name: string, target: string, operation: string, options: JobOptions, progress: ProgressFn, signal?: AbortSignal): Promise<Job> {
   const headers = {
     "Content-Type": "application/octet-stream",
@@ -110,9 +126,9 @@ async function upload(file: Blob, name: string, target: string, operation: strin
     "X-Job-Options": encodeURIComponent(JSON.stringify(toServerOptions(options))),
   };
   const sent = (loaded: number) => progress(Math.min(1, loaded / (file.size || 1)), "uploading");
-  if (file.size <= CHUNK_SIZE) return send<Job>("POST", "/api/jobs", file, headers, 202, sent, signal);
+  if (file.size <= CHUNK_SIZE) return whenFree(() => send<Job>("POST", "/api/jobs", file, headers, 202, sent, signal), progress, signal);
 
-  const job = await send<Job>("POST", "/api/jobs/chunked", null, { ...headers, "X-Upload-Length": String(file.size) }, 201, () => {}, signal);
+  const job = await whenFree(() => send<Job>("POST", "/api/jobs/chunked", null, { ...headers, "X-Upload-Length": String(file.size) }, 201, () => {}, signal), progress, signal);
   try {
     let offset = 0;
     let failures = 0;

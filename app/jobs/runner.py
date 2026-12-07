@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import multiprocessing as mp
 import sys
+import threading
 import time
 from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
@@ -16,6 +17,13 @@ from . import cancel, store
 logger = logging.getLogger(__name__)
 
 _pool: ProcessPoolExecutor | None = None
+_waiting = 0
+_waiting_lock = threading.Lock()
+
+
+def backlog() -> int:
+    """Jobs handed to the pool that have not finished yet, running ones included."""
+    return _waiting
 
 
 def _warm() -> int:
@@ -124,7 +132,7 @@ def stop() -> None:
 
 
 def submit(job_id: str) -> None:
-    global _pool
+    global _pool, _waiting
     if _pool is None:
         start()
     assert _pool is not None
@@ -135,7 +143,13 @@ def submit(job_id: str) -> None:
         _pool = _make_pool()
         fut = _pool.submit(execute, job_id)
 
+    with _waiting_lock:
+        _waiting += 1
+
     def _done(f: Future[None]) -> None:
+        global _waiting
+        with _waiting_lock:
+            _waiting -= 1
         exc = None if f.cancelled() else f.exception()
         if exc is not None:
             # a worker killed by the os (oom) never writes its own failure state

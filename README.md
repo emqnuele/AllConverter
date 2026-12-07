@@ -173,6 +173,10 @@ All settings are environment variables; see [`.env.example`](.env.example) for t
 | `MAX_FILE_SIZE` | `1073741824` | Largest upload, in bytes |
 | `MAX_WORKERS` | `0` | Conversion processes, `0` for one per CPU core |
 | `RATE_LIMIT_JOBS` | `120/minute` | Jobs a visitor may submit |
+| `RATE_LIMIT_CHUNKS` | `300/minute` | Pieces of large uploads a visitor may send |
+| `MAX_ACTIVE_JOBS_PER_IP` | `6` | Jobs a visitor may have uploading, waiting or running at once (429 beyond) |
+| `MAX_QUEUED_JOBS` | `64` | Jobs waiting for a worker before new ones get a 503 with `Retry-After` |
+| `MIN_FREE_DISK_BYTES` | `2147483648` | Free space kept on the jobs disk; uploads that would eat into it get a 503 |
 | `JOB_TTL_HOURS` | `2` | When leftover jobs are deleted |
 | `CORS_ORIGINS` | empty | Other origins allowed to call the API |
 

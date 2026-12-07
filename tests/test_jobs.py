@@ -316,3 +316,23 @@ def test_deleting_a_running_job_stops_its_encoder(client, tmp_path):
     while time.time() < deadline and _engine_running(job["id"]):
         time.sleep(0.1)
     assert not _engine_running(job["id"])
+
+
+def test_turns_away_a_visitor_with_too_many_jobs(client, samples, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "MAX_ACTIVE_JOBS_PER_IP", 1)
+    first = start_chunked(client, "a.png", 10, "jpg")
+    resp = client.post("/api/jobs/chunked", headers={"X-File-Name": "b.png", "X-Target": "jpg", "X-Upload-Length": "10"})
+    assert resp.status_code == 429 and resp.headers["retry-after"]
+    client.delete(f"/api/jobs/{first['id']}", params={"token": first["token"]})
+    assert start_chunked(client, "c.png", 10, "jpg")
+
+
+def test_turns_jobs_away_when_the_disk_is_nearly_full(client, samples, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "MIN_FREE_DISK_BYTES", 1 << 60)
+    resp = client.post("/api/jobs", content=samples["png"].read_bytes(), headers={"X-File-Name": "photo.png", "X-Target": "jpg"})
+    assert resp.status_code == 503 and resp.headers["retry-after"]
+    assert "space" in resp.json()["detail"]
