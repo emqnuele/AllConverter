@@ -1,5 +1,6 @@
-import { AppWindow, Frame, Laptop, Monitor, Smartphone, Tablet, Watch, type LucideIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { AppWindow, Frame, LayoutTemplate, Laptop, Monitor, Smartphone, Tablet, Watch, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { TEMPLATES, type TemplateInfo } from "@/engine/mockup/templateList";
 import { findMockupPage, type MockupPage } from "@/seo/mockup";
 import { useMockupLaunch } from "@/state/mockupLaunch";
 import { hasProject } from "@/engine/projects";
@@ -90,7 +91,74 @@ export default function MockupStart({ page, dragging }: { page: MockupPage | nul
             </button>
           </div>
         )}
+        <Templates />
       </div>
     </StudioDropZone>
+  );
+}
+
+/** finished projects to fill with your own screenshots: pick one, pick its size, choose the files */
+function Templates() {
+  const input = useRef<HTMLInputElement>(null);
+  const fromTemplate = useMockupLaunch((s) => s.fromTemplate);
+  const [picked, setPicked] = useState<{ t: TemplateInfo; ratio: string } | null>(null);
+  const [sizes, setSizes] = useState<Record<string, string>>({});
+
+  return (
+    <section className="mt-7" aria-labelledby="mockup-templates">
+      <h2 id="mockup-templates" className="flex items-center justify-center gap-1.5 text-center text-[0.8rem] text-mute">
+        <LayoutTemplate className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+        Or start from a template
+      </h2>
+      <input
+        ref={input}
+        type="file"
+        accept={ACCEPT}
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = "";
+          if (picked && files.length) fromTemplate({ id: picked.t.id, ratio: picked.ratio, files: files.slice(0, picked.t.max) });
+        }}
+      />
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {TEMPLATES.map((t) => {
+          const ratio = sizes[t.id] ?? t.sizes[0]!.ratio;
+          return (
+            <li key={t.id} className="flex flex-col rounded-2xl border border-line bg-surface p-3.5 text-left">
+              <p className="text-[0.86rem] font-semibold text-ink">{t.label}</p>
+              <p className="mt-0.5 text-[0.76rem] leading-snug text-mute">{t.blurb}</p>
+              {t.sizes.length > 1 && (
+                <div role="radiogroup" aria-label={`${t.label} size`} className="mt-2.5 flex flex-wrap gap-1">
+                  {t.sizes.map((z) => (
+                    <button
+                      key={z.ratio}
+                      type="button"
+                      role="radio"
+                      aria-checked={ratio === z.ratio}
+                      onClick={() => setSizes((s) => ({ ...s, [t.id]: z.ratio }))}
+                      className={`press h-7 rounded-lg px-2.5 text-[0.72rem] font-medium ${ratio === z.ratio ? "bg-accent-soft text-ink" : "bg-sunken text-ink-2 hover:text-ink"}`}
+                    >
+                      {z.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setPicked({ t, ratio });
+                  input.current?.click();
+                }}
+                className="press mt-3 h-9 rounded-xl bg-ink px-3 text-[0.8rem] font-medium text-canvas hover:opacity-90"
+              >
+                {t.max > 1 ? `Choose up to ${t.max} screenshots` : "Choose a screenshot"}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

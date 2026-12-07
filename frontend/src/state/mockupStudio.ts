@@ -62,6 +62,8 @@ interface State extends Snapshot {
   reset(): void;
   /** starts a fresh project set up for one device or use; ignored once there is work */
   applyPreset(p: MockupPreset | null): void;
+  /** replaces the project with slides a template built, and puts the first headline up for editing */
+  applyTemplate(slides: Slide[]): void;
 }
 
 const HISTORY = 100;
@@ -251,6 +253,11 @@ export const useMockup = create<State>()((set, get) => {
       if (p?.headline) s.texts = [newText(p.headline)];
       if (p?.recipe) s.anim = { ...s.anim, ...recipe(s, p.recipe) };
       set({ slides: [s], active: s.id, selected: s.items[0]?.id ?? null, past: [], future: [], time: 0, playing: false, show: false, started: true });
+    },
+    applyTemplate(slides) {
+      if (!slides.length) return;
+      const first = slides[0]!;
+      set({ slides, active: first.id, selected: first.texts[0]?.id ?? first.items[0]?.id ?? null, tool: first.texts.length ? "text" : "device", past: [], future: [], time: 0, playing: false, show: false, started: true });
     },
     reset() {
       const s = newSlide();

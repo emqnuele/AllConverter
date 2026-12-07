@@ -25,11 +25,12 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ensureFonts } from "@/engine/fonts";
-import { RATIOS } from "@/engine/mockup/defaults";
+import { DEFAULT_BG, RATIOS } from "@/engine/mockup/defaults";
+import { buildTemplate } from "@/engine/mockup/templates";
 import { getStudio3D, modelDef } from "@/engine/mockup/device3d";
 import { exportClip, exportShow, exportSize, exportStill, renderStill, toBlob, type ClipFormat, type StillFormat } from "@/engine/mockup/export";
 import { frameDef } from "@/engine/mockup/frames";
-import { acceptsMedia, addMedia, getMedia, onMedia } from "@/engine/mockup/media";
+import { acceptsMedia, addMedia, getMedia, onMedia, type Media } from "@/engine/mockup/media";
 import { renderSlide, type Placed } from "@/engine/mockup/render";
 import { renderShow, showPlan } from "@/engine/mockup/show";
 import type { Slide } from "@/engine/mockup/types";
@@ -343,6 +344,21 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   // the landing, or another tool, hands over a set-up and files before this code has loaded
   useEffect(() => {
     const { resume, preset } = useMockupLaunch.getState();
+    const template = useMockupLaunch.getState().takeTemplate();
+    if (template) {
+      void (async () => {
+        const media: Media[] = [];
+        for (const f of template.files.filter(acceptsMedia)) {
+          try {
+            media.push(await addMedia(f));
+          } catch (e) {
+            setError((e as Error).message);
+          }
+        }
+        useMockup.getState().applyTemplate(buildTemplate(template.id, template.ratio, media, DEFAULT_BG));
+      })();
+      return;
+    }
     if (!resume) return useMockup.getState().applyPreset(preset);
     void restoreMockup().then((ok) => ok || useMockup.getState().applyPreset(preset));
   }, []);
