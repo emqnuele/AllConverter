@@ -48,7 +48,7 @@ function storeSlide(ratio: string, bg: Background, m: Media, i: number, share: n
   return {
     ...s,
     items: [item],
-    texts: [heading(HEADLINES[i % HEADLINES.length]!, { y: 0.085, size: sizes.head, width: 0.86 }), subline(SUBLINE, { y: 0.158, size: sizes.sub, width: 0.8 })],
+    texts: [heading(HEADLINES[i % HEADLINES.length]!, { y: 0.085, size: sizes.head, width: 0.78 }), subline(SUBLINE, { y: 0.158, size: sizes.sub, width: 0.74 })],
   };
 }
 
@@ -57,7 +57,7 @@ function productHunt(ratio: string, bg: Background, m: Media, i: number): Slide 
   const wide = m.w >= m.h;
   const left = i % 2 === 0;
   const item = wide
-    ? newItem("macbook-pro-14", m.id, { x: left ? 0.66 : 0.34, y: 0.54, size: 1.02, rx: -10, ry: left ? -16 : 16 })
+    ? newItem("macbook-pro-14", m.id, { x: left ? 0.69 : 0.31, y: 0.54, size: 0.8, rx: -10, ry: left ? -16 : 16 })
     : newItem("iphone-17-pro-max", m.id, { x: left ? 0.7 : 0.3, y: 0.55, size: 0.9, rx: -6, ry: left ? -22 : 22 });
   const x = left ? 0.07 : 0.57;
   return {
@@ -94,7 +94,7 @@ export function buildTemplate(id: TemplateId, ratio: string, media: Media[], bas
   switch (id) {
     case "app-store": {
       const ipad = ratio === "as-ipad-13";
-      return list.map((m, i) => (m ? storeSlide(ratio, bg, m, i, ipad ? 0.7 : 0.74, ipad ? { head: 0.034, sub: 0.016 } : { head: 0.026, sub: 0.0125 }) : canvas(ratio, bg)));
+      return list.map((m, i) => (m ? storeSlide(ratio, bg, m, i, ipad ? 0.7 : 0.74, ipad ? { head: 0.034, sub: 0.016 } : { head: 0.024, sub: 0.0125 }) : canvas(ratio, bg)));
     }
     case "carousel":
       return list.map((m, i) => (m ? storeSlide(ratio, bg, m, i, ratio === "ig-post" ? 0.7 : 0.72, { head: 0.036, sub: 0.017 }) : canvas(ratio, bg)));

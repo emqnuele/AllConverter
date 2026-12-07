@@ -50,7 +50,7 @@ export function Rail<T extends string>({ groups, value, onChange }: { groups: { 
       ref={nav}
       aria-label="Tools"
       style={{ maskImage: fade, WebkitMaskImage: fade }}
-      className="scrollbar-none flex gap-1 overflow-x-auto p-2 lg:flex-col lg:gap-0 lg:overflow-x-visible lg:overflow-y-auto lg:px-2 lg:py-3"
+      className="scrollbar-none flex gap-0.5 overflow-x-auto p-2 sm:gap-1 lg:flex-col lg:gap-0 lg:overflow-x-visible lg:overflow-y-auto lg:px-2 lg:py-3"
     >
       {groups.map((g, gi) => (
         <div
@@ -59,7 +59,7 @@ export function Rail<T extends string>({ groups, value, onChange }: { groups: { 
           aria-label={g.label}
           style={{ "--tools": g.tools.length } as CSSProperties}
           // below the desktop layout the groups share the row by how many tools they hold, so every tool fits on most phones
-          className={`flex shrink-0 grow-(--tools) gap-1 lg:grow-0 lg:flex-col ${gi ? "border-l border-line pl-1 lg:mt-2 lg:border-t lg:border-l-0 lg:pt-2 lg:pl-0" : ""}`}
+          className={`flex shrink-0 grow-(--tools) gap-0.5 sm:gap-1 lg:grow-0 lg:flex-col ${gi ? "border-l border-line pl-0.5 sm:pl-1 lg:mt-2 lg:border-t lg:border-l-0 lg:pt-2 lg:pl-0" : ""}`}
         >
           {g.tools.map((t) => {
             const on = t.id === value;
@@ -70,7 +70,7 @@ export function Rail<T extends string>({ groups, value, onChange }: { groups: { 
                 onClick={() => onChange(t.id)}
                 aria-pressed={on}
                 title={`${t.label} (${t.key.toUpperCase()})`}
-                className={`group flex min-w-[2.9rem] flex-1 shrink-0 flex-col items-center gap-1 py-1.5 text-[0.66rem] font-medium lg:w-[3.9rem] lg:flex-none transition-colors duration-150 ${on ? "text-ink" : "text-mute hover:text-ink"}`}
+                className={`group flex min-w-[2.55rem] flex-1 shrink-0 flex-col items-center gap-1 py-1.5 text-[0.62rem] font-medium sm:min-w-[2.9rem] sm:text-[0.66rem] lg:w-[3.9rem] lg:flex-none transition-colors duration-150 ${on ? "text-ink" : "text-mute hover:text-ink"}`}
               >
                 {/* one indicator glides between tools; nothing else moves */}
                 <span className={`relative flex h-9 w-9 items-center justify-center rounded-[11px] transition-colors duration-150 ${on ? "text-accent" : ""}`}>

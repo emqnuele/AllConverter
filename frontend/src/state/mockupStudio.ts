@@ -302,15 +302,21 @@ export async function restoreMockup(): Promise<boolean> {
   return true;
 }
 
+let hadWork = false;
+
 if (typeof window !== "undefined") {
   autosave(
     "mockup",
     useMockup.subscribe,
-    // a device with nothing on it is not worth bringing back, and starting over removes the saved project
-    (): SavedMockup | null => {
+    // starting over removes the saved project; an empty device is not saved, nor allowed to replace one
+    (): SavedMockup | null | undefined => {
       const s = useMockup.getState();
+      if (!s.started) return null;
       const work = s.slides.length > 1 || s.slides.some((x) => x.texts.length || x.items.some((i) => i.media) || (x.bg.kind === "image" && x.bg.image));
-      return s.started && work ? { slides: s.slides, active: s.active, media: allMedia().map((m) => ({ id: m.id, file: m.file })) } : null;
+      if (work) hadWork = true;
+      // emptied by hand it is removed; empty from the start it leaves an earlier project alone
+      else return hadWork ? null : undefined;
+      return { slides: s.slides, active: s.active, media: allMedia().map((m) => ({ id: m.id, file: m.file })) };
     },
     (s, prev) => s.slides !== prev.slides || s.active !== prev.active || s.started !== prev.started,
   );

@@ -128,9 +128,9 @@ function Templates() {
           return (
             <li key={t.id} className="flex flex-col rounded-2xl border border-line bg-surface p-3.5 text-left">
               <p className="text-[0.86rem] font-semibold text-ink">{t.label}</p>
-              <p className="mt-0.5 text-[0.76rem] leading-snug text-mute">{t.blurb}</p>
+              <p className="mt-0.5 mb-3 text-[0.76rem] leading-snug text-mute">{t.blurb}</p>
               {t.sizes.length > 1 && (
-                <div role="radiogroup" aria-label={`${t.label} size`} className="mt-2.5 flex flex-wrap gap-1">
+                <div role="radiogroup" aria-label={`${t.label} size`} className="mb-3 flex flex-wrap gap-1">
                   {t.sizes.map((z) => (
                     <button
                       key={z.ratio}
@@ -151,7 +151,7 @@ function Templates() {
                   setPicked({ t, ratio });
                   input.current?.click();
                 }}
-                className="press mt-3 h-9 rounded-xl bg-ink px-3 text-[0.8rem] font-medium text-canvas hover:opacity-90"
+                className="press mt-auto h-9 rounded-xl bg-ink px-3 text-[0.8rem] font-medium text-canvas hover:opacity-90"
               >
                 {t.max > 1 ? `Choose up to ${t.max} screenshots` : "Choose a screenshot"}
               </button>

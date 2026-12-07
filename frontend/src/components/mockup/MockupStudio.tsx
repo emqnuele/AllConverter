@@ -22,11 +22,13 @@ import {
   Trash2,
   Type,
   Undo2,
+  RotateCcw,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ensureFonts } from "@/engine/fonts";
 import { DEFAULT_BG, RATIOS, ratioOf } from "@/engine/mockup/defaults";
 import { buildTemplate } from "@/engine/mockup/templates";
+import { dropProject } from "@/engine/projects";
 import { getStudio3D, modelDef } from "@/engine/mockup/device3d";
 import { exportClip, exportShow, exportSize, exportStill, renderStill, toBlob, type ClipFormat, type StillFormat } from "@/engine/mockup/export";
 import { frameDef } from "@/engine/mockup/frames";
@@ -233,8 +235,11 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   // a fresh start goes back to the landing, where a device or a use is picked
   const startOver = () => {
     reset();
-    closeLaunch();
-    window.scrollTo({ top: 0 });
+    // the landing reopens a saved project, so the old one has to be gone before it shows
+    void dropProject("mockup").finally(() => {
+      closeLaunch();
+      window.scrollTo({ top: 0 });
+    });
   };
 
   const mediaTick = useExternal(mediaSub);
@@ -659,12 +664,14 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" className={`${barBtn} w-8`}>
             <Redo2 className="h-4 w-4" />
           </button>
-          <span className="mx-1 h-5 w-px bg-line" />
-          <button type="button" onClick={() => screenInput.current?.click()} className={`${barBtn} px-2.5`}>
+          <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
+          <button type="button" onClick={() => screenInput.current?.click()} aria-label="Add media" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
             <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add media</span>
           </button>
-          <button type="button" onClick={startOver} className={`${barBtn} hidden px-2.5 text-mute sm:flex`}>
-            Start over
+          {/* a saved project reopens on every visit, so a phone needs this way out too */}
+          <button type="button" onClick={startOver} aria-label="Start over" title="Start over" className={`${barBtn} w-8 text-mute sm:w-auto sm:px-2.5`}>
+            <RotateCcw className="h-4 w-4 sm:hidden" />
+            <span className="hidden sm:inline">Start over</span>
           </button>
         </div>
 
@@ -704,15 +711,15 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
           </ul>
         </div>
 
-        <div className="flex items-center justify-end gap-1.5">
-          <button ref={sizeBtn} type="button" onClick={() => setSizeOpen(!sizeOpen)} aria-expanded={sizeOpen} className={`${barBtn} gap-2 px-2.5 ${sizeOpen ? "bg-sunken text-ink" : ""}`} title="Canvas size">
+        <div className="flex items-center justify-end gap-0.5 sm:gap-1.5">
+          <button ref={sizeBtn} type="button" onClick={() => setSizeOpen(!sizeOpen)} aria-expanded={sizeOpen} className={`${barBtn} min-w-8 gap-2 sm:px-2.5 ${sizeOpen ? "bg-sunken text-ink" : ""}`} title="Canvas size">
             <m.span layout transition={SPRING} className="block rounded-[3px] border-[1.5px] border-current" style={{ width: slide.w >= slide.h ? 16 : (16 * slide.w) / slide.h, height: slide.w >= slide.h ? (16 * slide.h) / slide.w : 16 }} />
             <span className="tabular hidden max-w-[7rem] truncate sm:inline">{ratioLabel}</span>
           </button>
           <Popover open={sizeOpen} onClose={() => setSizeOpen(false)} anchor={sizeBtn} place="below" className="w-[min(24rem,calc(100vw-1.5rem))]">
             <SizePicker onDone={() => setSizeOpen(false)} />
           </Popover>
-          <button type="button" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause" : "Play"} title="Play the clip (Space)" className={`${barBtn} px-2.5 ${playing ? "bg-accent-soft text-accent" : ""}`}>
+          <button type="button" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause" : "Play"} title="Play the clip (Space)" className={`${barBtn} w-8 xl:w-auto xl:px-2.5 ${playing ? "bg-accent-soft text-accent" : ""}`}>
             {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
             <span className="hidden xl:inline">{playing ? "Pause" : "Play"}</span>
           </button>
@@ -721,7 +728,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
             type="button"
             onClick={() => setExportOpen(!exportOpen)}
             aria-expanded={exportOpen}
-            className="press relative flex h-9 items-center gap-2 overflow-hidden rounded-[12px] bg-accent px-4 text-[0.84rem] font-semibold text-accent-ink shadow-[0_6px_18px_-8px_var(--color-accent)] transition-opacity hover:opacity-90"
+            className="press relative flex h-9 items-center gap-2 overflow-hidden rounded-[12px] bg-accent px-3 text-[0.84rem] font-semibold sm:px-4 text-accent-ink shadow-[0_6px_18px_-8px_var(--color-accent)] transition-opacity hover:opacity-90"
           >
             {busy && <m.span className="absolute inset-y-0 left-0 bg-white/25" animate={{ width: `${busy.p * 100}%` }} transition={SPRING} />}
             <AnimatePresence mode="popLayout" initial={false}>

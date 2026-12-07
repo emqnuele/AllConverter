@@ -211,10 +211,24 @@ export function onSaveStatus(f: () => void) {
 }
 
 const flushers = new Set<() => void>();
+const cancels: Partial<Record<ProjectKind, () => void>> = {};
+
+/** Removes the saved project now, dropping a save that was about to happen. */
+export async function dropProject(kind: ProjectKind): Promise<void> {
+  if (!isBrowser) return;
+  cancels[kind]?.();
+  setStatus(kind, "saving");
+  try {
+    await write(kind, null);
+    setStatus(kind, "saved");
+  } catch {
+    setStatus(kind, "failed");
+  }
+}
 
 /**
  * Saves what `snapshot` returns a moment after the editor stops changing; null means there is nothing to keep
- * and the saved project is removed. Returns a function that saves straight away.
+ * and the saved project is removed, undefined leaves the saved project as it is. Returns a function that saves straight away.
  */
 export function autosave<S>(kind: ProjectKind, subscribe: (f: (s: S, prev: S) => void) => () => void, snapshot: () => unknown, changed: (s: S, prev: S) => boolean): () => void {
   if (!isBrowser) return () => {};
@@ -229,8 +243,13 @@ export function autosave<S>(kind: ProjectKind, subscribe: (f: (s: S, prev: S) =>
       again = true;
       return;
     }
+    const snap = snapshot();
+    if (snap === undefined) {
+      setStatus(kind, "saved");
+      return;
+    }
     setStatus(kind, "saving");
-    running = write(kind, snapshot()).then(
+    running = write(kind, snap).then(
       () => setStatus(kind, again ? "pending" : "saved"),
       () => setStatus(kind, "failed"),
     );
@@ -253,6 +272,11 @@ export function autosave<S>(kind: ProjectKind, subscribe: (f: (s: S, prev: S) =>
     if (timer) run();
   };
   flushers.add(flush);
+  cancels[kind] = () => {
+    window.clearTimeout(timer);
+    timer = 0;
+    again = false;
+  };
   return flush;
 }
 
