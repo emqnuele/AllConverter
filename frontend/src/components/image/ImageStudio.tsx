@@ -1,5 +1,6 @@
 import * as Comlink from "comlink";
 import {
+  Sparkles,
   Check,
   ClipboardCopy,
   Crop,
@@ -106,6 +107,45 @@ const RAIL: RailItem[][] = [
   ],
 ];
 const RAIL_FLAT = RAIL.flat();
+/** the tools people open the editor for most, offered before there is a picture */
+const QUICK: StudioTool[] = ["crop", "resize", "adjust", "background", "text", "retouch"];
+
+/** a small made-up landscape, so the editor can be tried without a photo at hand */
+async function sampleImage(): Promise<File> {
+  const w = 1600, h = 1067;
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const x = c.getContext("2d")!;
+  const sky = x.createLinearGradient(0, 0, 0, h * 0.62);
+  sky.addColorStop(0, "#2b5d8c");
+  sky.addColorStop(0.55, "#f1a467");
+  sky.addColorStop(1, "#f7d29a");
+  x.fillStyle = sky;
+  x.fillRect(0, 0, w, h);
+  x.fillStyle = "#fff3d6";
+  x.beginPath();
+  x.arc(w * 0.68, h * 0.5, 70, 0, Math.PI * 2);
+  x.fill();
+  const hills: [string, number, number][] = [["#6b4e71", 0.52, 90], ["#3f3b5c", 0.62, 70], ["#232a3f", 0.74, 55]];
+  for (const [color, base, amp] of hills) {
+    x.fillStyle = color;
+    x.beginPath();
+    x.moveTo(0, h);
+    for (let i = 0; i <= w; i += 20) x.lineTo(i, h * base - Math.sin(i / 180 + base * 9) * amp - Math.sin(i / 67) * amp * 0.25);
+    x.lineTo(w, h);
+    x.fill();
+  }
+  const sea = x.createLinearGradient(0, h * 0.82, 0, h);
+  sea.addColorStop(0, "#2d4a6b");
+  sea.addColorStop(1, "#14223a");
+  x.fillStyle = sea;
+  x.fillRect(0, h * 0.82, w, h * 0.18);
+  x.fillStyle = "rgb(255 233 190 / 0.5)";
+  for (let i = 0; i < 14; i++) x.fillRect(w * 0.68 - 60 + Math.sin(i * 2.3) * 30, h * 0.83 + i * 12, 120 - i * 6, 3);
+  const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/jpeg", 0.92));
+  return new File([blob], "sample-sunset.jpg", { type: "image/jpeg" });
+}
 const TITLE: Record<StudioTool, string> = {
   crop: "Crop and rotate",
   resize: "Resize",
@@ -181,7 +221,7 @@ function usedAssets(e: ImageEdit, all: Record<string, Blob>): Record<string, Blo
   return out;
 }
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
-const barBtn = "press flex h-8 items-center justify-center gap-1.5 rounded-lg text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
+const barBtn = "press flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
 const MAX_PCT = 8;
 
 export default function ImageStudio({ dragging }: { dragging: boolean }) {
@@ -716,7 +756,30 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     return (
       <>
         {pickFiles}
-        <StudioDropZone icon={tool === "adjust" ? Images : railItem.icon} title="Drop images here" dragging={dragging} onPick={() => fileInput.current?.click()} />
+        <StudioDropZone icon={tool === "adjust" ? Images : railItem.icon} title="Drop images here" dragging={dragging} onPick={() => fileInput.current?.click()}>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5" aria-label="Start with a tool">
+            <span className="mr-1 text-[0.78rem] text-faint">Start with</span>
+            {QUICK.map((q) => {
+              const r = RAIL_FLAT.find((x) => x.id === q)!;
+              return (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => (setTool(q), fileInput.current?.click())}
+                  title={r.hint}
+                  className={`press inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[0.8rem] font-medium transition-colors ${tool === q ? "border-accent bg-accent-soft text-accent" : "border-line text-ink-2 hover:bg-sunken hover:text-ink"}`}
+                >
+                  <r.icon className="h-3.5 w-3.5" /> {r.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-2 flex justify-center">
+            <button type="button" onClick={() => void sampleImage().then((f) => add([f]))} className="press inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[0.8rem] font-medium text-accent hover:bg-accent-soft">
+              <Sparkles className="h-3.5 w-3.5" /> Try a sample photo
+            </button>
+          </div>
+        </StudioDropZone>
       </>
     );
 
@@ -734,7 +797,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     >
       {pickFiles}
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2 sm:px-4">
-        <p className="min-w-0 flex-1 truncate text-[0.82rem] font-medium text-ink-2">
+        <p className="min-w-0 flex-1 truncate text-[0.82rem] font-medium text-ink-2 max-sm:basis-full">
           {images.length > 1 && <span className="tabular mr-1.5 text-faint">{index + 1}/{images.length}</span>}
           <span className="text-ink">{img?.name}</span>
           {img?.width && (
@@ -744,7 +807,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             </span>
           )}
         </p>
-        <div className="flex items-center">
+        <div className="scrollbar-none -mx-1 flex max-w-full items-center overflow-x-auto px-1 max-sm:w-full">
           <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
             <Undo2 className="h-4 w-4" />
           </button>
@@ -752,7 +815,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             <Redo2 className="h-4 w-4" />
           </button>
           <span className="mx-1.5 h-5 w-px bg-line" />
-          <button type="button" onClick={() => zoomTo(zoom / 1.25)} aria-label="Zoom out" title="Zoom out (Ctrl −)" className={`${barBtn} w-8`}>
+          <button type="button" onClick={() => zoomTo(zoom / 1.25)} aria-label="Zoom out" title="Zoom out (Ctrl −)" className={`${barBtn} w-8 max-sm:hidden`}>
             <Minus className="h-4 w-4" />
           </button>
           <button
@@ -763,7 +826,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
           >
             {Math.round(pct * 100)}%
           </button>
-          <button type="button" onClick={() => zoomTo(zoom * 1.25)} aria-label="Zoom in" title="Zoom in (Ctrl +)" className={`${barBtn} w-8`}>
+          <button type="button" onClick={() => zoomTo(zoom * 1.25)} aria-label="Zoom in" title="Zoom in (Ctrl +)" className={`${barBtn} w-8 max-sm:hidden`}>
             <Plus className="h-4 w-4" />
           </button>
           <span className="mx-1.5 h-5 w-px bg-line" />
@@ -793,7 +856,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={() => fileInput.current?.click()} className={`${barBtn} px-2.5`}>
             <Plus className="h-3.5 w-3.5" /> Add
           </button>
-          <button type="button" onClick={() => (clear(), setResult(null), setError(null))} className={`${barBtn} px-2.5 text-mute`}>
+          <button type="button" onClick={() => (clear(), setResult(null), setError(null))} className={`${barBtn} ml-auto px-2.5 text-mute`}>
             Close
           </button>
         </div>
@@ -812,7 +875,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
                     onClick={() => setTool(r.id)}
                     aria-pressed={on}
                     title={`${r.hint} (${r.key.toUpperCase()})`}
-                    className={`press flex w-[3.75rem] shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-[0.66rem] font-medium transition-colors ${on ? "bg-accent-soft text-accent" : "text-mute hover:bg-sunken hover:text-ink"}`}
+                    className={`press flex w-[3.75rem] shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-[0.66rem] lg:py-1.5 font-medium transition-colors ${on ? "bg-accent-soft text-accent" : "text-mute hover:bg-sunken hover:text-ink"}`}
                   >
                     <r.icon className="h-[18px] w-[18px]" strokeWidth={on ? 2.1 : 1.8} />
                     {r.label}
