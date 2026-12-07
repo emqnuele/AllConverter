@@ -44,6 +44,28 @@
     --color-bad-soft: #2d1a0d;
   }
 
+  /* a block drawn in the opposite theme, so the footer reads as the end of the page in both */
+  .inverse {
+    --color-canvas: #0b0d12;
+    --color-line: #232834;
+    --color-ink: #f2f4f8;
+    --color-ink-2: #c3c9d4;
+    --color-mute: #8b93a1;
+    --color-faint: #5d6574;
+    --color-accent: #22c3e6;
+    --color-accent-ink: #04141a;
+  }
+  .dark .inverse {
+    --color-canvas: #eef1f5;
+    --color-line: #d6dbe3;
+    --color-ink: #0b0d12;
+    --color-ink-2: #3d4451;
+    --color-mute: #5b6371;
+    --color-faint: #8a919d;
+    --color-accent: #0e7c8f;
+    --color-accent-ink: #ffffff;
+  }
+
   html {
     /* anchors land below the sticky header instead of under it */
     scroll-padding-top: 4.5rem;
