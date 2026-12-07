@@ -259,3 +259,15 @@ def test_chunked_upload_has_a_deadline(client):
     store.write_state(state)
     assert put_piece(client, job, 0, b"").status_code == 410
     assert client.get(f"/api/jobs/{job['id']}", params={"token": job["token"]}).status_code == 404
+
+
+def test_file_name_stays_out_of_the_job_folder(client, samples, tmp_path):
+    from app.config import settings
+
+    named = tmp_path / "Holiday Rome 2026.png"
+    named.write_bytes(samples["png"].read_bytes())
+    state, body = run_job(client, named, "jpg")
+    assert state["status"] == "done" and body
+    assert state["out_name"] == "Holiday Rome 2026.jpg"
+    on_disk = [p.name for p in (settings.JOBS_DIR / state["id"]).iterdir()]
+    assert not any("Holiday" in n for n in on_disk), on_disk
