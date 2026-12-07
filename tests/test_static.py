@@ -131,3 +131,14 @@ def test_home_negotiates_too(site: TestClient) -> None:
 def test_camera_and_microphone_allowed_on_own_origin(site: TestClient) -> None:
     policy = site.get("/").headers["permissions-policy"]
     assert "camera=(self)" in policy and "microphone=(self)" in policy
+
+
+def test_health_names_engines_and_build(site: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "GIT_COMMIT", "abc123")
+    monkeypatch.setattr(settings, "BUILD_TIME", "2026-12-07T10:00:00Z")
+    body = site.get("/health").json()
+    assert body["commit"] == "abc123" and body["built"] == "2026-12-07T10:00:00Z"
+    assert set(body["engines"]) == {"ffmpeg", "libreoffice", "pandoc", "tesseract"}
+    assert body["status"] in ("ok", "degraded")

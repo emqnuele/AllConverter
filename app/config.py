@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     FFMPEG_TIMEOUT_SECONDS: int = 3600
     OFFICE_TIMEOUT_SECONDS: int = 240
 
+    # set at image build time so /health can say which version is live
+    GIT_COMMIT: str = ""
+    BUILD_TIME: str = ""
+
     @property
     def worker_count(self) -> int:
         return self.MAX_WORKERS if self.MAX_WORKERS > 0 else max(1, os.cpu_count() or 1)

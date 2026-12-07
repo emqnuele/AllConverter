@@ -149,7 +149,7 @@ docker run --rm -p 8000:8000 allconverter
 1. Create an **Application**, connect this repository and choose the **Dockerfile** build type.
 2. Under **Domains**, add your domain with container port `8000` and HTTPS on.
 3. Under **Environment**, set `TRUST_PROXY_HEADERS=true` so rate limits apply per visitor behind Traefik. If Cloudflare proxies the domain too, also set `TRUSTED_PROXY_HOPS=2`.
-4. Deploy. The container reports its health on `/health`.
+4. Deploy. The container reports its health on `/health`: the commit and build time it runs, and whether ffmpeg, LibreOffice, pandoc and tesseract were found (`degraded` when one is missing). To see the commit there, add the build argument `GIT_COMMIT` under **Advanced → Build args**; without it the build time still tells deploys apart.
 
 Jobs live in `/app/jobs` and are temporary, so no volume is needed. To add OCR languages, set the build argument `OCR_LANGS`, for example `eng ita deu`.
 

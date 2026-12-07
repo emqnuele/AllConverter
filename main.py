@@ -15,6 +15,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from app.config import settings
+from app.health import report as health_report
 from app.ratelimit import limiter
 from app.jobs import runner
 from app.routes import jobs_router, translations_router
@@ -153,7 +154,8 @@ def create_app() -> FastAPI:
 
     @app.api_route("/health", methods=["GET", "HEAD"], include_in_schema=False)
     async def health():
-        return JSONResponse({"status": "ok"})
+        # a missing engine only disables some routes, so the container stays healthy and says what is missing
+        return JSONResponse(await asyncio.to_thread(health_report), headers={"Cache-Control": "no-store"})
 
     _mount_frontend(app)
     return app
