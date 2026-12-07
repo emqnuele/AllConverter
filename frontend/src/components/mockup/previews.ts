@@ -1,4 +1,5 @@
 // the small slides the panels draw their pictures from; each one is the user's own work with one thing changed
+import { useSyncExternalStore } from "react";
 import { modelDef } from "@/engine/mockup/device3d";
 import type { Item, Slide } from "@/engine/mockup/types";
 import { CAMERA_REST } from "@/engine/mockup/types";
@@ -54,7 +55,7 @@ export const wrap = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
 
 const KEY = "ac-mockup-angles";
 
-export function loadAngles(): Pose[] {
+function loadAngles(): Pose[] {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "[]") as unknown;
     return Array.isArray(v) ? (v as Pose[]).filter((p) => typeof p?.rx === "number" && typeof p?.ry === "number") : [];
@@ -63,12 +64,37 @@ export function loadAngles(): Pose[] {
   }
 }
 
-export function storeAngles(list: Pose[]) {
+const NONE: Pose[] = [];
+let angles: Pose[] | null = null;
+const angleSubs = new Set<() => void>();
+
+function storeAngles(list: Pose[]) {
+  angles = list.slice(0, 24);
+  angleSubs.forEach((f) => f());
   try {
-    localStorage.setItem(KEY, JSON.stringify(list.slice(0, 24)));
+    localStorage.setItem(KEY, JSON.stringify(angles));
   } catch {
     // a private window keeps them for this visit only
   }
+}
+
+/** the angles this browser has kept, shared by every place that shows them */
+export function useSavedAngles() {
+  const list = useSyncExternalStore(
+    (f) => (angleSubs.add(f), () => void angleSubs.delete(f)),
+    () => (angles ??= loadAngles()),
+    () => NONE,
+  );
+  return {
+    list,
+    save(p: Omit<Pose, "id" | "label">) {
+      const label = `${Math.round(p.ry)}°, ${Math.round(p.rx)}°`;
+      storeAngles([{ ...p, id: `a${Date.now().toString(36)}`, label }, ...list.filter((q) => !samePose(p, q))]);
+    },
+    forget(id: string) {
+      storeAngles(list.filter((q) => q.id !== id));
+    },
+  };
 }
 
 // ---------- preview slides ----------

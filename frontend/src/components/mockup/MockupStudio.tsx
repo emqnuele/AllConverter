@@ -1,3 +1,4 @@
+import { AnimatePresence, m } from "motion/react";
 import {
   ArrowDown,
   ArrowUp,
@@ -34,25 +35,43 @@ import { renderSlide, type Placed } from "@/engine/mockup/render";
 import type { Slide } from "@/engine/mockup/types";
 import { bytes, download } from "@/lib/format";
 import { zipBlobs } from "@/lib/zip";
-import { activeSlide, useMockup, type LeftTab, type RightTab } from "@/state/mockupStudio";
-import { Knob, PanelTabs, Popover, type TabDef } from "./kit";
+import { activeSlide, useMockup, type MockupTool } from "@/state/mockupStudio";
+import { AngleStrip } from "./AngleStrip";
+import { Knob, Popover, Rail, type ToolDef } from "./kit";
 import { BackdropTab, DeviceTab, SceneTab, TextTab } from "./LeftPanels";
+import { SPRING, reducedMotion, registerCrossfade } from "./motion";
 import { angleRange, canTurnFully, wrap } from "./previews";
 import { AngleTab, CameraTab, LayoutTab, MotionTab } from "./RightPanels";
 import { Thumb } from "./Thumb";
 
-const LEFT_TABS: TabDef<LeftTab>[] = [
-  { id: "device", label: "Device", icon: Smartphone, key: "d" },
-  { id: "backdrop", label: "Backdrop", icon: Paintbrush, key: "b" },
-  { id: "scene", label: "Scene", icon: Sun, key: "s" },
-  { id: "text", label: "Text", icon: Type, key: "t" },
+/** grouped the way a mockup is made: the thing itself, the world around it, then the story it tells */
+const GROUPS: { label: string; tools: ToolDef<MockupTool>[] }[] = [
+  {
+    label: "Object",
+    tools: [
+      { id: "device", label: "Device", blurb: "The device, its screen and finish", icon: Smartphone, key: "d" },
+      { id: "angle", label: "Angle", blurb: "Turn it in 3D or pick a ready angle", icon: Rotate3d, key: "a" },
+      { id: "layout", label: "Layout", blurb: "Arrangements for every device on the slide", icon: LayoutTemplate, key: "l" },
+    ],
+  },
+  {
+    label: "World",
+    tools: [
+      { id: "backdrop", label: "Backdrop", blurb: "Studio light, motion, colour or a photo", icon: Paintbrush, key: "b" },
+      { id: "scene", label: "Scene", blurb: "Light, cast shadows, shapes and a watermark", icon: Sun, key: "s" },
+      { id: "camera", label: "Camera", blurb: "Frame and tilt the whole scene", icon: Camera, key: "k" },
+    ],
+  },
+  {
+    label: "Story",
+    tools: [
+      { id: "text", label: "Text", blurb: "Headlines, captions and badges", icon: Type, key: "t" },
+      { id: "motion", label: "Motion", blurb: "Camera moves and entrances for video", icon: Clapperboard, key: "m" },
+    ],
+  },
 ];
-const RIGHT_TABS: TabDef<RightTab>[] = [
-  { id: "angle", label: "Angle", icon: Rotate3d, key: "a" },
-  { id: "layout", label: "Layout", icon: LayoutTemplate, key: "l" },
-  { id: "camera", label: "Camera", icon: Camera, key: "k" },
-  { id: "motion", label: "Motion", icon: Clapperboard, key: "m" },
-];
+const TOOLS = GROUPS.flatMap((g) => g.tools);
+const ORDER = TOOLS.map((t) => t.id);
 
 type OutFormat = StillFormat | ClipFormat;
 const isClip = (f: OutFormat): f is ClipFormat => f === "mp4" || f === "webm" || f === "gif";
@@ -68,7 +87,6 @@ const FORMATS: { id: OutFormat; label: string; video: boolean }[] = [
 
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 const barBtn = "press flex h-8 items-center justify-center gap-1.5 rounded-lg text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
-const dockBtn = "press flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl text-[0.78rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink";
 const toolBtn = "press flex h-8 w-8 items-center justify-center rounded-lg text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
 // a preview never needs more pixels than a large screen shows
 const PREVIEW_MAX = 2400;
@@ -105,10 +123,8 @@ type DragKind = "move" | "scale" | "rotate" | "orbit";
 export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const slides = useMockup((s) => s.slides);
   const slide = useMockup((s) => activeSlide(s));
-  const left = useMockup((s) => s.left);
-  const right = useMockup((s) => s.right);
-  const setLeft = useMockup((s) => s.setLeft);
-  const setRight = useMockup((s) => s.setRight);
+  const tool = useMockup((s) => s.tool);
+  const setTool = useMockup((s) => s.setTool);
   const selected = useMockup((s) => s.selected);
   const select = useMockup((s) => s.select);
   const setItem = useMockup((s) => s.setItem);
@@ -135,6 +151,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const modelTick = useExternal(modelSub);
   const [fontsReady, setFontsReady] = useState(false);
   const view = useRef<HTMLCanvasElement>(null);
+  const ghost = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const screenInput = useRef<HTMLInputElement>(null);
   const bgInput = useRef<HTMLInputElement>(null);
@@ -155,6 +172,24 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const sizeBtn = useRef<HTMLButtonElement>(null);
   const abort = useRef<AbortController | null>(null);
 
+  // the inspector slides the way the rail moved, so the change reads as travel
+  const prevTool = useRef(tool);
+  const dir = ORDER.indexOf(tool) >= ORDER.indexOf(prevTool.current) ? 1 : -1;
+  useEffect(() => void (prevTool.current = tool), [tool]);
+
+  useEffect(() => {
+    registerCrossfade(() => {
+      const v = view.current;
+      const g = ghost.current;
+      if (!v || !g || reducedMotion()) return;
+      g.width = v.width;
+      g.height = v.height;
+      g.getContext("2d")!.drawImage(v, 0, 0);
+      g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, easing: "cubic-bezier(0.22,1,0.36,1)" });
+    });
+    return () => registerCrossfade(null);
+  }, []);
+
   useEffect(() => void ensureFonts().then(() => setFontsReady(true)), []);
 
   useEffect(() => {
@@ -165,8 +200,8 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     return () => ro.disconnect();
   }, []);
 
-  // room is kept above for the selection toolbar and below for the dock
-  const fitK = box ? Math.max(0.01, Math.min((box.w - 64) / slide.w, (box.h - 150) / slide.h)) : 0;
+  // room is kept above for the selection toolbar and below for the orbit handle; the angle strip has its own padding
+  const fitK = box ? Math.max(0.01, Math.min((box.w - 64) / slide.w, (box.h - 110) / slide.h)) : 0;
   const cssW = slide.w * fitK;
   const cssH = slide.h * fitK;
   const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
@@ -347,8 +382,8 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     const hit = hitTest(placed, p.x, p.y);
     if (!hit) return select(null);
     select(hit.id);
-    if (hit.kind === "text") setLeft("text");
-    if (hit.kind === "item" && left === "text") setLeft("device");
+    if (hit.kind === "text") setTool("text");
+    if (hit.kind === "item" && tool === "text") setTool("device");
     startDrag(e, "move", hit);
   };
 
@@ -392,15 +427,13 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
         if (s.items.some((i) => i.id === st.selected)) setItem(st.selected, (i) => ({ x: i.x + dx, y: i.y + dy }), `nudge-${st.selected}`);
         else setText(st.selected, (t) => ({ x: t.x + dx, y: t.y + dy }), `nudge-${st.selected}`);
       } else if (!e.repeat && !e.altKey) {
-        const l = LEFT_TABS.find((x) => x.key === k);
-        const r = RIGHT_TABS.find((x) => x.key === k);
-        if (l) setLeft(l.id);
-        else if (r) setRight(r.id);
+        const t = TOOLS.find((x) => x.key === k);
+        if (t) setTool(t.id);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo, duplicateSelected, removeSelected, select, setItem, setText, setPlaying, setLeft, setRight]);
+  }, [undo, redo, duplicateSelected, removeSelected, select, setItem, setText, setPlaying, setTool]);
 
   // a change makes a shown result stale
   useEffect(() => setDone(null), [slides, format, scale]);
@@ -453,10 +486,12 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const selItem = slide.items.find((i) => i.id === selected);
   const selText = slide.texts.find((t) => t.id === selected);
   const k = cssW / W;
-  const wide = "min(116rem, calc(100vw - 2rem))";
+  const wide = "min(118rem, calc(100vw - 2rem))";
   const emptyScreens = slide.items.length > 0 && slide.items.every((i) => !i.media);
   const ratioLabel = RATIOS.find((r) => r.id === slide.ratio)?.id ?? `${slide.w}×${slide.h}`;
   const selName = selItem ? (modelDef(selItem.device)?.label ?? frameDef(selItem.device)?.label ?? "Device") : selText ? "Text" : "";
+  const toolDef = TOOLS.find((t) => t.id === tool)!;
+  const showStrip = Boolean(selItem) && !playing && dragKind === null;
 
   return (
     <section
@@ -467,261 +502,344 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
       <input ref={screenInput} type="file" accept="image/*,video/*,.heic,.heif" multiple hidden onChange={(e) => (e.target.files && void importFiles([...e.target.files]), (e.target.value = ""))} />
       <input ref={bgInput} type="file" accept="image/*,video/*,.heic,.heif" hidden onChange={(e) => (e.target.files && void importFiles([...e.target.files], "bg"), (e.target.value = ""))} />
 
-      <header className="flex items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
-        <div className="flex items-center">
+      <header className="grid grid-cols-[1fr_auto] items-center gap-2 border-b border-line px-3 py-2 sm:px-4 lg:grid-cols-[1fr_auto_1fr]">
+        <div className="flex items-center gap-1">
           <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
             <Undo2 className="h-4 w-4" />
           </button>
           <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" className={`${barBtn} w-8`}>
             <Redo2 className="h-4 w-4" />
           </button>
+          <span className="mx-1 h-5 w-px bg-line" />
+          <button type="button" onClick={() => screenInput.current?.click()} className={`${barBtn} px-2.5`}>
+            <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add media</span>
+          </button>
+          <button type="button" onClick={reset} className={`${barBtn} hidden px-2.5 text-mute sm:flex`}>
+            Start over
+          </button>
         </div>
-        <button type="button" onClick={() => screenInput.current?.click()} className={`${barBtn} px-2.5`}>
-          <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add media</span>
-        </button>
-        <button type="button" onClick={reset} className={`${barBtn} px-2.5 text-mute`}>
-          Start over
-        </button>
-        <div className="relative ml-auto">
+
+        {/* the slides sit in the middle of the bar, like pages in a document */}
+        <div className="order-last col-span-2 flex min-w-0 items-center justify-center gap-1 lg:order-none lg:col-span-1">
+          <ul className="scrollbar-none flex min-w-0 items-center gap-1.5 overflow-x-auto rounded-[14px] bg-sunken p-1" aria-label="Slides">
+            <AnimatePresence initial={false}>
+              {slides.map((s, i) => (
+                <m.li key={s.id} layout initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }} transition={SPRING} className="group relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setActive(s.id)}
+                    aria-current={s.id === slide.id}
+                    aria-label={`Slide ${i + 1}`}
+                    className="press relative block h-8 overflow-hidden rounded-[9px] bg-surface"
+                    style={{ width: Math.round((32 * s.w) / s.h) }}
+                  >
+                    <Thumb slide={s} height={32} />
+                  </button>
+                  {s.id === slide.id && <m.span layoutId="mockup-slide" transition={SPRING} className="pointer-events-none absolute -inset-[2px] rounded-[11px] ring-2 ring-accent" />}
+                  {slides.length > 1 && (
+                    <button type="button" onClick={() => removeSlide(s.id)} aria-label={`Remove slide ${i + 1}`} className="press absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100">
+                      <Trash2 className="h-2 w-2" strokeWidth={2.5} />
+                    </button>
+                  )}
+                </m.li>
+              ))}
+            </AnimatePresence>
+            <li className="flex shrink-0 gap-0.5">
+              <button type="button" onClick={() => addSlide(false)} title="New slide with the same backdrop" aria-label="New slide" className="press flex h-8 w-8 items-center justify-center rounded-[9px] text-mute hover:bg-surface hover:text-ink">
+                <Plus className="h-4 w-4" />
+              </button>
+              <button type="button" onClick={() => addSlide(true)} title="Duplicate this slide" aria-label="Duplicate slide" className="press flex h-8 w-8 items-center justify-center rounded-[9px] text-mute hover:bg-surface hover:text-ink">
+                <Copy className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          </ul>
+        </div>
+
+        <div className="flex items-center justify-end gap-1.5">
+          <button ref={sizeBtn} type="button" onClick={() => setSizeOpen(!sizeOpen)} aria-expanded={sizeOpen} className={`${barBtn} gap-2 px-2.5 ${sizeOpen ? "bg-sunken text-ink" : ""}`} title="Canvas size">
+            <m.span layout transition={SPRING} className="block rounded-[3px] border-[1.5px] border-current" style={{ width: slide.w >= slide.h ? 16 : (16 * slide.w) / slide.h, height: slide.w >= slide.h ? (16 * slide.h) / slide.w : 16 }} />
+            <span className="tabular hidden max-w-[7rem] truncate sm:inline">{ratioLabel}</span>
+          </button>
+          <Popover open={sizeOpen} onClose={() => setSizeOpen(false)} anchor={sizeBtn} place="below" className="w-[min(24rem,calc(100vw-1.5rem))]">
+            <SizePicker onDone={() => setSizeOpen(false)} />
+          </Popover>
+          <button type="button" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause" : "Play"} title="Play the clip (Space)" className={`${barBtn} px-2.5 ${playing ? "bg-accent-soft text-accent" : ""}`}>
+            {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+            <span className="hidden xl:inline">{playing ? "Pause" : "Play"}</span>
+          </button>
           <button
             ref={exportBtn}
             type="button"
             onClick={() => setExportOpen(!exportOpen)}
             aria-expanded={exportOpen}
-            className="press relative flex h-9 items-center gap-2 overflow-hidden rounded-xl bg-accent px-4 text-[0.84rem] font-semibold text-accent-ink transition-opacity hover:opacity-90"
+            className="press relative flex h-9 items-center gap-2 overflow-hidden rounded-[12px] bg-accent px-4 text-[0.84rem] font-semibold text-accent-ink shadow-[0_6px_18px_-8px_var(--color-accent)] transition-opacity hover:opacity-90"
           >
-            {busy && <span className="absolute inset-y-0 left-0 bg-white/25 transition-[width] duration-200" style={{ width: `${busy.p * 100}%` }} />}
-            <Download className="relative h-4 w-4" />
+            {busy && <m.span className="absolute inset-y-0 left-0 bg-white/25" animate={{ width: `${busy.p * 100}%` }} transition={SPRING} />}
+            <AnimatePresence mode="popLayout" initial={false}>
+              <m.span key={done && !busy ? "done" : "dl"} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={SPRING} className="relative flex">
+                {done && !busy ? <Check className="h-4 w-4" strokeWidth={2.6} /> : <Download className="h-4 w-4" />}
+              </m.span>
+            </AnimatePresence>
             <span className="tabular relative">{busy ? `${Math.round(busy.p * 100)}%` : "Export"}</span>
           </button>
-          <Popover open={exportOpen} onClose={() => setExportOpen(false)} anchor={exportBtn} place="below" className="w-[min(21rem,calc(100vw-1.5rem))] overflow-y-auto! p-3">
-            <p className="pb-1.5 text-[0.74rem] font-semibold text-ink-2">Format</p>
-            <div className="grid grid-cols-3 gap-1.5">
-              {FORMATS.map((f) => {
-                const on = format === f.id;
-                const Icon = f.video ? Film : ImageIcon;
-                return (
-                  <button key={f.id} type="button" onClick={() => setFormat(f.id)} aria-pressed={on} className={`press flex h-11 flex-col items-center justify-center gap-0.5 rounded-[10px] text-[0.72rem] font-semibold ${on ? "bg-accent-soft text-accent ring-1 ring-accent" : "bg-sunken text-ink-2 hover:text-ink"}`}>
-                    <Icon className="h-3.5 w-3.5" strokeWidth={1.9} />
-                    {f.label}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="pt-3 pb-1.5 text-[0.74rem] font-semibold text-ink-2">Size</p>
-            <div className="grid grid-cols-4 gap-1.5">
-              {[1, 2, 3, 4].map((s) => {
-                const [w, h] = exportSize(slide, s);
-                const on = scale === s;
-                return (
-                  <button key={s} type="button" onClick={() => setScale(s)} aria-pressed={on} className={`press flex flex-col items-center rounded-[10px] py-1.5 ${on ? "bg-accent-soft text-accent ring-1 ring-accent" : "bg-sunken text-ink-2 hover:text-ink"}`}>
-                    <span className="text-[0.8rem] font-semibold">{s}×</span>
-                    <span className="tabular text-[0.6rem] opacity-70">
-                      {w}×{h}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            {slides.length > 1 && (
-              <label className="mt-3 flex cursor-pointer items-center gap-2 text-[0.78rem] text-ink-2">
-                <input type="checkbox" checked={allSlides} onChange={(e) => setAllSlides(e.target.checked)} className="accent-[var(--color-accent)]" />
-                All {slides.length} slides, in a ZIP
-              </label>
-            )}
-            <p className="tabular pt-2 text-[0.72rem] text-faint">
-              {ew} × {eh} px{isClip(format) ? `, ${slide.anim.duration} s at ${format === "gif" ? Math.min(25, slide.anim.fps) : slide.anim.fps} fps` : ""}
-            </p>
-            {isClip(format) && !animated && <p className="pt-1 text-[0.72rem] text-mute">Nothing moves yet. Pick a camera move in Motion.</p>}
-            <div className="mt-2.5 flex gap-2">
-              {busy ? (
-                <button type="button" onClick={() => abort.current?.abort()} className="press relative flex h-10 flex-1 items-center justify-center overflow-hidden rounded-xl bg-sunken text-[0.84rem] font-medium text-ink-2">
-                  <span className="absolute inset-y-0 left-0 bg-accent/20 transition-[width] duration-200" style={{ width: `${busy.p * 100}%` }} />
-                  <span className="tabular relative">
-                    {busy.label} {Math.round(busy.p * 100)}%, stop
-                  </span>
-                </button>
-              ) : (
-                <button type="button" onClick={() => void save()} className="press flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-accent text-[0.86rem] font-semibold text-accent-ink transition-opacity hover:opacity-90">
-                  <Download className="h-4 w-4" />
-                  {isClip(format) ? "Save video" : allSlides && slides.length > 1 ? `Save ${slides.length} images` : "Save image"}
-                </button>
-              )}
-              <button type="button" onClick={() => void copy()} disabled={Boolean(busy)} aria-label="Copy to clipboard" title="Copy as PNG, to paste anywhere" className="press flex h-10 w-10 items-center justify-center rounded-xl bg-sunken text-ink-2 hover:text-ink disabled:opacity-40">
-                {copied ? <Check className="h-4 w-4 text-ok" /> : <ClipboardCopy className="h-4 w-4" />}
-              </button>
-            </div>
-            {done && !busy && (
-              <div className="tabular mt-2 flex items-center gap-1.5 text-[0.74rem] text-ink-2" role="status">
-                <Check className="h-3.5 w-3.5 text-ok" strokeWidth={3} />
-                <span className="min-w-0 flex-1 truncate">
-                  Saved {done.name}, {bytes(done.blob.size)}
-                </span>
-                <button type="button" onClick={() => download(done.blob, done.name)} className="press shrink-0 font-medium text-accent hover:underline">
-                  Again
-                </button>
-              </div>
-            )}
+          <Popover open={exportOpen} onClose={() => setExportOpen(false)} anchor={exportBtn} place="below" className="w-[min(21rem,calc(100vw-1.5rem))] overflow-y-auto! p-3.5">
+            <ExportBody />
           </Popover>
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-rows-[auto_auto_auto] lg:grid-cols-[19rem_minmax(0,1fr)_19rem] lg:grid-rows-1">
-        <aside className="order-2 flex min-h-0 flex-col border-t border-line lg:order-none lg:border-t-0 lg:border-r" aria-label="Look">
-          <PanelTabs tabs={LEFT_TABS} value={left} onChange={setLeft} label="Look" />
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {left === "device" && <DeviceTab onPick={() => screenInput.current?.click()} />}
-            {left === "backdrop" && <BackdropTab onPickImage={() => bgInput.current?.click()} />}
-            {left === "scene" && <SceneTab />}
-            {left === "text" && <TextTab />}
-          </div>
-        </aside>
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_auto] lg:grid-cols-[auto_minmax(0,1fr)_22rem] lg:grid-rows-1">
+        <div className="order-2 border-t border-line lg:order-none lg:border-t-0 lg:border-r">
+          <Rail groups={GROUPS} value={tool} onChange={setTool} />
+        </div>
 
         <div className="order-1 flex min-h-0 min-w-0 flex-col lg:order-none">
-          <div className="studio-stage relative h-[min(56vh,28rem)] min-h-0 sm:h-[min(68vh,36rem)] lg:h-auto lg:flex-1">
-            <div ref={viewport} className="absolute inset-0 flex items-center justify-center overflow-hidden pb-[72px]">
+          <div className="studio-stage relative h-[min(60vh,30rem)] min-h-0 sm:h-[min(70vh,38rem)] lg:h-auto lg:flex-1">
+            <div ref={viewport} className="absolute inset-0 flex items-center justify-center overflow-hidden pb-[84px]">
               <div
-                className={`checker relative shrink-0 shadow-[0_10px_40px_-12px_rgb(0_0_0/0.45)] ${dragKind === "move" ? "cursor-grabbing" : "cursor-default"}`}
+                className={`checker relative shrink-0 shadow-[0_18px_50px_-18px_rgb(0_0_0/0.55)] ${dragKind === "move" ? "cursor-grabbing" : "cursor-default"}`}
                 style={{ width: cssW || undefined, height: cssH || undefined }}
                 onPointerDown={onStageDown}
                 onDoubleClick={onStageDouble}
               >
                 <canvas ref={view} className="block h-full w-full" role="img" aria-label="Mockup preview" />
-                {selPlaced && !playing && (
-                  <div
-                    className="pointer-events-none absolute rounded-[3px] outline-[1.5px] outline-accent outline-dashed"
-                    style={{ left: (selPlaced.cx - selPlaced.w / 2) * k, top: (selPlaced.cy - selPlaced.h / 2) * k, width: selPlaced.w * k, height: selPlaced.h * k, transform: `rotate(${selPlaced.rot}deg)` }}
-                  >
-                    <span role="slider" aria-label="Resize" aria-valuenow={0} title="Drag to resize" onPointerDown={(e) => startDrag(e, "scale", selPlaced)} className="pointer-events-auto absolute -right-2 -bottom-2 h-4 w-4 cursor-nwse-resize rounded-full border-2 border-accent bg-surface shadow" />
-                    <span role="slider" aria-label="Rotate" aria-valuenow={0} title="Drag to roll, Shift snaps" onPointerDown={(e) => startDrag(e, "rotate", selPlaced)} className="pointer-events-auto absolute -top-2 -right-2 h-4 w-4 cursor-grab rounded-full border-2 border-accent bg-surface shadow" />
-                    {selItem && (
-                      <span
-                        role="slider"
-                        aria-label="Turn in 3D"
-                        aria-valuenow={Math.round(selItem.ry)}
-                        title="Drag to turn the device in 3D, Shift snaps"
-                        onPointerDown={(e) => startDrag(e, "orbit", selPlaced)}
-                        className={`pointer-events-auto absolute -bottom-[38px] left-1/2 flex h-7 w-7 -translate-x-1/2 items-center justify-center rounded-full bg-accent text-accent-ink shadow-[0_4px_14px_-4px_rgb(0_0_0/0.5)] ring-2 ring-surface ${dragKind === "orbit" ? "cursor-grabbing" : "cursor-grab"}`}
-                      >
-                        <Rotate3d className="h-4 w-4" />
-                      </span>
-                    )}
-                  </div>
-                )}
+                <canvas ref={ghost} className="pointer-events-none absolute inset-0 h-full w-full opacity-0" aria-hidden />
+                <AnimatePresence>
+                  {selPlaced && !playing && (
+                    <m.div
+                      key={selPlaced.id}
+                      initial={{ opacity: 0, scale: 1.04 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                      transition={SPRING}
+                      className="pointer-events-none absolute rounded-[4px] outline-[1.5px] outline-accent outline-dashed"
+                      style={{ left: (selPlaced.cx - selPlaced.w / 2) * k, top: (selPlaced.cy - selPlaced.h / 2) * k, width: selPlaced.w * k, height: selPlaced.h * k, rotate: selPlaced.rot }}
+                    >
+                      <span role="slider" aria-label="Resize" aria-valuenow={0} title="Drag to resize" onPointerDown={(e) => startDrag(e, "scale", selPlaced)} className="pointer-events-auto absolute -right-2 -bottom-2 h-4 w-4 cursor-nwse-resize rounded-full border-2 border-accent bg-surface shadow transition-transform hover:scale-125" />
+                      <span role="slider" aria-label="Rotate" aria-valuenow={0} title="Drag to roll, Shift snaps" onPointerDown={(e) => startDrag(e, "rotate", selPlaced)} className="pointer-events-auto absolute -top-2 -right-2 h-4 w-4 cursor-grab rounded-full border-2 border-accent bg-surface shadow transition-transform hover:scale-125" />
+                      {selItem && (
+                        <span
+                          role="slider"
+                          aria-label="Turn in 3D"
+                          aria-valuenow={Math.round(selItem.ry)}
+                          title="Drag to turn the device in 3D, Shift snaps"
+                          onPointerDown={(e) => startDrag(e, "orbit", selPlaced)}
+                          className={`pointer-events-auto absolute -bottom-[40px] left-1/2 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full bg-accent text-accent-ink shadow-[0_6px_16px_-6px_var(--color-accent)] ring-[3px] ring-surface transition-transform hover:scale-110 ${dragKind === "orbit" ? "scale-110 cursor-grabbing" : "cursor-grab"}`}
+                        >
+                          <Rotate3d className="h-4 w-4" />
+                        </span>
+                      )}
+                    </m.div>
+                  )}
+                </AnimatePresence>
               </div>
             </div>
 
-            {selected && (selItem || selText) && !playing && (
-              <div className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-xl bg-surface/95 p-1 shadow-[0_6px_24px_-8px_rgb(0_0_0/0.4)] ring-1 ring-line backdrop-blur" role="toolbar" aria-label={`${selName} actions`}>
-                <span className="max-w-[10rem] truncate px-2 text-[0.74rem] font-medium text-ink-2">{selName}</span>
-                {selItem && (
-                  <>
+            <AnimatePresence>
+              {selected && (selItem || selText) && !playing && (
+                <m.div
+                  key="toolbar"
+                  initial={{ opacity: 0, y: -10, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -8, scale: 0.97, transition: { duration: 0.14 } }}
+                  transition={SPRING}
+                  className="material absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-[14px] p-1 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.5)] ring-1 ring-line"
+                  role="toolbar"
+                  aria-label={`${selName} actions`}
+                >
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    <m.span key={selName} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={SPRING} className="max-w-[10rem] truncate px-2.5 text-[0.74rem] font-semibold text-ink">
+                      {selName}
+                    </m.span>
+                  </AnimatePresence>
+                  {selItem && (
                     <button type="button" onClick={() => screenInput.current?.click()} className={toolBtn} title="Replace the screen" aria-label="Replace the screen">
                       <ImagePlus className="h-4 w-4" />
                     </button>
-                    <button type="button" onClick={() => setRight("angle")} className={toolBtn} title="Angle" aria-label="Change the angle">
-                      <Rotate3d className="h-4 w-4" />
-                    </button>
-                  </>
-                )}
-                <button type="button" onClick={duplicateSelected} className={toolBtn} title="Duplicate (Ctrl D)" aria-label="Duplicate">
-                  <Copy className="h-4 w-4" />
-                </button>
-                {selItem && (
-                  <>
-                    <button type="button" onClick={() => restack(1)} disabled={slide.items[slide.items.length - 1]?.id === selItem.id} className={toolBtn} title="Bring forward" aria-label="Bring forward">
-                      <ArrowUp className="h-4 w-4" />
-                    </button>
-                    <button type="button" onClick={() => restack(-1)} disabled={slide.items[0]?.id === selItem.id} className={toolBtn} title="Send backward" aria-label="Send backward">
-                      <ArrowDown className="h-4 w-4" />
-                    </button>
-                  </>
-                )}
-                <button type="button" onClick={removeSelected} className={`${toolBtn} hover:text-bad`} title="Delete" aria-label="Delete">
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            )}
-
-            {emptyScreens && !busy && (
-              <button
-                type="button"
-                onClick={() => screenInput.current?.click()}
-                className="press absolute bottom-[76px] left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-surface/90 px-4 py-2 text-[0.8rem] font-medium whitespace-nowrap text-ink shadow-[0_6px_24px_-8px_rgb(0_0_0/0.4)] ring-1 ring-line backdrop-blur"
-              >
-                <ImagePlus className="h-4 w-4 text-accent" />
-                Drop, paste or choose a screenshot
-              </button>
-            )}
-
-            <div className="absolute inset-x-3 bottom-3 flex justify-center">
-              <div className="flex max-w-full items-center gap-1 rounded-2xl bg-surface/95 p-1.5 shadow-[0_8px_30px_-10px_rgb(0_0_0/0.45)] ring-1 ring-line backdrop-blur">
-                <div className="relative">
-                  <button ref={sizeBtn} type="button" onClick={() => setSizeOpen(!sizeOpen)} aria-expanded={sizeOpen} className={`${dockBtn} px-2.5`} title="Canvas size">
-                    <span className="block rounded-[2px] border-[1.5px] border-current" style={{ width: slide.w >= slide.h ? 16 : (16 * slide.w) / slide.h, height: slide.w >= slide.h ? (16 * slide.h) / slide.w : 16 }} />
-                    <span className="tabular max-w-[6rem] truncate">{ratioLabel}</span>
+                  )}
+                  <button type="button" onClick={duplicateSelected} className={toolBtn} title="Duplicate (Ctrl D)" aria-label="Duplicate">
+                    <Copy className="h-4 w-4" />
                   </button>
-                  <Popover open={sizeOpen} onClose={() => setSizeOpen(false)} anchor={sizeBtn} place="above" className="w-[min(24rem,calc(100vw-1.5rem))]">
-                    <SizePicker onDone={() => setSizeOpen(false)} />
-                  </Popover>
-                </div>
-                <span className="mx-0.5 h-6 w-px shrink-0 bg-line" />
-                <ul className="scrollbar-none flex min-w-0 items-center gap-1.5 overflow-x-auto px-0.5" aria-label="Slides">
-                  {slides.map((s, i) => (
-                    <li key={s.id} className="group relative shrink-0 py-1">
-                      <button
-                        type="button"
-                        onClick={() => setActive(s.id)}
-                        aria-current={s.id === slide.id}
-                        aria-label={`Slide ${i + 1}`}
-                        className={`press block h-9 overflow-hidden rounded-md bg-sunken ${s.id === slide.id ? "ring-2 ring-accent" : "ring-1 ring-line hover:ring-faint"}`}
-                        style={{ width: Math.round((36 * s.w) / s.h) }}
-                      >
-                        <Thumb slide={s} height={36} />
+                  {selItem && (
+                    <>
+                      <button type="button" onClick={() => restack(1)} disabled={slide.items[slide.items.length - 1]?.id === selItem.id} className={toolBtn} title="Bring forward" aria-label="Bring forward">
+                        <ArrowUp className="h-4 w-4" />
                       </button>
-                      {slides.length > 1 && (
-                        <button type="button" onClick={() => removeSlide(s.id)} aria-label={`Remove slide ${i + 1}`} className="press absolute -top-0.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100">
-                          <Trash2 className="h-2 w-2" strokeWidth={2.5} />
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                <button type="button" onClick={() => addSlide(false)} title="New slide with the same backdrop" aria-label="New slide" className={`${dockBtn} w-9`}>
-                  <Plus className="h-4 w-4" />
-                </button>
-                <button type="button" onClick={() => addSlide(true)} title="Duplicate this slide" aria-label="Duplicate slide" className={`${dockBtn} w-9`}>
-                  <Copy className="h-4 w-4" />
-                </button>
-                <span className="mx-0.5 h-6 w-px shrink-0 bg-line" />
-                <button type="button" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause" : "Play"} title="Play the clip (Space)" className={`${dockBtn} px-3 ${playing ? "bg-accent-soft text-accent" : ""}`}>
-                  {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                  <span className="hidden sm:inline">{playing ? "Pause" : animated ? "Play" : "Animate"}</span>
-                </button>
-              </div>
+                      <button type="button" onClick={() => restack(-1)} disabled={slide.items[0]?.id === selItem.id} className={toolBtn} title="Send backward" aria-label="Send backward">
+                        <ArrowDown className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
+                  <button type="button" onClick={removeSelected} className={`${toolBtn} hover:text-bad`} title="Delete" aria-label="Delete">
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </m.div>
+              )}
+            </AnimatePresence>
+
+            <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-center gap-2">
+              <AnimatePresence>
+                {emptyScreens && !busy && (
+                  <m.button
+                    key="hint"
+                    type="button"
+                    onClick={() => screenInput.current?.click()}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 8, transition: { duration: 0.14 } }}
+                    transition={SPRING}
+                    className="press material pointer-events-auto flex items-center gap-2 rounded-full px-4 py-2 text-[0.8rem] font-medium whitespace-nowrap text-ink shadow-[0_6px_24px_-8px_rgb(0_0_0/0.4)] ring-1 ring-line"
+                  >
+                    <ImagePlus className="h-4 w-4 text-accent" />
+                    Drop, paste or choose a screenshot
+                  </m.button>
+                )}
+              </AnimatePresence>
+              <AnimatePresence>{showStrip && selItem && <AngleStrip key="strip" slide={slide} item={selItem} onMore={() => setTool("angle")} />}</AnimatePresence>
             </div>
           </div>
 
-          {(right === "motion" || playing || animated) && <Timeline />}
-          {error && (
-            <p className="border-t border-line bg-bad-soft px-4 py-2 text-[0.78rem] text-bad" role="alert">
-              {error}
-            </p>
-          )}
+          <AnimatePresence initial={false}>
+            {(tool === "motion" || playing || animated) && (
+              <m.div key="timeline" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={SPRING} className="overflow-hidden">
+                <Timeline />
+              </m.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence>
+            {error && (
+              <m.p key="err" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={SPRING} className="overflow-hidden border-t border-line bg-bad-soft px-4 py-2 text-[0.78rem] text-bad" role="alert">
+                {error}
+              </m.p>
+            )}
+          </AnimatePresence>
         </div>
 
-        <aside className="order-3 flex min-h-0 flex-col border-t border-line lg:order-none lg:border-t-0 lg:border-l" aria-label="Arrange">
-          <PanelTabs tabs={RIGHT_TABS} value={right} onChange={setRight} label="Arrange" />
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {right === "angle" && <AngleTab />}
-            {right === "layout" && <LayoutTab />}
-            {right === "camera" && <CameraTab />}
-            {right === "motion" && <MotionTab />}
+        <aside className="order-3 flex min-h-0 flex-col border-t border-line lg:order-none lg:border-t-0 lg:border-l" aria-label={toolDef.label}>
+          <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <m.span key={tool} initial={{ scale: 0.6, opacity: 0, rotate: -12 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} exit={{ scale: 0.6, opacity: 0 }} transition={SPRING} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-accent-soft text-accent">
+                <toolDef.icon className="h-[18px] w-[18px]" />
+              </m.span>
+            </AnimatePresence>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[1rem] leading-tight font-semibold tracking-[-0.015em] text-ink">{toolDef.label}</h2>
+              <p className="truncate text-[0.74rem] text-mute">{toolDef.blurb}</p>
+            </div>
+            <kbd className="rounded-md bg-sunken px-1.5 py-0.5 text-[0.66rem] font-semibold text-faint">{toolDef.key.toUpperCase()}</kbd>
           </div>
+          <m.div layoutScroll className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+            <AnimatePresence mode="wait" initial={false} custom={dir}>
+              <m.div
+                key={tool}
+                custom={dir}
+                variants={{
+                  in: (d: number) => ({ opacity: 0, y: d * 16 }),
+                  on: { opacity: 1, y: 0 },
+                  out: (d: number) => ({ opacity: 0, y: d * -10, transition: { duration: 0.12 } }),
+                }}
+                initial="in"
+                animate="on"
+                exit="out"
+                transition={SPRING}
+              >
+                {tool === "device" && <DeviceTab onPick={() => screenInput.current?.click()} />}
+                {tool === "angle" && <AngleTab />}
+                {tool === "layout" && <LayoutTab />}
+                {tool === "backdrop" && <BackdropTab onPickImage={() => bgInput.current?.click()} />}
+                {tool === "scene" && <SceneTab />}
+                {tool === "camera" && <CameraTab />}
+                {tool === "text" && <TextTab />}
+                {tool === "motion" && <MotionTab />}
+              </m.div>
+            </AnimatePresence>
+          </m.div>
         </aside>
       </div>
     </section>
   );
+
+  function ExportBody() {
+    return (
+      <>
+        <p className="pb-2 text-[0.76rem] font-semibold text-ink">Format</p>
+        <div className="grid grid-cols-3 gap-1.5">
+          {FORMATS.map((f) => {
+            const on = format === f.id;
+            const Icon = f.video ? Film : ImageIcon;
+            return (
+              <button key={f.id} type="button" onClick={() => setFormat(f.id)} aria-pressed={on} className={`press relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-[11px] text-[0.72rem] font-semibold transition-colors ${on ? "text-accent" : "bg-sunken text-ink-2 hover:text-ink"}`}>
+                {on && <m.span layoutId="mockup-format" transition={SPRING} className="absolute inset-0 rounded-[11px] bg-accent-soft ring-1 ring-accent" />}
+                <Icon className="relative h-3.5 w-3.5" strokeWidth={1.9} />
+                <span className="relative">{f.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="pt-3.5 pb-2 text-[0.76rem] font-semibold text-ink">Size</p>
+        <div className="grid grid-cols-4 gap-1.5">
+          {[1, 2, 3, 4].map((s) => {
+            const [w, h] = exportSize(slide, s);
+            const on = scale === s;
+            return (
+              <button key={s} type="button" onClick={() => setScale(s)} aria-pressed={on} className={`press relative flex flex-col items-center rounded-[11px] py-1.5 transition-colors ${on ? "text-accent" : "bg-sunken text-ink-2 hover:text-ink"}`}>
+                {on && <m.span layoutId="mockup-scale" transition={SPRING} className="absolute inset-0 rounded-[11px] bg-accent-soft ring-1 ring-accent" />}
+                <span className="relative text-[0.82rem] font-semibold">{s}×</span>
+                <span className="tabular relative text-[0.6rem] opacity-70">
+                  {w}×{h}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {slides.length > 1 && (
+          <label className="mt-3 flex cursor-pointer items-center gap-2 text-[0.78rem] text-ink-2">
+            <input type="checkbox" checked={allSlides} onChange={(e) => setAllSlides(e.target.checked)} className="accent-[var(--color-accent)]" />
+            All {slides.length} slides, in a ZIP
+          </label>
+        )}
+        <p className="tabular pt-2.5 text-[0.72rem] text-faint">
+          {ew} × {eh} px{isClip(format) ? `, ${slide.anim.duration} s at ${format === "gif" ? Math.min(25, slide.anim.fps) : slide.anim.fps} fps` : ""}
+        </p>
+        {isClip(format) && !animated && <p className="pt-1 text-[0.72rem] text-mute">Nothing moves yet. Pick a camera move in Motion.</p>}
+        <div className="mt-3 flex gap-2">
+          {busy ? (
+            <button type="button" onClick={() => abort.current?.abort()} className="press relative flex h-10 flex-1 items-center justify-center overflow-hidden rounded-[12px] bg-sunken text-[0.84rem] font-medium text-ink-2">
+              <m.span className="absolute inset-y-0 left-0 bg-accent/20" animate={{ width: `${busy.p * 100}%` }} transition={SPRING} />
+              <span className="tabular relative">
+                {busy.label} {Math.round(busy.p * 100)}%, stop
+              </span>
+            </button>
+          ) : (
+            <button type="button" onClick={() => void save()} className="press flex h-10 flex-1 items-center justify-center gap-2 rounded-[12px] bg-accent text-[0.86rem] font-semibold text-accent-ink transition-opacity hover:opacity-90">
+              <Download className="h-4 w-4" />
+              {isClip(format) ? "Save video" : allSlides && slides.length > 1 ? `Save ${slides.length} images` : "Save image"}
+            </button>
+          )}
+          <button type="button" onClick={() => void copy()} disabled={Boolean(busy)} aria-label="Copy to clipboard" title="Copy as PNG, to paste anywhere" className="press flex h-10 w-10 items-center justify-center rounded-[12px] bg-sunken text-ink-2 hover:text-ink disabled:opacity-40">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <m.span key={copied ? "y" : "n"} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={SPRING} className="flex">
+                {copied ? <Check className="h-4 w-4 text-ok" /> : <ClipboardCopy className="h-4 w-4" />}
+              </m.span>
+            </AnimatePresence>
+          </button>
+        </div>
+        <AnimatePresence>
+          {done && !busy && (
+            <m.div key="done" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={SPRING} className="tabular flex items-center gap-1.5 overflow-hidden pt-2 text-[0.74rem] text-ink-2" role="status">
+              <Check className="h-3.5 w-3.5 text-ok" strokeWidth={3} />
+              <span className="min-w-0 flex-1 truncate">
+                Saved {done.name}, {bytes(done.blob.size)}
+              </span>
+              <button type="button" onClick={() => download(done.blob, done.name)} className="press shrink-0 font-medium text-accent hover:underline">
+                Again
+              </button>
+            </m.div>
+          )}
+        </AnimatePresence>
+      </>
+    );
+  }
 }
 
 function SizePicker({ onDone }: { onDone(): void }) {

@@ -2,8 +2,7 @@ import { create } from "zustand";
 import { applyLayout, newItem, newSlide, newText, ratioOf, uid, type Layout } from "@/engine/mockup/defaults";
 import type { Item, Slide, TextItem } from "@/engine/mockup/types";
 
-export type LeftTab = "device" | "backdrop" | "scene" | "text";
-export type RightTab = "angle" | "layout" | "camera" | "motion";
+export type MockupTool = "device" | "angle" | "layout" | "backdrop" | "scene" | "camera" | "text" | "motion";
 
 interface Snapshot {
   slides: Slide[];
@@ -11,8 +10,7 @@ interface Snapshot {
 }
 
 interface State extends Snapshot {
-  left: LeftTab;
-  right: RightTab;
+  tool: MockupTool;
   /** the item or text being edited */
   selected: string | null;
   past: Snapshot[];
@@ -23,8 +21,7 @@ interface State extends Snapshot {
   /** true once something has been dropped in, so the empty start screen steps aside */
   started: boolean;
 
-  setLeft(t: LeftTab): void;
-  setRight(t: RightTab): void;
+  setTool(t: MockupTool): void;
   select(id: string | null): void;
   setTime(t: number): void;
   setPlaying(p: boolean): void;
@@ -84,8 +81,7 @@ export const useMockup = create<State>()((set, get) => {
   return {
     slides: [first],
     active: first.id,
-    left: "device",
-    right: "angle",
+    tool: "device",
     selected: first.items[0]!.id,
     past: [],
     future: [],
@@ -93,8 +89,7 @@ export const useMockup = create<State>()((set, get) => {
     playing: false,
     started: false,
 
-    setLeft: (left) => set({ left }),
-    setRight: (right) => set({ right }),
+    setTool: (tool) => set({ tool }),
     select: (selected) => set({ selected }),
     setTime: (time) => set({ time }),
     setPlaying: (playing) => set({ playing }),
@@ -121,7 +116,7 @@ export const useMockup = create<State>()((set, get) => {
       const dark = cur.bg.kind === "solid" && /^#(f|e|d)/i.test(cur.bg.color);
       const text = newText(undefined, { color: dark ? "#111114" : "#ffffff", ...t });
       editActive((s) => ({ ...s, texts: [...s.texts, text] }));
-      set({ selected: text.id, left: "text" });
+      set({ selected: text.id, tool: "text" });
     },
     removeSelected() {
       const id = get().selected;

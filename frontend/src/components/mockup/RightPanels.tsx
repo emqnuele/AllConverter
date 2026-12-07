@@ -17,7 +17,7 @@ import {
   ZoomIn,
   type LucideIcon,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { LAYOUTS, applyLayout } from "@/engine/mockup/defaults";
 import { modelDef } from "@/engine/mockup/device3d";
 import { frameDef } from "@/engine/mockup/frames";
@@ -28,7 +28,8 @@ import Select from "../ui/Select";
 import Toggle from "../ui/Toggle";
 import { Adjust, Grid, Group, Knob, Pad, Tile, degs, pct } from "./kit";
 import { useSelected, useSlide } from "./LeftPanels";
-import { angleRange, canTurnFully, deviceSlide, loadAngles, posesFor, samePose, storeAngles, wrap, type Pose } from "./previews";
+import { tweenItems } from "./motion";
+import { angleRange, canTurnFully, deviceSlide, posesFor, samePose, useSavedAngles, wrap } from "./previews";
 import { Thumb } from "./Thumb";
 
 // ---------- angle ----------
@@ -37,7 +38,7 @@ export function AngleTab() {
   const { slide, item } = useSelected();
   const setItem = useMockup((s) => s.setItem);
   const select = useMockup((s) => s.select);
-  const [saved, setSaved] = useState<Pose[]>(() => (typeof window === "undefined" ? [] : loadAngles()));
+  const { list: saved, save: keep, forget } = useSavedAngles();
 
   if (!item)
     return (
@@ -61,20 +62,12 @@ export function AngleTab() {
   const ry = full ? wrap(item.ry) : item.ry;
   const card = (p: Pick<Item, "rx" | "ry" | "rotate">) => deviceSlide(slide, item, { ...p, shadow: item.shadow === "none" ? "none" : "hug", landscape: item.landscape }, { ratio: 1, size: 0.74 });
 
-  const save = () => {
-    const next = [{ id: `a${Date.now().toString(36)}`, label: `${Math.round(ry)}°, ${Math.round(item.rx)}°`, rx: item.rx, ry, rotate: item.rotate }, ...saved.filter((p) => !samePose(item, p))];
-    setSaved(next);
-    storeAngles(next);
-  };
-  const forget = (id: string) => {
-    const next = saved.filter((p) => p.id !== id);
-    setSaved(next);
-    storeAngles(next);
-  };
+  const save = () => keep({ rx: item.rx, ry, rotate: item.rotate });
+  const turnTo = (p: Pick<Item, "rx" | "ry" | "rotate">) => tweenItems([{ id: item.id, to: { rx: p.rx, ry: full ? p.ry : Math.max(-range.ry, Math.min(range.ry, p.ry)), rotate: p.rotate } }]);
 
   return (
     <div className="pb-3">
-      <Group title="Turn it" aside={<button type="button" onClick={() => set({ rx: 0, ry: 0, rotate: 0 })} className="press flex h-7 items-center gap-1 rounded-lg px-2 text-[0.72rem] font-medium text-mute hover:bg-sunken hover:text-ink" title="Face the camera again"><RotateCcw className="h-3.5 w-3.5" /> Straighten</button>}>
+      <Group title="Turn it" aside={<button type="button" onClick={() => turnTo({ rx: 0, ry: 0, rotate: 0 })} className="press flex h-7 items-center gap-1 rounded-lg px-2 text-[0.72rem] font-medium text-mute hover:bg-sunken hover:text-ink" title="Face the camera again"><RotateCcw className="h-3.5 w-3.5" /> Straighten</button>}>
         <Pad
           label="Turn and tilt"
           x={ry / range.ry}
@@ -91,7 +84,7 @@ export function AngleTab() {
       <Group title="Angles">
         <Grid cols={3}>
           {poses.map((p) => (
-            <Tile key={p.id} aspect="1/1" on={samePose(item, p)} onClick={() => set({ rx: p.rx, ry: p.ry, rotate: p.rotate })} label={p.label}>
+            <Tile key={p.id} aspect="1/1" on={samePose(item, p)} onClick={() => turnTo(p)} label={p.label}>
               <Thumb slide={card(p)} height={84} />
             </Tile>
           ))}
@@ -111,7 +104,7 @@ export function AngleTab() {
           <Grid cols={3}>
             {saved.map((p) => (
               <div key={p.id} className="group/s relative">
-                <Tile aspect="1/1" on={samePose(item, p)} onClick={() => set({ rx: p.rx, ry: full ? p.ry : Math.max(-range.ry, Math.min(range.ry, p.ry)), rotate: p.rotate })} label={p.label}>
+                <Tile aspect="1/1" on={samePose(item, p)} onClick={() => turnTo(p)} label={p.label}>
                   <Thumb slide={card(p)} height={84} />
                 </Tile>
                 <button type="button" onClick={() => forget(p.id)} aria-label={`Forget ${p.label}`} className="press absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow transition-opacity group-hover/s:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100">
@@ -139,14 +132,24 @@ export function AngleTab() {
 
 export function LayoutTab() {
   const slide = useSlide();
-  const layout = useMockup((s) => s.layout);
+  // every device glides to its new spot rather than jumping there
+  const arrange = (l: (typeof LAYOUTS)[number]) => {
+    const next = applyLayout(slide.items, l);
+    tweenItems(
+      next.map((it) => {
+        const { x, y, size, rx, ry, rotate, ...rest } = it;
+        return { id: it.id, to: { x, y, size, rx, ry, rotate }, set: { shadow: rest.shadow } };
+      }),
+      640,
+    );
+  };
   const n = slide.items.filter((i) => !i.hidden).length;
   const quiet = { ...slide, texts: [] };
   return (
     <Group title={n > 1 ? `Arrange ${n} devices` : "Arrange"}>
       <Grid cols={2}>
         {LAYOUTS.map((l) => (
-          <Tile key={l.id} aspect={`${slide.w}/${slide.h}`} onClick={() => layout(l)} label={l.label}>
+          <Tile key={l.id} aspect={`${slide.w}/${slide.h}`} onClick={() => arrange(l)} label={l.label}>
             <Thumb slide={{ ...quiet, items: applyLayout(slide.items, l) }} height={86} />
           </Tile>
         ))}
