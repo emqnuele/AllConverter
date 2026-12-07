@@ -147,6 +147,8 @@ ${AI_PAGES.map((p) => `- [${p.title}](${SITE_URL}${markdownPath(aiPath(p))}): ${
 ## Optional
 
 - [Every page in one file](${SITE_URL}/llms-full.txt): the markdown of all ${docs.length} pages, one after the other
+- [Privacy policy](${SITE_URL}/privacy.md): how files and data are handled, and your rights under the GDPR
+- [Terms of use](${SITE_URL}/terms.md): the rules for using the site
 - [Tool catalogue](${SITE_URL}/tools.json): every tool as JSON, with its page, its markdown copy, its category and what it does
 - Any page is also served as markdown at its address with \`.md\` added, or when a request sends \`Accept: text/markdown\`
 `,
@@ -161,7 +163,7 @@ await writeFile(join(dist, "llms-full.txt"), `# AllConverter, every page\n\n> ${
   )
   .join("\n---\n\n")}`);
 
-const CATEGORY = { home: "Converter", pair: "Conversion", compress: "Compression", pdf: "PDF", ai: "AI", image: "Image editing", video: "Video and audio editing", mockup: "Mockups", tools: "Directory", credits: "Credits" };
+const CATEGORY = { home: "Converter", pair: "Conversion", compress: "Compression", pdf: "PDF", ai: "AI", image: "Image editing", video: "Video and audio editing", mockup: "Mockups", tools: "Directory", credits: "Credits", legal: "Legal" };
 await writeFile(
   join(dist, "tools.json"),
   JSON.stringify(
@@ -171,7 +173,7 @@ await writeFile(
       description: home.description,
       generated: new Date().toISOString().slice(0, 10),
       tools: docs
-        .filter((d) => d.route.kind !== "tools" && d.route.kind !== "credits")
+        .filter((d) => d.route.kind !== "tools" && d.route.kind !== "credits" && d.route.kind !== "legal")
         .map((d) => {
           const m = metaFor(d.route);
           return { name: m.h1, title: m.title, category: CATEGORY[d.route.kind], description: m.description, url: SITE_URL + (d.path === "/" ? "/" : d.path), markdown: SITE_URL + markdownPath(d.path), how: m.how ?? null };

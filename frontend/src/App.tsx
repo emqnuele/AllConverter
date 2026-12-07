@@ -33,6 +33,7 @@ import { PdfDirectory, RelatedPdfTools } from "./components/pdf/PdfLinks";
 import Breadcrumbs from "./components/Breadcrumbs";
 import Converter from "./components/Converter";
 import CreditsPage from "./components/CreditsPage";
+import LegalPage from "./components/LegalPage";
 import Faq from "./components/Faq";
 import Footer from "./components/Footer";
 import Formats from "./components/Formats";
@@ -80,7 +81,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const route = useMemo(() => parseRoute(path), [path]);
   const meta = metaFor(route);
   const mode =
-    route.kind === "pdf" || route.kind === "compress" || route.kind === "ai" || route.kind === "image" || route.kind === "video" || route.kind === "mockup" || route.kind === "tools" || route.kind === "credits" ? route.kind : "convert";
+    route.kind === "pdf" || route.kind === "compress" || route.kind === "ai" || route.kind === "image" || route.kind === "video" || route.kind === "mockup" || route.kind === "tools" || route.kind === "credits" || route.kind === "legal" ? route.kind : "convert";
   // studios that take the full width keep the reading content below them at all times
   const studio = mode === "pdf" || mode === "image" || mode === "video" || mode === "mockup";
   const hydrated = useHydrated();
@@ -154,7 +155,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   // an open studio is the whole page; the prerender keeps the reading content for search engines
   const bare = working && hydrated;
   // the home page lists every family already; the other pages point to the families they are not
-  const moreFrom = route.kind === "pair" ? "convert" : mode !== "convert" && mode !== "tools" && mode !== "credits" ? mode : null;
+  const moreFrom = route.kind === "pair" ? "convert" : mode !== "convert" && mode !== "tools" && mode !== "credits" && mode !== "legal" ? mode : null;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -191,6 +192,8 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
             <ToolsGrid />
           ) : mode === "credits" ? (
             <CreditsPage />
+          ) : route.kind === "legal" ? (
+            <LegalPage doc={route.doc} />
           ) : mode === "image" ? (
             hydrated ? (
               <Suspense fallback={<StudioDropZone icon={Images} title="Drop images here" dragging={dragging} />}>
