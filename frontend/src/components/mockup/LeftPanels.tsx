@@ -1,4 +1,5 @@
 import {
+  Copy,
   AlignCenter,
   AlignLeft,
   AlignRight,
@@ -598,6 +599,8 @@ export function BackdropTab({ onPickImage }: { onPickImage(): void }) {
         </>
       )}
 
+      <ToAll what="backdrop" />
+
       {bg.kind !== "transparent" && (
         <Adjust label="Blur, grain and tone">
           <Knob label="Blur" min={0} max={1} value={bg.blur} onChange={(v) => set({ blur: v }, "blur")} format={pct} reset={0} />
@@ -763,6 +766,21 @@ const WEIGHTS: { w: number; label: string }[] = [
   { w: 900, label: "Black" },
 ];
 
+/** one tap to carry this slide's look over to the rest of a set, such as app store screenshots */
+function ToAll({ what }: { what: "text" | "backdrop" }) {
+  const count = useMockup((s) => s.slides.length);
+  const apply = useMockup((s) => (what === "text" ? s.textStyleToAll : s.backdropToAll));
+  if (count < 2) return null;
+  return (
+    <div className="px-4 pt-2">
+      <button type="button" onClick={apply} className="press flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-sunken text-[0.78rem] font-medium text-ink-2 hover:text-ink">
+        <Copy className="h-3.5 w-3.5" />
+        {what === "text" ? `Use this style on all ${count} slides` : `Use this backdrop on all ${count} slides`}
+      </button>
+    </div>
+  );
+}
+
 export function TextTab() {
   const { slide, text } = useSelected();
   const addText = useMockup((s) => s.addText);
@@ -805,6 +823,7 @@ export function TextTab() {
         slide.texts.length > 0 && <p className="px-4 pt-2 text-[0.78rem] text-mute">Pick a text above or click one on the canvas.</p>
       ) : (
         <>
+          <ToAll what="text" />
           <Group title="Edit" aside={<button type="button" onClick={removeSelected} className={`${smallBtn} hover:text-bad`} aria-label="Delete text"><Trash2 className="h-3.5 w-3.5" /></button>}>
             <textarea className={`${inputCls} h-auto min-h-16 py-2`} rows={2} value={text.text} onChange={(e) => set({ text: e.target.value }, "txt")} aria-label="Text" />
             <div className="flex gap-1 pt-2">

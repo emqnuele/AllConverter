@@ -62,6 +62,10 @@ interface State extends Snapshot {
   reset(): void;
   /** starts a fresh project set up for one device or use; ignored once there is work */
   applyPreset(p: MockupPreset | null): void;
+  /** gives every slide the selected text's look and place, matched by order, so a set reads as one */
+  textStyleToAll(): void;
+  /** gives every slide this slide's backdrop */
+  backdropToAll(): void;
   /** replaces the project with slides a template built, and puts the first headline up for editing */
   applyTemplate(slides: Slide[]): void;
 }
@@ -253,6 +257,19 @@ export const useMockup = create<State>()((set, get) => {
       if (p?.headline) s.texts = [newText(p.headline)];
       if (p?.recipe) s.anim = { ...s.anim, ...recipe(s, p.recipe) };
       set({ slides: [s], active: s.id, selected: s.items[0]?.id ?? null, past: [], future: [], time: 0, playing: false, show: false, started: true });
+    },
+    textStyleToAll() {
+      const st = get();
+      const cur = activeSlide(st);
+      const at = cur.texts.findIndex((t) => t.id === st.selected);
+      if (at < 0) return;
+      const { id: _id, text: _text, ...look } = cur.texts[at]!;
+      commit(st.slides.map((x) => (x.id === cur.id || !x.texts[at] ? x : { ...x, texts: x.texts.map((t, i) => (i === at ? { ...t, ...structuredClone(look) } : t)) })));
+    },
+    backdropToAll() {
+      const st = get();
+      const cur = activeSlide(st);
+      commit(st.slides.map((x) => (x.id === cur.id ? x : { ...x, bg: structuredClone(cur.bg) })));
     },
     applyTemplate(slides) {
       if (!slides.length) return;

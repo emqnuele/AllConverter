@@ -23,7 +23,7 @@ export const TEMPLATES: TemplateInfo[] = [
   {
     id: "app-store",
     label: "App Store screenshots",
-    blurb: "One slide per screenshot, a headline over each, saved as a ZIP",
+    blurb: "Up to 10 screenshots, one slide each with its own headline, saved as a ZIP at the exact size the store asks for",
     min: 1,
     max: 10,
     perSlide: true,

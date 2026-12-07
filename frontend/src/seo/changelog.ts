@@ -14,6 +14,7 @@ export const CHANGELOG: Release[] = [
     items: [
       "Mockup generator: put screenshots and screen recordings on 3D iPhone, iPad, MacBook, Pro Display and Apple Watch models, tilt them, pick a backdrop and save an image or a video.",
       "Mockup templates: App Store screenshots, a Product Hunt gallery, a website hero, an Instagram carousel and a launch post, filled with your own screenshots.",
+      "App Store and Google Play sets: drop up to 10 screenshots, edit each headline, give every slide the same style in one tap and save a numbered ZIP at the store's exact pixel size.",
       "65 new conversion pages, among them GIF to MP4, WebP to GIF, HEIC to PDF, EPUB to PDF, MOV to MP3, JSON to YAML and SRT to VTT.",
       "New formats: YAML, SRT and WebVTT subtitles on your device, and HEIC, JPEG 2000, TGA and QOI images on the server. GIFs can now become MP4 and WebM videos.",
       "The image editor, the video editor and the mockup studio keep your project in your browser, so a reload or a closed tab no longer loses your work.",

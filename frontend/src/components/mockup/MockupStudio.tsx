@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ensureFonts } from "@/engine/fonts";
-import { DEFAULT_BG, RATIOS } from "@/engine/mockup/defaults";
+import { DEFAULT_BG, RATIOS, ratioOf } from "@/engine/mockup/defaults";
 import { buildTemplate } from "@/engine/mockup/templates";
 import { getStudio3D, modelDef } from "@/engine/mockup/device3d";
 import { exportClip, exportShow, exportSize, exportStill, renderStill, toBlob, type ClipFormat, type StillFormat } from "@/engine/mockup/export";
@@ -522,9 +522,24 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   useEffect(() => setDone(null), [slides, format, scale]);
 
   const animated = slide.anim.move !== "none" || slide.anim.keys.length > 1 || slide.anim.focus.length > 0 || Object.values(slide.anim.act).some((a) => a !== "none") || Object.values(slide.anim.enter).some((e) => e.kind !== "none") || slide.anim.scroll || hasVideo(slide);
-  const [ew, eh] = exportSize(slide, scale);
+  // the stores take only their exact pixel sizes, so a store canvas is never scaled on the way out
+  const storeSize = ratioOf(slide.ratio)?.group === "App stores" ? ratioOf(slide.ratio)! : null;
+  const outScale = storeSize ? 1 : scale;
+  const [ew, eh] = exportSize(slide, outScale);
   const joinedShow = isClip(format) && allSlides && joined && slides.length > 1;
-  const stem = (i: number) => `mockup${slides.length > 1 ? `-${i + 1}` : ""}`;
+  const base = storeSize ? slugify(storeSize.label) : "mockup";
+  // numbered first so the files upload in slide order, then the headline so each is easy to find
+  const stem = (i: number) => {
+    if (slides.length < 2) return base;
+    const words = slugify(slides[i]?.texts[0]?.text ?? "").split("-").slice(0, 6).join("-");
+    return `${base}-${String(i + 1).padStart(2, "0")}${words ? `-${words}` : ""}`;
+  };
+
+  // a set made for a store goes out whole unless the visitor says otherwise
+  const storeSet = Boolean(storeSize) && slides.length > 1;
+  useEffect(() => {
+    if (storeSet) setAllSlides(true);
+  }, [storeSet]);
 
   const save = async () => {
     setError(null);
@@ -536,7 +551,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
       if (isClip(format) && list.length > 1 && joined) {
         const label = `All ${list.length} slides`;
         setBusy({ label, p: 0 });
-        const blob = await exportShow(list, { format, scale, fps: Math.max(...list.map((s) => s.anim.fps)), signal: ctrl.signal, onProgress: (p) => setBusy({ label, p }) });
+        const blob = await exportShow(list, { format, scale: outScale, fps: Math.max(...list.map((s) => s.anim.fps)), signal: ctrl.signal, onProgress: (p) => setBusy({ label, p }) });
         const out = { name: `presentation.${EXT[format]}`, blob };
         download(out.blob, out.name);
         setDone(out);
@@ -548,11 +563,11 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
         const label = list.length > 1 ? `Slide ${n + 1} of ${list.length}` : isClip(format) ? "Rendering video" : "Rendering";
         setBusy({ label, p: n / list.length });
         const blob = isClip(format)
-          ? await exportClip(s, { format, scale, fps: s.anim.fps, signal: ctrl.signal, onProgress: (p) => setBusy({ label, p: (n + p) / list.length }) })
-          : await exportStill(s, format, scale);
+          ? await exportClip(s, { format, scale: outScale, fps: s.anim.fps, signal: ctrl.signal, onProgress: (p) => setBusy({ label, p: (n + p) / list.length }) })
+          : await exportStill(s, format, outScale);
         files.push({ name: `${stem(i)}.${EXT[format]}`, blob });
       }
-      const out = files.length === 1 ? files[0]! : { name: "mockups.zip", blob: await zipBlobs(files) };
+      const out = files.length === 1 ? files[0]! : { name: `${storeSize ? base : "mockups"}.zip`, blob: await zipBlobs(files) };
       download(out.blob, out.name);
       setDone(out);
     } catch (e) {
@@ -916,6 +931,11 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
           })}
         </div>
         <p className="pt-3.5 pb-2 text-[0.76rem] font-semibold text-ink">Size</p>
+        {storeSize ? (
+          <p className="rounded-[11px] bg-sunken px-3 py-2 text-[0.74rem] leading-snug text-ink-2">
+            Exactly <span className="tabular font-semibold text-ink">{ew}×{eh}</span> pixels, as {storeSize.label} requires.
+          </p>
+        ) : (
         <div className="grid grid-cols-4 gap-1.5">
           {[1, 2, 3, 4].map((s) => {
             const [w, h] = exportSize(slide, s);
@@ -931,6 +951,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
             );
           })}
         </div>
+        )}
         {slides.length > 1 && (
           <label className="mt-3 flex cursor-pointer items-center gap-2 text-[0.78rem] text-ink-2">
             <input type="checkbox" checked={allSlides} onChange={(e) => setAllSlides(e.target.checked)} className="accent-[var(--color-accent)]" />
@@ -1050,3 +1071,11 @@ function SizePicker({ onDone }: { onDone(): void }) {
   );
 }
 
+
+const slugify = (t: string) =>
+  t
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
