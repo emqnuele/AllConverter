@@ -21,6 +21,9 @@ export interface PoseTarget {
 
 let running = 0;
 
+/** true while devices glide to a pose, so pickers can show where they are going rather than where they are */
+export const tweening = () => running !== 0;
+
 /** shortest way round for a device that can spin all the way */
 function delta(from: number, to: number, wrap: boolean) {
   if (!wrap) return to - from;
@@ -33,6 +36,7 @@ function delta(from: number, to: number, wrap: boolean) {
  */
 export function tweenItems(targets: PoseTarget[], ms = 560) {
   cancelAnimationFrame(running);
+  running = 0;
   const st = useMockup.getState();
   const slide = st.slides.find((s) => s.id === st.active) ?? st.slides[0]!;
   const plan = targets
@@ -76,7 +80,7 @@ export function tweenItems(targets: PoseTarget[], ms = 560) {
   const step = (now: number) => {
     const t = Math.min(1, (now - t0) / ms);
     write(ease(t));
-    if (t < 1) running = requestAnimationFrame(step);
+    running = t < 1 ? requestAnimationFrame(step) : 0;
   };
   running = requestAnimationFrame(step);
 }
