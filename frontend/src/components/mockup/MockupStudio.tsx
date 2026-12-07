@@ -23,7 +23,7 @@ import {
   Type,
   Undo2,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ensureFonts } from "@/engine/fonts";
 import { DEFAULT_BG, RATIOS, ratioOf } from "@/engine/mockup/defaults";
 import { buildTemplate } from "@/engine/mockup/templates";
@@ -298,6 +298,8 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const frame = showOn ? slides[0]! : slide;
   const plan = showOn ? showPlan(slides) : null;
   const fitK = box ? Math.max(0.01, Math.min((box.w - 64) / frame.w, (box.h - 110) / frame.h)) : 0;
+  // below the desktop layout the stage is as tall as the canvas needs at full width, so a wide one leaves no empty band
+  const fitH = box ? `${Math.max(256, Math.round(((box.w - 64) * frame.h) / frame.w + 110 + 84))}px` : undefined;
   const cssW = frame.w * fitK;
   const cssH = frame.h * fitK;
   const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
@@ -741,7 +743,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
         </div>
 
         <div className="order-1 flex min-h-0 min-w-0 flex-col lg:order-none">
-          <div className="studio-stage relative h-[min(60vh,30rem)] min-h-0 sm:h-[min(70vh,38rem)] lg:h-auto lg:flex-1">
+          <div className="studio-stage relative h-[min(60vh,var(--fit-h,30rem))] min-h-0 sm:h-[min(70vh,var(--fit-h,38rem))] lg:h-auto lg:flex-1" style={{ "--fit-h": fitH } as CSSProperties}>
             <div ref={viewport} className="absolute inset-0 flex items-center justify-center overflow-hidden pb-[84px]">
               <div
                 className={`checker relative shrink-0 shadow-[0_18px_50px_-18px_rgb(0_0_0/0.55)] ${dragKind === "move" ? "cursor-grabbing" : "cursor-default"}`}
