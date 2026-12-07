@@ -1,61 +1,75 @@
-import { Camera, Check, ClipboardCopy, Clapperboard, Copy, Download, ImagePlus, LayoutTemplate, Paintbrush, Pause, Play, Plus, Ratio, Redo2, Smartphone, Sun, Trash2, Type, Undo2, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Camera,
+  Check,
+  ClipboardCopy,
+  Clapperboard,
+  Copy,
+  Download,
+  Film,
+  Image as ImageIcon,
+  ImagePlus,
+  LayoutTemplate,
+  Paintbrush,
+  Pause,
+  Play,
+  Plus,
+  Redo2,
+  Rotate3d,
+  Smartphone,
+  Sun,
+  Trash2,
+  Type,
+  Undo2,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ensureFonts } from "@/engine/fonts";
-import { getStudio3D } from "@/engine/mockup/device3d";
+import { RATIOS } from "@/engine/mockup/defaults";
+import { getStudio3D, modelDef } from "@/engine/mockup/device3d";
 import { exportClip, exportSize, exportStill, renderStill, toBlob, type ClipFormat, type StillFormat } from "@/engine/mockup/export";
+import { frameDef } from "@/engine/mockup/frames";
 import { acceptsMedia, addMedia, getMedia, onMedia } from "@/engine/mockup/media";
 import { renderSlide, type Placed } from "@/engine/mockup/render";
 import type { Slide } from "@/engine/mockup/types";
 import { bytes, download } from "@/lib/format";
 import { zipBlobs } from "@/lib/zip";
-import { activeSlide, useMockup, type MockupTool } from "@/state/mockupStudio";
-import { Slider } from "../pdf/panels/ui";
-import Select from "../ui/Select";
-import { AnimatePanel, BackgroundPanel, CameraPanel, CanvasPanel, DevicePanel, LayoutPanel, ScenePanel, TextPanel } from "./MockupPanels";
+import { activeSlide, useMockup, type LeftTab, type RightTab } from "@/state/mockupStudio";
+import { Knob, PanelTabs, Popover, type TabDef } from "./kit";
+import { BackdropTab, DeviceTab, SceneTab, TextTab } from "./LeftPanels";
+import { angleRange, canTurnFully, wrap } from "./previews";
+import { AngleTab, CameraTab, LayoutTab, MotionTab } from "./RightPanels";
+import { Thumb } from "./Thumb";
 
-interface RailItem {
-  id: MockupTool;
-  label: string;
-  hint: string;
-  icon: LucideIcon;
-  key: string;
-}
-
-/** grouped the way a mockup is made: what is shown, where it sits, the world around it, then words and motion */
-const RAIL: RailItem[][] = [
-  [
-    { id: "device", label: "Device", hint: "Device, screen, shadow and angle", icon: Smartphone, key: "d" },
-    { id: "layout", label: "Layout", hint: "Ready arrangements for one or more devices", icon: LayoutTemplate, key: "l" },
-  ],
-  [
-    { id: "background", label: "Backdrop", hint: "Studio looks, moving shaders, gradients and photos", icon: Paintbrush, key: "b" },
-    { id: "scene", label: "Scene", hint: "Cast shadows, light, shapes and watermark", icon: Sun, key: "s" },
-    { id: "canvas", label: "Size", hint: "Canvas size for every network and store", icon: Ratio, key: "c" },
-    { id: "camera", label: "Camera", hint: "Zoom, pan and tilt the whole scene", icon: Camera, key: "k" },
-  ],
-  [
-    { id: "text", label: "Text", hint: "Headlines, captions and badges", icon: Type, key: "t" },
-    { id: "animate", label: "Animate", hint: "Camera moves, entrances and video export", icon: Clapperboard, key: "a" },
-  ],
+const LEFT_TABS: TabDef<LeftTab>[] = [
+  { id: "device", label: "Device", icon: Smartphone, key: "d" },
+  { id: "backdrop", label: "Backdrop", icon: Paintbrush, key: "b" },
+  { id: "scene", label: "Scene", icon: Sun, key: "s" },
+  { id: "text", label: "Text", icon: Type, key: "t" },
 ];
-const RAIL_FLAT = RAIL.flat();
-const TITLE: Record<MockupTool, string> = {
-  device: "Device",
-  layout: "Layout",
-  background: "Backdrop",
-  scene: "Scene",
-  canvas: "Canvas size",
-  camera: "Camera",
-  text: "Text",
-  animate: "Animate",
-};
+const RIGHT_TABS: TabDef<RightTab>[] = [
+  { id: "angle", label: "Angle", icon: Rotate3d, key: "a" },
+  { id: "layout", label: "Layout", icon: LayoutTemplate, key: "l" },
+  { id: "camera", label: "Camera", icon: Camera, key: "k" },
+  { id: "motion", label: "Motion", icon: Clapperboard, key: "m" },
+];
 
 type OutFormat = StillFormat | ClipFormat;
 const isClip = (f: OutFormat): f is ClipFormat => f === "mp4" || f === "webm" || f === "gif";
 const EXT: Record<OutFormat, string> = { png: "png", jpeg: "jpg", webp: "webp", mp4: "mp4", webm: "webm", gif: "gif" };
+const FORMATS: { id: OutFormat; label: string; video: boolean }[] = [
+  { id: "png", label: "PNG", video: false },
+  { id: "jpeg", label: "JPG", video: false },
+  { id: "webp", label: "WebP", video: false },
+  { id: "mp4", label: "MP4", video: true },
+  { id: "webm", label: "WebM", video: true },
+  { id: "gif", label: "GIF", video: true },
+];
 
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 const barBtn = "press flex h-8 items-center justify-center gap-1.5 rounded-lg text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
+const dockBtn = "press flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl text-[0.78rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink";
+const toolBtn = "press flex h-8 w-8 items-center justify-center rounded-lg text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
 // a preview never needs more pixels than a large screen shows
 const PREVIEW_MAX = 2400;
 
@@ -86,11 +100,15 @@ function hasVideo(s: Slide) {
   return s.items.some((i) => getMedia(i.media)?.kind === "video") || (s.bg.kind === "image" && getMedia(s.bg.image)?.kind === "video");
 }
 
+type DragKind = "move" | "scale" | "rotate" | "orbit";
+
 export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const slides = useMockup((s) => s.slides);
   const slide = useMockup((s) => activeSlide(s));
-  const tool = useMockup((s) => s.tool);
-  const setTool = useMockup((s) => s.setTool);
+  const left = useMockup((s) => s.left);
+  const right = useMockup((s) => s.right);
+  const setLeft = useMockup((s) => s.setLeft);
+  const setRight = useMockup((s) => s.setRight);
   const selected = useMockup((s) => s.selected);
   const select = useMockup((s) => s.select);
   const setItem = useMockup((s) => s.setItem);
@@ -107,6 +125,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const setPlaying = useMockup((s) => s.setPlaying);
   const removeSelected = useMockup((s) => s.removeSelected);
   const duplicateSelected = useMockup((s) => s.duplicateSelected);
+  const restack = useMockup((s) => s.restack);
   const addSlide = useMockup((s) => s.addSlide);
   const removeSlide = useMockup((s) => s.removeSlide);
   const setActive = useMockup((s) => s.setActive);
@@ -122,7 +141,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   const [placed, setPlaced] = useState<Placed[]>([]);
   const inverse = useRef<DOMMatrix>(new DOMMatrix());
-  const [dragKind, setDragKind] = useState<null | "move" | "scale" | "rotate">(null);
+  const [dragKind, setDragKind] = useState<DragKind | null>(null);
   const [format, setFormat] = useState<OutFormat>("png");
   const [scale, setScale] = useState(2);
   const [allSlides, setAllSlides] = useState(false);
@@ -130,6 +149,10 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ blob: Blob; name: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [sizeOpen, setSizeOpen] = useState(false);
+  const exportBtn = useRef<HTMLButtonElement>(null);
+  const sizeBtn = useRef<HTMLButtonElement>(null);
   const abort = useRef<AbortController | null>(null);
 
   useEffect(() => void ensureFonts().then(() => setFontsReady(true)), []);
@@ -142,7 +165,8 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     return () => ro.disconnect();
   }, []);
 
-  const fitK = box ? Math.max(0.01, Math.min((box.w - 48) / slide.w, (box.h - 48) / slide.h)) : 0;
+  // room is kept above for the selection toolbar and below for the dock
+  const fitK = box ? Math.max(0.01, Math.min((box.w - 64) / slide.w, (box.h - 150) / slide.h)) : 0;
   const cssW = slide.w * fitK;
   const cssH = slide.h * fitK;
   const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
@@ -253,7 +277,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
   };
 
-  const startDrag = (e: ReactPointerEvent, kind: "move" | "scale" | "rotate", target: Placed) => {
+  const startDrag = (e: ReactPointerEvent, kind: DragKind, target: Placed) => {
     e.preventDefault();
     e.stopPropagation();
     const st = useMockup.getState();
@@ -262,12 +286,13 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     const tx = s.texts.find((t) => t.id === target.id);
     if (!it && !tx) return;
     const p0 = toCanvas(e);
+    const c0 = { x: e.clientX, y: e.clientY };
     // a device lives under the camera, a text above it
     const local = (p: { x: number; y: number }) => (it ? inverse.current.transformPoint(new DOMPoint(p.x, p.y)) : new DOMPoint(p.x, p.y));
     const l0 = local(p0);
     const d0 = Math.hypot(p0.x - target.cx, p0.y - target.cy);
     const a0 = Math.atan2(p0.y - target.cy, p0.x - target.cx);
-    const orig = it ? { x: it.x, y: it.y, size: it.size, rot: it.rotate } : { x: tx!.x, y: tx!.y, size: tx!.size, rot: tx!.rotate };
+    const orig = it ? { x: it.x, y: it.y, size: it.size, rot: it.rotate, rx: it.rx, ry: it.ry } : { x: tx!.x, y: tx!.y, size: tx!.size, rot: tx!.rotate, rx: 0, ry: 0 };
     const key = `${kind}-${target.id}-${Date.now()}`;
     setDragKind(kind);
     const move = (ev: PointerEvent) => {
@@ -286,6 +311,18 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
       } else if (kind === "scale") {
         const k = Math.hypot(p.x - target.cx, p.y - target.cy) / Math.max(1, d0);
         patch = { size: Math.max(0.02, orig.size * k) };
+      } else if (kind === "orbit" && it) {
+        // half a degree per screen pixel turns a phone round in a comfortable sweep
+        const range = angleRange(it.device);
+        let ry = orig.ry + (ev.clientX - c0.x) * 0.5;
+        let rx = orig.rx + (ev.clientY - c0.y) * 0.5;
+        if (ev.shiftKey) {
+          ry = Math.round(ry / 15) * 15;
+          rx = Math.round(rx / 15) * 15;
+        }
+        ry = canTurnFully(it.device) ? wrap(ry) : Math.max(-range.ry, Math.min(range.ry, ry));
+        rx = Math.max(-range.rx, Math.min(range.rx, rx));
+        patch = { rx, ry };
       } else {
         let r = orig.rot + ((Math.atan2(p.y - target.cy, p.x - target.cx) - a0) * 180) / Math.PI;
         r = ((r + 540) % 360) - 180;
@@ -310,8 +347,8 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     const hit = hitTest(placed, p.x, p.y);
     if (!hit) return select(null);
     select(hit.id);
-    if (hit.kind === "text" && tool !== "text" && tool !== "animate") setTool("text");
-    if (hit.kind === "item" && tool === "text") setTool("device");
+    if (hit.kind === "text") setLeft("text");
+    if (hit.kind === "item" && left === "text") setLeft("device");
     startDrag(e, "move", hit);
   };
 
@@ -355,13 +392,15 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
         if (s.items.some((i) => i.id === st.selected)) setItem(st.selected, (i) => ({ x: i.x + dx, y: i.y + dy }), `nudge-${st.selected}`);
         else setText(st.selected, (t) => ({ x: t.x + dx, y: t.y + dy }), `nudge-${st.selected}`);
       } else if (!e.repeat && !e.altKey) {
-        const r = RAIL_FLAT.find((x) => x.key === k);
-        if (r) setTool(r.id);
+        const l = LEFT_TABS.find((x) => x.key === k);
+        const r = RIGHT_TABS.find((x) => x.key === k);
+        if (l) setLeft(l.id);
+        else if (r) setRight(r.id);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo, duplicateSelected, removeSelected, select, setItem, setText, setPlaying, setTool]);
+  }, [undo, redo, duplicateSelected, removeSelected, select, setItem, setText, setPlaying, setLeft, setRight]);
 
   // a change makes a shown result stale
   useEffect(() => setDone(null), [slides, format, scale]);
@@ -411,31 +450,24 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   };
 
   const selPlaced = placed.find((p) => p.id === selected);
+  const selItem = slide.items.find((i) => i.id === selected);
+  const selText = slide.texts.find((t) => t.id === selected);
   const k = cssW / W;
-  const wide = "min(110rem, calc(100vw - 2rem))";
+  const wide = "min(116rem, calc(100vw - 2rem))";
   const emptyScreens = slide.items.length > 0 && slide.items.every((i) => !i.media);
-  const railItem = RAIL_FLAT.find((r) => r.id === tool)!;
+  const ratioLabel = RATIOS.find((r) => r.id === slide.ratio)?.id ?? `${slide.w}×${slide.h}`;
+  const selName = selItem ? (modelDef(selItem.device)?.label ?? frameDef(selItem.device)?.label ?? "Device") : selText ? "Text" : "";
 
   return (
     <section
-      className={`surface flex flex-col overflow-clip rounded-[1.6rem] lg:h-[max(40rem,calc(100dvh-6.5rem))] ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}
+      className={`surface flex flex-col overflow-clip rounded-[1.6rem] lg:h-[max(42rem,calc(100dvh-6.5rem))] ${dragging ? "border-accent! shadow-[0_0_0_4px_var(--color-accent-soft)]!" : ""}`}
       style={{ width: wide, marginLeft: `calc((100% - ${wide}) / 2)` }}
       aria-label="Mockup studio"
     >
       <input ref={screenInput} type="file" accept="image/*,video/*,.heic,.heif" multiple hidden onChange={(e) => (e.target.files && void importFiles([...e.target.files]), (e.target.value = ""))} />
       <input ref={bgInput} type="file" accept="image/*,video/*,.heic,.heif" hidden onChange={(e) => (e.target.files && void importFiles([...e.target.files], "bg"), (e.target.value = ""))} />
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2 sm:px-4">
-        <p className="min-w-0 flex-1 truncate text-[0.82rem] font-medium text-ink-2">
-          {slides.length > 1 && (
-            <span className="tabular mr-1.5 text-faint">
-              {slides.indexOf(slide) + 1}/{slides.length}
-            </span>
-          )}
-          <span className="text-ink">Mockup</span>
-          <span className="tabular ml-2 text-faint">
-            {slide.w} × {slide.h}
-          </span>
-        </p>
+
+      <header className="flex items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
         <div className="flex items-center">
           <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
             <Undo2 className="h-4 w-4" />
@@ -443,48 +475,111 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" className={`${barBtn} w-8`}>
             <Redo2 className="h-4 w-4" />
           </button>
-          <span className="mx-1.5 h-5 w-px bg-line" />
-          <button type="button" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause" : "Play"} title="Play the clip (Space)" className={`${barBtn} px-2.5 ${playing ? "bg-accent-soft text-accent" : ""}`}>
-            {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">{playing ? "Pause" : "Play"}</span>
-          </button>
-          <span className="mx-1.5 h-5 w-px bg-line" />
-          <button type="button" onClick={() => screenInput.current?.click()} className={`${barBtn} px-2.5`}>
-            <ImagePlus className="h-3.5 w-3.5" /> Add media
-          </button>
-          <button type="button" onClick={reset} className={`${barBtn} px-2.5 text-mute`}>
-            Start over
-          </button>
         </div>
-      </header>
-
-      <div className="grid min-h-0 flex-1 grid-rows-[auto_auto_auto] lg:grid-cols-[4.75rem_minmax(0,1fr)_22rem] lg:grid-rows-1">
-        <nav aria-label="Tools" className="scrollbar-none flex gap-1 overflow-x-auto border-b border-line p-2 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-b-0">
-          {RAIL.map((group, g) => (
-            <div key={g} className={`flex gap-1 lg:flex-col ${g ? "border-l border-line pl-1 lg:mt-1 lg:border-t lg:border-l-0 lg:pt-1.5 lg:pl-0" : ""}`}>
-              {group.map((r) => {
-                const on = r.id === tool;
+        <button type="button" onClick={() => screenInput.current?.click()} className={`${barBtn} px-2.5`}>
+          <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add media</span>
+        </button>
+        <button type="button" onClick={reset} className={`${barBtn} px-2.5 text-mute`}>
+          Start over
+        </button>
+        <div className="relative ml-auto">
+          <button
+            ref={exportBtn}
+            type="button"
+            onClick={() => setExportOpen(!exportOpen)}
+            aria-expanded={exportOpen}
+            className="press relative flex h-9 items-center gap-2 overflow-hidden rounded-xl bg-accent px-4 text-[0.84rem] font-semibold text-accent-ink transition-opacity hover:opacity-90"
+          >
+            {busy && <span className="absolute inset-y-0 left-0 bg-white/25 transition-[width] duration-200" style={{ width: `${busy.p * 100}%` }} />}
+            <Download className="relative h-4 w-4" />
+            <span className="tabular relative">{busy ? `${Math.round(busy.p * 100)}%` : "Export"}</span>
+          </button>
+          <Popover open={exportOpen} onClose={() => setExportOpen(false)} anchor={exportBtn} place="below" className="w-[min(21rem,calc(100vw-1.5rem))] overflow-y-auto! p-3">
+            <p className="pb-1.5 text-[0.74rem] font-semibold text-ink-2">Format</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {FORMATS.map((f) => {
+                const on = format === f.id;
+                const Icon = f.video ? Film : ImageIcon;
                 return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => setTool(r.id)}
-                    aria-pressed={on}
-                    title={`${r.hint} (${r.key.toUpperCase()})`}
-                    className={`press flex w-[3.75rem] shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-[0.66rem] font-medium transition-colors ${on ? "bg-accent-soft text-accent" : "text-mute hover:bg-sunken hover:text-ink"}`}
-                  >
-                    <r.icon className="h-[18px] w-[18px]" strokeWidth={on ? 2.1 : 1.8} />
-                    {r.label}
+                  <button key={f.id} type="button" onClick={() => setFormat(f.id)} aria-pressed={on} className={`press flex h-11 flex-col items-center justify-center gap-0.5 rounded-[10px] text-[0.72rem] font-semibold ${on ? "bg-accent-soft text-accent ring-1 ring-accent" : "bg-sunken text-ink-2 hover:text-ink"}`}>
+                    <Icon className="h-3.5 w-3.5" strokeWidth={1.9} />
+                    {f.label}
                   </button>
                 );
               })}
             </div>
-          ))}
-        </nav>
+            <p className="pt-3 pb-1.5 text-[0.74rem] font-semibold text-ink-2">Size</p>
+            <div className="grid grid-cols-4 gap-1.5">
+              {[1, 2, 3, 4].map((s) => {
+                const [w, h] = exportSize(slide, s);
+                const on = scale === s;
+                return (
+                  <button key={s} type="button" onClick={() => setScale(s)} aria-pressed={on} className={`press flex flex-col items-center rounded-[10px] py-1.5 ${on ? "bg-accent-soft text-accent ring-1 ring-accent" : "bg-sunken text-ink-2 hover:text-ink"}`}>
+                    <span className="text-[0.8rem] font-semibold">{s}×</span>
+                    <span className="tabular text-[0.6rem] opacity-70">
+                      {w}×{h}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {slides.length > 1 && (
+              <label className="mt-3 flex cursor-pointer items-center gap-2 text-[0.78rem] text-ink-2">
+                <input type="checkbox" checked={allSlides} onChange={(e) => setAllSlides(e.target.checked)} className="accent-[var(--color-accent)]" />
+                All {slides.length} slides, in a ZIP
+              </label>
+            )}
+            <p className="tabular pt-2 text-[0.72rem] text-faint">
+              {ew} × {eh} px{isClip(format) ? `, ${slide.anim.duration} s at ${format === "gif" ? Math.min(25, slide.anim.fps) : slide.anim.fps} fps` : ""}
+            </p>
+            {isClip(format) && !animated && <p className="pt-1 text-[0.72rem] text-mute">Nothing moves yet. Pick a camera move in Motion.</p>}
+            <div className="mt-2.5 flex gap-2">
+              {busy ? (
+                <button type="button" onClick={() => abort.current?.abort()} className="press relative flex h-10 flex-1 items-center justify-center overflow-hidden rounded-xl bg-sunken text-[0.84rem] font-medium text-ink-2">
+                  <span className="absolute inset-y-0 left-0 bg-accent/20 transition-[width] duration-200" style={{ width: `${busy.p * 100}%` }} />
+                  <span className="tabular relative">
+                    {busy.label} {Math.round(busy.p * 100)}%, stop
+                  </span>
+                </button>
+              ) : (
+                <button type="button" onClick={() => void save()} className="press flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-accent text-[0.86rem] font-semibold text-accent-ink transition-opacity hover:opacity-90">
+                  <Download className="h-4 w-4" />
+                  {isClip(format) ? "Save video" : allSlides && slides.length > 1 ? `Save ${slides.length} images` : "Save image"}
+                </button>
+              )}
+              <button type="button" onClick={() => void copy()} disabled={Boolean(busy)} aria-label="Copy to clipboard" title="Copy as PNG, to paste anywhere" className="press flex h-10 w-10 items-center justify-center rounded-xl bg-sunken text-ink-2 hover:text-ink disabled:opacity-40">
+                {copied ? <Check className="h-4 w-4 text-ok" /> : <ClipboardCopy className="h-4 w-4" />}
+              </button>
+            </div>
+            {done && !busy && (
+              <div className="tabular mt-2 flex items-center gap-1.5 text-[0.74rem] text-ink-2" role="status">
+                <Check className="h-3.5 w-3.5 text-ok" strokeWidth={3} />
+                <span className="min-w-0 flex-1 truncate">
+                  Saved {done.name}, {bytes(done.blob.size)}
+                </span>
+                <button type="button" onClick={() => download(done.blob, done.name)} className="press shrink-0 font-medium text-accent hover:underline">
+                  Again
+                </button>
+              </div>
+            )}
+          </Popover>
+        </div>
+      </header>
 
-        <div className="flex min-h-0 min-w-0 flex-col">
-          <div className="studio-stage relative h-[min(62vh,34rem)] min-h-0 lg:h-auto lg:flex-1">
-            <div ref={viewport} className="absolute inset-0 flex items-center justify-center overflow-hidden">
+      <div className="grid min-h-0 flex-1 grid-rows-[auto_auto_auto] lg:grid-cols-[19rem_minmax(0,1fr)_19rem] lg:grid-rows-1">
+        <aside className="order-2 flex min-h-0 flex-col border-t border-line lg:order-none lg:border-t-0 lg:border-r" aria-label="Look">
+          <PanelTabs tabs={LEFT_TABS} value={left} onChange={setLeft} label="Look" />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {left === "device" && <DeviceTab onPick={() => screenInput.current?.click()} />}
+            {left === "backdrop" && <BackdropTab onPickImage={() => bgInput.current?.click()} />}
+            {left === "scene" && <SceneTab />}
+            {left === "text" && <TextTab />}
+          </div>
+        </aside>
+
+        <div className="order-1 flex min-h-0 min-w-0 flex-col lg:order-none">
+          <div className="studio-stage relative h-[min(56vh,28rem)] min-h-0 sm:h-[min(68vh,36rem)] lg:h-auto lg:flex-1">
+            <div ref={viewport} className="absolute inset-0 flex items-center justify-center overflow-hidden pb-[72px]">
               <div
                 className={`checker relative shrink-0 shadow-[0_10px_40px_-12px_rgb(0_0_0/0.45)] ${dragKind === "move" ? "cursor-grabbing" : "cursor-default"}`}
                 style={{ width: cssW || undefined, height: cssH || undefined }}
@@ -497,159 +592,131 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
                     className="pointer-events-none absolute rounded-[3px] outline-[1.5px] outline-accent outline-dashed"
                     style={{ left: (selPlaced.cx - selPlaced.w / 2) * k, top: (selPlaced.cy - selPlaced.h / 2) * k, width: selPlaced.w * k, height: selPlaced.h * k, transform: `rotate(${selPlaced.rot}deg)` }}
                   >
-                    <span
-                      role="slider"
-                      aria-label="Resize"
-                      aria-valuenow={0}
-                      onPointerDown={(e) => startDrag(e, "scale", selPlaced)}
-                      className="pointer-events-auto absolute -right-2 -bottom-2 h-4 w-4 cursor-nwse-resize rounded-full border-2 border-accent bg-surface shadow"
-                    />
-                    <span
-                      role="slider"
-                      aria-label="Rotate"
-                      aria-valuenow={0}
-                      onPointerDown={(e) => startDrag(e, "rotate", selPlaced)}
-                      className="pointer-events-auto absolute -top-7 left-1/2 h-4 w-4 -translate-x-1/2 cursor-grab rounded-full border-2 border-accent bg-surface shadow"
-                    />
+                    <span role="slider" aria-label="Resize" aria-valuenow={0} title="Drag to resize" onPointerDown={(e) => startDrag(e, "scale", selPlaced)} className="pointer-events-auto absolute -right-2 -bottom-2 h-4 w-4 cursor-nwse-resize rounded-full border-2 border-accent bg-surface shadow" />
+                    <span role="slider" aria-label="Rotate" aria-valuenow={0} title="Drag to roll, Shift snaps" onPointerDown={(e) => startDrag(e, "rotate", selPlaced)} className="pointer-events-auto absolute -top-2 -right-2 h-4 w-4 cursor-grab rounded-full border-2 border-accent bg-surface shadow" />
+                    {selItem && (
+                      <span
+                        role="slider"
+                        aria-label="Turn in 3D"
+                        aria-valuenow={Math.round(selItem.ry)}
+                        title="Drag to turn the device in 3D, Shift snaps"
+                        onPointerDown={(e) => startDrag(e, "orbit", selPlaced)}
+                        className={`pointer-events-auto absolute -bottom-[38px] left-1/2 flex h-7 w-7 -translate-x-1/2 items-center justify-center rounded-full bg-accent text-accent-ink shadow-[0_4px_14px_-4px_rgb(0_0_0/0.5)] ring-2 ring-surface ${dragKind === "orbit" ? "cursor-grabbing" : "cursor-grab"}`}
+                      >
+                        <Rotate3d className="h-4 w-4" />
+                      </span>
+                    )}
                   </div>
                 )}
               </div>
             </div>
+
+            {selected && (selItem || selText) && !playing && (
+              <div className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-xl bg-surface/95 p-1 shadow-[0_6px_24px_-8px_rgb(0_0_0/0.4)] ring-1 ring-line backdrop-blur" role="toolbar" aria-label={`${selName} actions`}>
+                <span className="max-w-[10rem] truncate px-2 text-[0.74rem] font-medium text-ink-2">{selName}</span>
+                {selItem && (
+                  <>
+                    <button type="button" onClick={() => screenInput.current?.click()} className={toolBtn} title="Replace the screen" aria-label="Replace the screen">
+                      <ImagePlus className="h-4 w-4" />
+                    </button>
+                    <button type="button" onClick={() => setRight("angle")} className={toolBtn} title="Angle" aria-label="Change the angle">
+                      <Rotate3d className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
+                <button type="button" onClick={duplicateSelected} className={toolBtn} title="Duplicate (Ctrl D)" aria-label="Duplicate">
+                  <Copy className="h-4 w-4" />
+                </button>
+                {selItem && (
+                  <>
+                    <button type="button" onClick={() => restack(1)} disabled={slide.items[slide.items.length - 1]?.id === selItem.id} className={toolBtn} title="Bring forward" aria-label="Bring forward">
+                      <ArrowUp className="h-4 w-4" />
+                    </button>
+                    <button type="button" onClick={() => restack(-1)} disabled={slide.items[0]?.id === selItem.id} className={toolBtn} title="Send backward" aria-label="Send backward">
+                      <ArrowDown className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
+                <button type="button" onClick={removeSelected} className={`${toolBtn} hover:text-bad`} title="Delete" aria-label="Delete">
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
             {emptyScreens && !busy && (
               <button
                 type="button"
                 onClick={() => screenInput.current?.click()}
-                className="press absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-surface/90 px-4 py-2 text-[0.8rem] font-medium text-ink shadow-[0_6px_24px_-8px_rgb(0_0_0/0.4)] ring-1 ring-line backdrop-blur"
+                className="press absolute bottom-[76px] left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-surface/90 px-4 py-2 text-[0.8rem] font-medium whitespace-nowrap text-ink shadow-[0_6px_24px_-8px_rgb(0_0_0/0.4)] ring-1 ring-line backdrop-blur"
               >
                 <ImagePlus className="h-4 w-4 text-accent" />
-                Drop a screenshot or video, paste one, or click to choose
+                Drop, paste or choose a screenshot
               </button>
             )}
-          </div>
 
-          {(tool === "animate" || playing || animated) && <Timeline />}
-
-          <ul className="scrollbar-none flex gap-2 overflow-x-auto border-t border-line px-3 py-2.5" aria-label="Slides">
-            {slides.map((s, i) => (
-              <li key={s.id} className="group relative shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setActive(s.id)}
-                  aria-current={s.id === slide.id}
-                  aria-label={`Slide ${i + 1}`}
-                  className={`press block h-14 overflow-hidden rounded-lg bg-sunken ring-offset-2 ring-offset-surface ${s.id === slide.id ? "ring-2 ring-accent" : "ring-1 ring-line hover:ring-faint"}`}
-                  style={{ width: Math.round((56 * s.w) / s.h) }}
-                >
-                  <SlideThumb slide={s} tick={mediaTick + modelTick + (fontsReady ? 1 : 0)} />
-                </button>
-                {slides.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => removeSlide(s.id)}
-                    aria-label={`Remove slide ${i + 1}`}
-                    className="press absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-                  >
-                    <Trash2 className="h-2.5 w-2.5" strokeWidth={2.5} />
+            <div className="absolute inset-x-3 bottom-3 flex justify-center">
+              <div className="flex max-w-full items-center gap-1 rounded-2xl bg-surface/95 p-1.5 shadow-[0_8px_30px_-10px_rgb(0_0_0/0.45)] ring-1 ring-line backdrop-blur">
+                <div className="relative">
+                  <button ref={sizeBtn} type="button" onClick={() => setSizeOpen(!sizeOpen)} aria-expanded={sizeOpen} className={`${dockBtn} px-2.5`} title="Canvas size">
+                    <span className="block rounded-[2px] border-[1.5px] border-current" style={{ width: slide.w >= slide.h ? 16 : (16 * slide.w) / slide.h, height: slide.w >= slide.h ? (16 * slide.h) / slide.w : 16 }} />
+                    <span className="tabular max-w-[6rem] truncate">{ratioLabel}</span>
                   </button>
-                )}
-              </li>
-            ))}
-            <li className="flex shrink-0 gap-1.5">
-              <button type="button" onClick={() => addSlide(false)} title="New slide with the same backdrop" aria-label="New slide" className="press flex h-14 w-14 items-center justify-center rounded-lg border border-dashed border-line text-faint hover:border-faint hover:text-ink">
-                <Plus className="h-4 w-4" />
-              </button>
-              <button type="button" onClick={() => addSlide(true)} title="Duplicate this slide" aria-label="Duplicate slide" className="press flex h-14 w-14 items-center justify-center rounded-lg border border-dashed border-line text-faint hover:border-faint hover:text-ink">
-                <Copy className="h-4 w-4" />
-              </button>
-            </li>
-          </ul>
-        </div>
-
-        <aside className="flex min-h-0 flex-col border-t border-line bg-canvas/40 lg:border-t-0 lg:border-l" aria-label={railItem.label}>
-          <div className="flex items-baseline gap-2 px-4 pt-4 pb-1">
-            <h2 className="text-[0.98rem] font-semibold tracking-[-0.01em] text-ink">{TITLE[tool]}</h2>
-            <kbd className="ml-auto rounded bg-sunken px-1.5 text-[0.66rem] font-semibold text-faint">{railItem.key.toUpperCase()}</kbd>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-            {tool === "device" && <DevicePanel onPick={() => screenInput.current?.click()} />}
-            {tool === "layout" && <LayoutPanel />}
-            {tool === "background" && <BackgroundPanel onPickImage={() => bgInput.current?.click()} />}
-            {tool === "scene" && <ScenePanel />}
-            {tool === "canvas" && <CanvasPanel />}
-            {tool === "camera" && <CameraPanel />}
-            {tool === "text" && <TextPanel />}
-            {tool === "animate" && <AnimatePanel />}
-          </div>
-
-          <div className="border-t border-line px-4 py-3">
-            <div className="flex items-center gap-2">
-              <Select value={format} onChange={(e) => setFormat(e.target.value as OutFormat)} aria-label="Format" className="flex-1">
-                <optgroup label="Image">
-                  <option value="png">PNG</option>
-                  <option value="jpeg">JPG</option>
-                  <option value="webp">WebP</option>
-                </optgroup>
-                <optgroup label="Video">
-                  <option value="mp4">MP4</option>
-                  <option value="webm">WebM</option>
-                  <option value="gif">GIF</option>
-                </optgroup>
-              </Select>
-              <Select value={String(scale)} onChange={(e) => setScale(Number(e.target.value))} aria-label="Size" className="flex-1">
-                {[0.5, 1, 2, 3, 4].map((s) => {
-                  const [w, h] = exportSize(slide, s);
-                  return (
-                    <option key={s} value={s}>
-                      {s}× ({w} × {h})
-                    </option>
-                  );
-                })}
-              </Select>
-            </div>
-            {slides.length > 1 && (
-              <label className="mt-2 flex cursor-pointer items-center gap-2 text-[0.78rem] text-ink-2">
-                <input type="checkbox" checked={allSlides} onChange={(e) => setAllSlides(e.target.checked)} className="accent-[var(--color-accent)]" />
-                Every slide, in a ZIP
-              </label>
-            )}
-            <p className="tabular mt-1.5 text-[0.74rem] text-faint">
-              {ew} × {eh} px{isClip(format) ? `, ${slide.anim.duration} s at ${format === "gif" ? Math.min(25, slide.anim.fps) : slide.anim.fps} fps` : ""}
-              {isClip(format) && !animated && ". Nothing moves yet: pick a camera move or entrance in Animate."}
-            </p>
-            <div className="mt-2.5 flex gap-2">
-              {busy ? (
-                <button type="button" onClick={() => abort.current?.abort()} className="press relative flex h-11 flex-1 items-center justify-center overflow-hidden rounded-xl bg-sunken text-[0.86rem] font-medium text-ink-2">
-                  <span className="absolute inset-y-0 left-0 bg-accent/20 transition-[width] duration-200" style={{ width: `${busy.p * 100}%` }} />
-                  <span className="tabular relative">
-                    {busy.label} {Math.round(busy.p * 100)}%, stop
-                  </span>
+                  <Popover open={sizeOpen} onClose={() => setSizeOpen(false)} anchor={sizeBtn} place="above" className="w-[min(24rem,calc(100vw-1.5rem))]">
+                    <SizePicker onDone={() => setSizeOpen(false)} />
+                  </Popover>
+                </div>
+                <span className="mx-0.5 h-6 w-px shrink-0 bg-line" />
+                <ul className="scrollbar-none flex min-w-0 items-center gap-1.5 overflow-x-auto px-0.5" aria-label="Slides">
+                  {slides.map((s, i) => (
+                    <li key={s.id} className="group relative shrink-0 py-1">
+                      <button
+                        type="button"
+                        onClick={() => setActive(s.id)}
+                        aria-current={s.id === slide.id}
+                        aria-label={`Slide ${i + 1}`}
+                        className={`press block h-9 overflow-hidden rounded-md bg-sunken ${s.id === slide.id ? "ring-2 ring-accent" : "ring-1 ring-line hover:ring-faint"}`}
+                        style={{ width: Math.round((36 * s.w) / s.h) }}
+                      >
+                        <Thumb slide={s} height={36} />
+                      </button>
+                      {slides.length > 1 && (
+                        <button type="button" onClick={() => removeSlide(s.id)} aria-label={`Remove slide ${i + 1}`} className="press absolute -top-0.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100">
+                          <Trash2 className="h-2 w-2" strokeWidth={2.5} />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <button type="button" onClick={() => addSlide(false)} title="New slide with the same backdrop" aria-label="New slide" className={`${dockBtn} w-9`}>
+                  <Plus className="h-4 w-4" />
                 </button>
-              ) : (
-                <button type="button" onClick={() => void save()} className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-accent text-[0.9rem] font-semibold text-accent-ink transition-opacity hover:opacity-90">
-                  <Download className="h-4 w-4" />
-                  {isClip(format) ? "Save video" : allSlides && slides.length > 1 ? `Save ${slides.length} images` : "Save image"}
+                <button type="button" onClick={() => addSlide(true)} title="Duplicate this slide" aria-label="Duplicate slide" className={`${dockBtn} w-9`}>
+                  <Copy className="h-4 w-4" />
                 </button>
-              )}
-              <button type="button" onClick={() => void copy()} disabled={Boolean(busy)} aria-label="Copy to clipboard" title="Copy as PNG, to paste anywhere" className="press flex h-11 w-11 items-center justify-center rounded-xl bg-sunken text-ink-2 hover:text-ink disabled:opacity-40">
-                {copied ? <Check className="h-4 w-4 text-ok" /> : <ClipboardCopy className="h-4 w-4" />}
-              </button>
-            </div>
-            {error && (
-              <p className="mt-2 rounded-lg bg-bad-soft px-3 py-2 text-[0.78rem] text-bad" role="alert">
-                {error}
-              </p>
-            )}
-            {done && !busy && (
-              <div className="tabular mt-2 flex items-center gap-1.5 text-[0.76rem] text-ink-2" role="status">
-                <Check className="h-3.5 w-3.5 text-ok" strokeWidth={3} />
-                <span className="min-w-0 flex-1 truncate">
-                  Saved {done.name}, {bytes(done.blob.size)}
-                </span>
-                <button type="button" onClick={() => download(done.blob, done.name)} className="press shrink-0 font-medium text-accent hover:underline">
-                  Again
+                <span className="mx-0.5 h-6 w-px shrink-0 bg-line" />
+                <button type="button" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause" : "Play"} title="Play the clip (Space)" className={`${dockBtn} px-3 ${playing ? "bg-accent-soft text-accent" : ""}`}>
+                  {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                  <span className="hidden sm:inline">{playing ? "Pause" : animated ? "Play" : "Animate"}</span>
                 </button>
               </div>
-            )}
+            </div>
+          </div>
+
+          {(right === "motion" || playing || animated) && <Timeline />}
+          {error && (
+            <p className="border-t border-line bg-bad-soft px-4 py-2 text-[0.78rem] text-bad" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <aside className="order-3 flex min-h-0 flex-col border-t border-line lg:order-none lg:border-t-0 lg:border-l" aria-label="Arrange">
+          <PanelTabs tabs={RIGHT_TABS} value={right} onChange={setRight} label="Arrange" />
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {right === "angle" && <AngleTab />}
+            {right === "layout" && <LayoutTab />}
+            {right === "camera" && <CameraTab />}
+            {right === "motion" && <MotionTab />}
           </div>
         </aside>
       </div>
@@ -657,40 +724,64 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   );
 }
 
-function Timeline() {
+function SizePicker({ onDone }: { onDone(): void }) {
   const slide = useMockup((s) => activeSlide(s));
-  const time = useMockup((s) => s.time);
-  const setTime = useMockup((s) => s.setTime);
-  const playing = useMockup((s) => s.playing);
-  const setPlaying = useMockup((s) => s.setPlaying);
+  const setRatio = useMockup((s) => s.setRatio);
+  const groups = [...new Set(RATIOS.map((r) => r.group))];
+  const field = "tabular h-8 w-full rounded-lg border border-line bg-surface px-2.5 text-[0.8rem] text-ink hover:border-faint focus:border-accent";
   return (
-    <div className="flex items-center gap-3 border-t border-line px-3 py-2">
-      <button type="button" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause" : "Play"} className="press flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink">
-        {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="ml-0.5 h-3.5 w-3.5" />}
-      </button>
-      <div className="min-w-0 flex-1">
-        <Slider label="Playhead" min={0} max={slide.anim.duration} step={1 / slide.anim.fps} value={Math.min(time, slide.anim.duration)} onChange={(v) => (setPlaying(false), setTime(v))} format={(v) => `${v.toFixed(1)} s`} />
+    <div className="flex max-h-[30rem] min-h-0 flex-col">
+      <div className="flex items-center gap-2 border-b border-line p-3">
+        <input type="number" className={field} value={slide.w} min={64} max={8192} onChange={(e) => setRatio("custom", Math.max(64, Math.min(8192, Number(e.target.value) || slide.w)), slide.h)} aria-label="Width" />
+        <span className="text-faint">×</span>
+        <input type="number" className={field} value={slide.h} min={64} max={8192} onChange={(e) => setRatio("custom", slide.w, Math.max(64, Math.min(8192, Number(e.target.value) || slide.h)))} aria-label="Height" />
+        <button type="button" onClick={() => setRatio("custom", slide.h, slide.w)} className="press shrink-0 rounded-lg bg-sunken px-2.5 py-1.5 text-[0.74rem] font-medium text-ink-2 hover:text-ink" title="Swap width and height">
+          Swap
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        {groups.map((g) => (
+          <div key={g} className="pb-3 last:pb-0">
+            <p className="pb-1.5 text-[0.72rem] font-semibold text-ink-2">{g}</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {RATIOS.filter((r) => r.group === g).map((r) => {
+                const on = slide.ratio === r.id;
+                const a = r.w / r.h;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => {
+                      setRatio(r.id);
+                      onDone();
+                    }}
+                    aria-pressed={on}
+                    title={`${r.label}, ${r.w} × ${r.h}`}
+                    className={`press flex flex-col items-center gap-1.5 rounded-[10px] px-1 pt-2.5 pb-1.5 ${on ? "bg-accent-soft text-accent ring-1 ring-accent" : "bg-sunken text-ink-2 hover:text-ink"}`}
+                  >
+                    <span className="flex h-7 items-center justify-center">
+                      <span className="block rounded-[3px] border-[1.5px] border-current" style={{ width: a >= 1 ? 28 : 28 * a, height: a >= 1 ? 28 / a : 28 }} />
+                    </span>
+                    <span className="w-full truncate text-center text-[0.66rem] font-medium">{r.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
 }
 
-function SlideThumb({ slide, tick }: { slide: Slide; tick: number }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const key = useMemo(() => JSON.stringify(slide), [slide]);
-  useEffect(() => {
-    // thumbnails trail the edit a little, so dragging stays smooth
-    const t = setTimeout(() => {
-      const c = ref.current;
-      if (!c) return;
-      const h = 112;
-      const w = Math.max(2, Math.round((h * slide.w) / slide.h));
-      c.width = w;
-      c.height = h;
-      renderSlide(c.getContext("2d")!, slide, w, h, { t: 0, quick: true });
-    }, 350);
-    return () => clearTimeout(t);
-  }, [key, tick]);
-  return <canvas ref={ref} className="block h-full w-full" aria-hidden />;
+function Timeline() {
+  const slide = useMockup((s) => activeSlide(s));
+  const time = useMockup((s) => s.time);
+  const setTime = useMockup((s) => s.setTime);
+  const setPlaying = useMockup((s) => s.setPlaying);
+  return (
+    <div className="border-t border-line px-3 py-1.5">
+      <Knob label="Playhead" min={0} max={slide.anim.duration} step={1 / slide.anim.fps} value={Math.min(time, slide.anim.duration)} onChange={(v) => (setPlaying(false), setTime(v))} format={(v) => `${v.toFixed(1)} s`} />
+    </div>
+  );
 }
-
