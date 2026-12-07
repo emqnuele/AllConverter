@@ -7,7 +7,7 @@ export interface Cue {
 }
 
 /** 00:01:02,500 or 01:02.500 or 1:02:03 to seconds */
-function stamp(v: string): number | null {
+export function stamp(v: string): number | null {
   const m = /^(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?$/.exec(v.trim());
   if (!m) return null;
   const ms = m[4] ? Number(m[4].padEnd(3, "0")) : 0;
@@ -39,7 +39,7 @@ export function parseCaptions(raw: string): Cue[] {
 
 const pad = (n: number, w = 2) => String(Math.floor(n)).padStart(w, "0");
 
-function srtTime(t: number): string {
+export function srtTime(t: number): string {
   const ms = Math.round(t * 1000);
   return `${pad(ms / 3_600_000)}:${pad((ms / 60_000) % 60)}:${pad((ms / 1000) % 60)},${pad(ms % 1000, 3)}`;
 }
@@ -225,6 +225,17 @@ export function retime(cues: Cue[], by: number, rate = 1): Cue[] {
   return cues
     .map((c) => ({ ...c, start: Math.max(0, c.start * rate + by), end: Math.max(0, c.end * rate + by) }))
     .filter((c) => c.end > c.start);
+}
+
+/** Stretches and moves every cue so the first starts at `first` and the last at `last`, for subtitles that drift. */
+export function fitTo(cues: Cue[], first: number, last: number): Cue[] {
+  if (cues.length < 2) return retime(cues, first - (cues[0]?.start ?? 0));
+  const sorted = cues.slice().sort((a, b) => a.start - b.start);
+  const a = sorted[0]!.start;
+  const b = sorted[sorted.length - 1]!.start;
+  if (b - a < 0.001) return retime(cues, first - a);
+  const rate = (last - first) / (b - a);
+  return retime(cues, first - a * rate, rate);
 }
 
 /** Reads text in the encoding it was saved in: UTF-8 when it decodes cleanly, Windows-1252 for the many old subtitle files that are not. */

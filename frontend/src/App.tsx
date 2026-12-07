@@ -42,7 +42,8 @@ import History from "./components/History";
 import StudioDropZone from "./components/StudioDropZone";
 import { LinkDirectory, RelatedLinks } from "./components/ToolLinks";
 import ToolsGrid, { MoreTools } from "./components/ToolsGrid";
-import { Film, Images } from "lucide-react";
+import { Captions, FileArchive, Film, Images, ListChecks } from "lucide-react";
+import { sendUtilityFiles } from "./components/utility/useUtilityFiles";
 
 /** The kind of file a compression page is about, for suggesting the AI tool that fits it. */
 function compressCategory(p: { group: string; slug: string }): string {
@@ -55,6 +56,13 @@ const PdfStudio = lazy(() => import("./components/pdf/PdfStudio"));
 const ImageStudio = lazy(() => import("./components/image/ImageStudio"));
 const VideoStudio = lazy(() => import("./components/video/VideoStudio"));
 const MockupStudio = lazy(() => import("./components/mockup/MockupStudio"));
+const UTILITY = {
+  subtitles: lazy(() => import("./components/utility/SubtitleStudio")),
+  archive: lazy(() => import("./components/utility/ArchiveStudio")),
+  recipes: lazy(() => import("./components/utility/RecipeStudio")),
+};
+const UTILITY_ICON = { subtitles: Captions, archive: FileArchive, recipes: ListChecks };
+const UTILITY_DROP = { subtitles: "Drop subtitles, a video or a recording", archive: "Drop an archive to open, or files to pack", recipes: "Drop images to run a recipe on" };
 
 const IMAGE_DIR = IMAGE_GROUPS.map((g) => ({ title: g.title, links: g.pages.map((p) => ({ href: imagePath(p), label: p.title })) }));
 // the width the mockup studio opens at, so its placeholder does not jump
@@ -81,7 +89,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const route = useMemo(() => parseRoute(path), [path]);
   const meta = metaFor(route);
   const mode =
-    route.kind === "pdf" || route.kind === "compress" || route.kind === "ai" || route.kind === "image" || route.kind === "video" || route.kind === "mockup" || route.kind === "tools" || route.kind === "credits" || route.kind === "legal" ? route.kind : "convert";
+    route.kind === "pdf" || route.kind === "compress" || route.kind === "ai" || route.kind === "image" || route.kind === "video" || route.kind === "mockup" || route.kind === "tools" || route.kind === "credits" || route.kind === "legal" || route.kind === "utility" ? route.kind : "convert";
   // studios that take the full width keep the reading content below them at all times
   const studio = mode === "pdf" || mode === "image" || mode === "video" || mode === "mockup";
   const hydrated = useHydrated();
@@ -137,6 +145,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
       else if (mode === "compress") addToCompress(files);
       else if (mode === "ai") addToAi(files);
       else if (mode === "image") addToImage(files);
+      else if (mode === "utility") sendUtilityFiles(files);
       else if (mode === "mockup") {
         if (mockupOpen) window.dispatchEvent(new CustomEvent("ac-mockup-files", { detail: files }));
         else launchMockup(mockupPreset, files);
@@ -155,7 +164,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   // an open studio is the whole page; the prerender keeps the reading content for search engines
   const bare = working && hydrated;
   // the home page lists every family already; the other pages point to the families they are not
-  const moreFrom = route.kind === "pair" ? "convert" : mode !== "convert" && mode !== "tools" && mode !== "credits" && mode !== "legal" ? mode : null;
+  const moreFrom = route.kind === "pair" ? "convert" : mode !== "convert" && mode !== "tools" && mode !== "credits" && mode !== "legal" && mode !== "utility" ? mode : null;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -188,6 +197,18 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
             <div className="mx-auto max-w-[46rem]">
               <AiStudio dragging={dragging} />
             </div>
+          ) : route.kind === "utility" ? (
+            (() => {
+              const Tool = UTILITY[route.page.id];
+              const placeholder = <StudioDropZone icon={UTILITY_ICON[route.page.id]} title={UTILITY_DROP[route.page.id]} dragging={dragging} />;
+              return hydrated ? (
+                <Suspense fallback={placeholder}>
+                  <Tool dragging={dragging} />
+                </Suspense>
+              ) : (
+                placeholder
+              );
+            })()
           ) : mode === "tools" ? (
             <ToolsGrid />
           ) : mode === "credits" ? (
@@ -266,6 +287,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
               {route.kind === "video" && route.page && (
                 <RelatedLinks id="related-video" title="More video and audio tools" links={relatedVideo(route.page).map((p) => ({ href: videoPath(p), label: p.title }))} all={{ href: "/video", label: "See every video and audio tool" }} />
               )}
+              {route.kind === "utility" && <HowItWorks text={route.page.how} />}
               {route.kind === "mockup" && (route.page ? <HowItWorks text={route.page.how} /> : <LinkDirectory id="mockup-dir" title="Every mockup" groups={MOCKUP_DIR} />)}
               {route.kind === "mockup" && route.page && (
                 <RelatedLinks id="related-mockup" title="More mockups" links={relatedMockup(route.page).map((p) => ({ href: mockupPath(p), label: p.title }))} all={{ href: "/mockup", label: "Open the mockup generator" }} />

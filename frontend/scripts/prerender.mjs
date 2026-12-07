@@ -163,7 +163,7 @@ await writeFile(join(dist, "llms-full.txt"), `# AllConverter, every page\n\n> ${
   )
   .join("\n---\n\n")}`);
 
-const CATEGORY = { home: "Converter", pair: "Conversion", compress: "Compression", pdf: "PDF", ai: "AI", image: "Image editing", video: "Video and audio editing", mockup: "Mockups", tools: "Directory", credits: "Credits", legal: "Legal" };
+const CATEGORY = { home: "Converter", pair: "Conversion", compress: "Compression", pdf: "PDF", ai: "AI", image: "Image editing", video: "Video and audio editing", mockup: "Mockups", tools: "Directory", credits: "Credits", legal: "Legal", utility: "Utilities" };
 await writeFile(
   join(dist, "tools.json"),
   JSON.stringify(

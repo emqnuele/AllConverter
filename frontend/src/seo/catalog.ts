@@ -1,4 +1,5 @@
 // single source for every public page: read by the app at runtime and by the prerenderer at build time
+import { UTILITY_PAGES, findUtility, type UtilityPage } from "./utility";
 import { LABEL, categoryOf } from "../engine/formats";
 import { RAW_IN, runsLocally } from "../engine/routes";
 import { sizeLimit } from "../lib/format";
@@ -117,6 +118,7 @@ export type Route =
   | { kind: "image"; page: ImagePage | null }
   | { kind: "video"; page: VideoPage | null }
   | { kind: "mockup"; page: MockupPage | null }
+  | { kind: "utility"; page: UtilityPage }
   | { kind: "tools" }
   | { kind: "credits" }
   | { kind: "legal"; doc: LegalDoc }
@@ -132,6 +134,8 @@ export function parseRoute(path: string): Route {
     return tool ? { kind: "pdf", tool } : { kind: "notfound" };
   }
   if (clean === "/tools") return { kind: "tools" };
+  const utility = findUtility(clean);
+  if (utility) return { kind: "utility", page: utility };
   if (clean === "/credits") return { kind: "credits" };
   const legal = findLegal(clean);
   if (legal) return { kind: "legal", doc: legal };
@@ -177,6 +181,7 @@ export function routePath(r: Route): string {
   if (r.kind === "image") return imagePath(r.page);
   if (r.kind === "video") return videoPath(r.page);
   if (r.kind === "tools") return "/tools";
+  if (r.kind === "utility") return r.page.path;
   if (r.kind === "credits") return "/credits";
   if (r.kind === "legal") return r.doc.path;
   if (r.kind === "mockup") return mockupPath(r.page);
@@ -685,6 +690,8 @@ export function metaFor(r: Route): PageMeta {
         lede: "Convert, compress and edit PDFs, images, video and audio, and put screenshots on 3D devices. Almost everything runs on your device.",
         faq: HOME_FAQ.slice(0, 3),
       };
+    case "utility":
+      return { title: r.page.title, description: r.page.description, path: r.page.path, h1: r.page.h1, lede: r.page.lede, faq: r.page.faq, how: r.page.how };
     case "credits":
       return {
         title: "Credits: 3D models, AI models, libraries and fonts | AllConverter",
@@ -1006,6 +1013,7 @@ export const ALL_ROUTES: Route[] = [
   ...VIDEO_PAGES.map((page) => ({ kind: "video" as const, page })),
   { kind: "mockup", page: null },
   ...MOCKUP_PAGES.map((page) => ({ kind: "mockup" as const, page })),
+  ...UTILITY_PAGES.map((page) => ({ kind: "utility" as const, page })),
   { kind: "tools" },
   { kind: "credits" },
   { kind: "legal", doc: LEGAL.privacy },
