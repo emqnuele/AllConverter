@@ -1,5 +1,5 @@
 // motion is a pure function of time, so the preview, the scrubber and every exported frame agree
-import type { Camera, CamKey, Ease, Entrance, Slide } from "./types";
+import type { ActKind, Camera, CamKey, Ease, Entrance, Focus, Slide } from "./types";
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -44,6 +44,32 @@ function fromKeys(keys: CamKey[], t: number): Camera {
 
 /** The camera at `t` seconds: the slide's own framing with the chosen move or keyframes laid over it. */
 export function cameraAt(s: Slide, t: number): Camera {
+  return withFocus(baseCamera(s, t), s.anim.focus, t);
+}
+
+/** seconds a zoom moment takes to lean in, and again to ease back */
+export const FOCUS_EASE = 0.75;
+
+/** how far into a zoom moment the camera is at `t`, 0 away to 1 fully close */
+export function focusWeight(f: Pick<Focus, "t" | "hold">, t: number): number {
+  if (t <= f.t || t >= f.t + f.hold + FOCUS_EASE * 2) return 0;
+  if (t < f.t + FOCUS_EASE) return ease("inOut", (t - f.t) / FOCUS_EASE);
+  if (t <= f.t + FOCUS_EASE + f.hold) return 1;
+  return 1 - ease("inOut", (t - f.t - FOCUS_EASE - f.hold) / FOCUS_EASE);
+}
+
+function withFocus(cam: Camera, focus: Focus[] | undefined, t: number): Camera {
+  let c = cam;
+  for (const f of focus ?? []) {
+    const k = focusWeight(f, t);
+    if (k <= 0) continue;
+    // zoom is blended in log space, so leaning in and easing back feel equally quick
+    c = { ...c, zoom: Math.exp(lerp(Math.log(c.zoom), Math.log(Math.max(0.2, f.zoom)), k)), x: lerp(c.x, f.x, k), y: lerp(c.y, f.y, k) };
+  }
+  return c;
+}
+
+function baseCamera(s: Slide, t: number): Camera {
   const base = s.camera;
   const D = Math.max(0.1, s.anim.duration);
   if (s.anim.keys.length >= 2) return fromKeys(s.anim.keys, t);
@@ -110,17 +136,20 @@ export interface Pose {
   scale: number;
   rot: number;
   blur: number;
-  /** extra tilt in degrees for a flip */
+  /** extra tilt in degrees, for a flip or a device action */
+  rx: number;
   ry: number;
   /** how much of a text is typed, 0..1 */
   typed: number;
 }
 
-export const REST: Pose = { alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, blur: 0, ry: 0, typed: 1 };
+export const REST: Pose = { alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, blur: 0, rx: 0, ry: 0, typed: 1 };
 
-/** Where something is while it comes in; offsets are fractions of the canvas. */
-export function poseAt(e: Entrance | undefined, t: number): Pose {
+/** Where something is while it comes in, or leaves at the end; offsets are fractions of the canvas. */
+export function poseAt(e: Entrance | undefined, t: number, duration = Infinity): Pose {
   if (!e || e.kind === "none") return REST;
+  // leaving is the entrance played backwards from the end, so it mirrors the way in
+  if (e.out) t = Math.min(t, duration - t);
   const raw = clamp01((t - e.delay) / Math.max(0.05, e.duration));
   const k = ease("out", raw);
   const inv = 1 - k;
@@ -162,4 +191,49 @@ export function poseAt(e: Entrance | undefined, t: number): Pose {
       break;
   }
   return p;
+}
+
+/**
+ * What a device action adds at `t`. Every loop finishes a whole number of cycles in the clip, so a looping video has no seam.
+ * `turnable` is false for flat frames, which cannot spin past their perspective limit.
+ */
+export function actAt(kind: ActKind | undefined, t: number, duration: number, turnable: boolean): Pose {
+  if (!kind || kind === "none") return REST;
+  const p = (t / Math.max(0.1, duration)) % 1;
+  const turn = p * Math.PI * 2;
+  const out = { ...REST };
+  switch (kind) {
+    case "turntable":
+      if (turnable) out.ry = 360 * p;
+      else out.ry = 22 * Math.sin(turn);
+      break;
+    case "sway":
+      out.ry = 18 * Math.sin(turn);
+      break;
+    case "hover":
+      out.dy = -0.016 * Math.sin(turn * 2);
+      out.rx = 3 * Math.cos(turn * 2);
+      break;
+    case "wobble":
+      out.rx = 9 * Math.sin(turn);
+      out.ry = 14 * Math.cos(turn);
+      break;
+    case "breathe":
+      out.scale = 1 + 0.035 * Math.sin(turn * 2);
+      break;
+    case "reveal": {
+      // starts turned away and settles on the pose you set
+      const k = 1 - ease("out", t / Math.min(1.8, duration * 0.6));
+      out.ry = (turnable ? 80 : 55) * k;
+      out.rx = 14 * k;
+      out.scale = 1 - 0.08 * k;
+      break;
+    }
+  }
+  return out;
+}
+
+/** two poses at once, such as an entrance over an action */
+export function stack(a: Pose, b: Pose): Pose {
+  return { alpha: a.alpha * b.alpha, dx: a.dx + b.dx, dy: a.dy + b.dy, scale: a.scale * b.scale, rot: a.rot + b.rot, blur: a.blur + b.blur, rx: a.rx + b.rx, ry: a.ry + b.ry, typed: Math.min(a.typed, b.typed) };
 }

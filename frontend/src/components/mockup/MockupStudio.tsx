@@ -27,21 +27,27 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { ensureFonts } from "@/engine/fonts";
 import { RATIOS } from "@/engine/mockup/defaults";
 import { getStudio3D, modelDef } from "@/engine/mockup/device3d";
-import { exportClip, exportSize, exportStill, renderStill, toBlob, type ClipFormat, type StillFormat } from "@/engine/mockup/export";
+import { exportClip, exportShow, exportSize, exportStill, renderStill, toBlob, type ClipFormat, type StillFormat } from "@/engine/mockup/export";
 import { frameDef } from "@/engine/mockup/frames";
 import { acceptsMedia, addMedia, getMedia, onMedia } from "@/engine/mockup/media";
 import { renderSlide, type Placed } from "@/engine/mockup/render";
+import { renderShow, showPlan } from "@/engine/mockup/show";
 import type { Slide } from "@/engine/mockup/types";
 import { bytes, download } from "@/lib/format";
+import { navigate } from "@/lib/router";
 import { zipBlobs } from "@/lib/zip";
 import { activeSlide, useMockup, type MockupTool } from "@/state/mockupStudio";
+import { useVideoStudio } from "@/state/videoStudio";
+import NextSteps from "../NextSteps";
 import { AngleStrip } from "./AngleStrip";
-import { Knob, Popover, Rail, type ToolDef } from "./kit";
+import { Popover, Rail, type ToolDef } from "./kit";
 import { BackdropTab, DeviceTab, SceneTab, TextTab } from "./LeftPanels";
 import { SPRING, reducedMotion, registerCrossfade } from "./motion";
 import { angleRange, canTurnFully, wrap } from "./previews";
-import { AngleTab, LayoutTab, MotionTab } from "./RightPanels";
+import { MotionTab } from "./MotionPanel";
+import { AngleTab, LayoutTab } from "./RightPanels";
 import { Thumb } from "./Thumb";
+import { Timeline } from "./Timeline";
 
 /** grouped the way a mockup is made: the thing itself, the world around it, then the story it tells */
 const GROUPS: { label: string; tools: ToolDef<MockupTool>[] }[] = [
@@ -142,6 +148,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const restack = useMockup((s) => s.restack);
   const addSlide = useMockup((s) => s.addSlide);
   const removeSlide = useMockup((s) => s.removeSlide);
+  const showOn = useMockup((s) => s.show && s.slides.length > 1);
   const setActive = useMockup((s) => s.setActive);
   const reset = useMockup((s) => s.reset);
 
@@ -160,6 +167,9 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const [format, setFormat] = useState<OutFormat>("png");
   const [scale, setScale] = useState(2);
   const [allSlides, setAllSlides] = useState(false);
+  // several slides saved as video become one clip unless asked for separate files
+  const [joined, setJoined] = useState(true);
+  const [sending, setSending] = useState<number | null>(null);
   const [busy, setBusy] = useState<{ label: string; p: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ blob: Blob; name: string } | null>(null);
@@ -199,9 +209,12 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   }, []);
 
   // room is kept above for the selection toolbar and below for the orbit handle; the angle strip has its own padding
-  const fitK = box ? Math.max(0.01, Math.min((box.w - 64) / slide.w, (box.h - 110) / slide.h)) : 0;
-  const cssW = slide.w * fitK;
-  const cssH = slide.h * fitK;
+  // the show is framed like its first slide, as the one-video export is
+  const frame = showOn ? slides[0]! : slide;
+  const plan = showOn ? showPlan(slides) : null;
+  const fitK = box ? Math.max(0.01, Math.min((box.w - 64) / frame.w, (box.h - 110) / frame.h)) : 0;
+  const cssW = frame.w * fitK;
+  const cssH = frame.h * fitK;
   const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
   const pxK = Math.min(dpr, PREVIEW_MAX / Math.max(cssW, cssH, 1));
   const W = Math.max(2, Math.round(cssW * pxK));
@@ -215,7 +228,12 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
         c.width = W;
         c.height = H;
       }
-      const r = renderSlide(c.getContext("2d")!, activeSlide(useMockup.getState()), W, H, { t, live, quick });
+      const st = useMockup.getState();
+      if (st.show && st.slides.length > 1) {
+        renderShow(c.getContext("2d")!, showPlan(st.slides).spans, W, H, t, { live, quick });
+        return [];
+      }
+      const r = renderSlide(c.getContext("2d")!, activeSlide(st), W, H, { t, live, quick });
       inverse.current = r.inverse;
       return r.placed;
     },
@@ -227,12 +245,12 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     if (playing) return;
     const p = draw(time, false, dragKind !== null);
     if (p) setPlaced(p);
-  }, [draw, slide, time, playing, mediaTick, modelTick, fontsReady, dragKind]);
+  }, [draw, slide, slides, showOn, time, playing, mediaTick, modelTick, fontsReady, dragKind]);
 
   // playback runs the clip in a loop; clips on screens play along with it
   useEffect(() => {
     if (!playing) return;
-    const dur = slide.anim.duration;
+    const dur = plan ? plan.duration : slide.anim.duration;
     const vids = [...new Set(slide.items.map((i) => getMedia(i.media)).filter((m) => m?.el instanceof HTMLVideoElement))].map((m) => m!.el as HTMLVideoElement);
     vids.forEach((v) => void v.play().catch(() => {}));
     let raf = 0;
@@ -252,7 +270,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
       cancelAnimationFrame(raf);
       vids.forEach((v) => v.pause());
     };
-  }, [playing, draw, slide]);
+  }, [playing, draw, slide, slides, showOn]);
 
   // a paused clip shows the frame under the playhead
   useEffect(() => {
@@ -436,8 +454,9 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   // a change makes a shown result stale
   useEffect(() => setDone(null), [slides, format, scale]);
 
-  const animated = slide.anim.move !== "none" || slide.anim.keys.length > 1 || Object.values(slide.anim.enter).some((e) => e.kind !== "none") || slide.anim.scroll || hasVideo(slide);
+  const animated = slide.anim.move !== "none" || slide.anim.keys.length > 1 || slide.anim.focus.length > 0 || Object.values(slide.anim.act).some((a) => a !== "none") || Object.values(slide.anim.enter).some((e) => e.kind !== "none") || slide.anim.scroll || hasVideo(slide);
   const [ew, eh] = exportSize(slide, scale);
+  const joinedShow = isClip(format) && allSlides && joined && slides.length > 1;
   const stem = (i: number) => `mockup${slides.length > 1 ? `-${i + 1}` : ""}`;
 
   const save = async () => {
@@ -447,6 +466,15 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     const ctrl = new AbortController();
     abort.current = ctrl;
     try {
+      if (isClip(format) && list.length > 1 && joined) {
+        const label = `All ${list.length} slides`;
+        setBusy({ label, p: 0 });
+        const blob = await exportShow(list, { format, scale, fps: Math.max(...list.map((s) => s.anim.fps)), signal: ctrl.signal, onProgress: (p) => setBusy({ label, p }) });
+        const out = { name: `presentation.${EXT[format]}`, blob };
+        download(out.blob, out.name);
+        setDone(out);
+        return;
+      }
       const files: { name: string; blob: Blob }[] = [];
       for (const [n, s] of list.entries()) {
         const i = slides.indexOf(s);
@@ -464,6 +492,30 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message || "The export did not finish.");
     } finally {
       setBusy(null);
+      abort.current = null;
+    }
+  };
+
+  // the clip goes over as an mp4 the video editor opens like any dropped file
+  const sendToVideo = async () => {
+    setError(null);
+    const list = showOn ? slides : [slide];
+    const first = list[0]!;
+    // full hd is plenty for an edit and keeps the render quick
+    const k = Math.max(0.5, Math.min(2, 1920 / Math.max(first.w, first.h)));
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    setPlaying(false);
+    setSending(0);
+    try {
+      const o = { format: "mp4" as const, scale: k, fps: Math.max(...list.map((s) => s.anim.fps)), signal: ctrl.signal, onProgress: (p: number) => setSending(p) };
+      const blob = list.length > 1 ? await exportShow(list, o) : await exportClip(first, o);
+      useVideoStudio.getState().load(new File([blob], list.length > 1 ? "presentation.mp4" : "mockup.mp4", { type: "video/mp4" }));
+      navigate("/video");
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setError((e as Error).message || "The video could not be made.");
+    } finally {
+      setSending(null);
       abort.current = null;
     }
   };
@@ -489,7 +541,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const ratioLabel = RATIOS.find((r) => r.id === slide.ratio)?.id ?? `${slide.w}×${slide.h}`;
   const selName = selItem ? (modelDef(selItem.device)?.label ?? frameDef(selItem.device)?.label ?? "Device") : selText ? "Text" : "";
   const toolDef = TOOLS.find((t) => t.id === tool)!;
-  const showStrip = Boolean(selItem) && !playing && dragKind === null;
+  const showStrip = Boolean(selItem) && !playing && !showOn && dragKind === null;
 
   return (
     <section
@@ -603,7 +655,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
                 <canvas ref={view} className="block h-full w-full" role="img" aria-label="Mockup preview" />
                 <canvas ref={ghost} className="pointer-events-none absolute inset-0 h-full w-full opacity-0" aria-hidden />
                 <AnimatePresence>
-                  {selPlaced && !playing && (
+                  {selPlaced && !playing && !showOn && (
                     <m.div
                       key={selPlaced.id}
                       initial={{ opacity: 0, scale: 1.04 }}
@@ -634,7 +686,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
             </div>
 
             <AnimatePresence>
-              {selected && (selItem || selText) && !playing && (
+              {selected && (selItem || selText) && !playing && !showOn && (
                 <m.div
                   key="toolbar"
                   initial={{ opacity: 0, y: -10, scale: 0.97 }}
@@ -698,7 +750,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
           </div>
 
           <AnimatePresence initial={false}>
-            {(tool === "motion" || playing || animated) && (
+            {(tool === "motion" || playing || animated || showOn) && (
               <m.div key="timeline" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={SPRING} className="overflow-hidden">
                 <Timeline />
               </m.div>
@@ -742,7 +794,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
                 {tool === "backdrop" && <BackdropTab onPickImage={() => bgInput.current?.click()} />}
                 {tool === "scene" && <SceneTab />}
                 {tool === "text" && <TextTab />}
-                {tool === "motion" && <MotionTab />}
+                {tool === "motion" && <MotionTab onVideo={() => void sendToVideo()} sending={sending} />}
               </m.div>
             </AnimatePresence>
           </m.div>
@@ -787,11 +839,29 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
         {slides.length > 1 && (
           <label className="mt-3 flex cursor-pointer items-center gap-2 text-[0.78rem] text-ink-2">
             <input type="checkbox" checked={allSlides} onChange={(e) => setAllSlides(e.target.checked)} className="accent-[var(--color-accent)]" />
-            All {slides.length} slides, in a ZIP
+            All {slides.length} slides
           </label>
         )}
+        <AnimatePresence initial={false}>
+          {slides.length > 1 && allSlides && isClip(format) && (
+            <m.div key="joined" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={SPRING} className="overflow-hidden">
+              <div role="radiogroup" aria-label="How the slides are saved" className="mt-2 grid grid-cols-2 gap-1 rounded-[11px] bg-sunken p-1 text-[0.72rem] font-medium">
+                {[
+                  { on: joined, label: "One video", v: true },
+                  { on: !joined, label: "Separate files", v: false },
+                ].map((o) => (
+                  <button key={o.label} type="button" role="radio" aria-checked={o.on} onClick={() => setJoined(o.v)} className={`press relative h-7 rounded-[8px] transition-colors ${o.on ? "text-ink" : "text-mute hover:text-ink"}`}>
+                    {o.on && <m.span layoutId="mockup-joined" transition={SPRING} className="absolute inset-0 rounded-[8px] bg-surface shadow-sm" />}
+                    <span className="relative">{o.label}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="pt-1.5 text-[0.7rem] leading-snug text-faint">{joined ? "Back to back, with each slide's transition from Motion." : "One file per slide, in a ZIP."}</p>
+            </m.div>
+          )}
+        </AnimatePresence>
         <p className="tabular pt-2.5 text-[0.72rem] text-faint">
-          {ew} × {eh} px{isClip(format) ? `, ${slide.anim.duration} s at ${format === "gif" ? Math.min(25, slide.anim.fps) : slide.anim.fps} fps` : ""}
+          {joinedShow ? `${exportSize(slides[0]!, scale).join(" × ")} px, ${showPlan(slides).duration.toFixed(1)} s` : `${ew} × ${eh} px${isClip(format) ? `, ${slide.anim.duration} s at ${format === "gif" ? Math.min(25, slide.anim.fps) : slide.anim.fps} fps` : ""}`}
         </p>
         {isClip(format) && !animated && <p className="pt-1 text-[0.72rem] text-mute">Nothing moves yet. Pick a camera move in Motion.</p>}
         <div className="mt-3 flex gap-2">
@@ -805,7 +875,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
           ) : (
             <button type="button" onClick={() => void save()} className="press flex h-10 flex-1 items-center justify-center gap-2 rounded-[12px] bg-accent text-[0.86rem] font-semibold text-accent-ink transition-opacity hover:opacity-90">
               <Download className="h-4 w-4" />
-              {isClip(format) ? "Save video" : allSlides && slides.length > 1 ? `Save ${slides.length} images` : "Save image"}
+              {joinedShow ? "Save one video" : isClip(format) ? "Save video" : allSlides && slides.length > 1 ? `Save ${slides.length} images` : "Save image"}
             </button>
           )}
           <button type="button" onClick={() => void copy()} disabled={Boolean(busy)} aria-label="Copy to clipboard" title="Copy as PNG, to paste anywhere" className="press flex h-10 w-10 items-center justify-center rounded-[12px] bg-sunken text-ink-2 hover:text-ink disabled:opacity-40">
@@ -826,6 +896,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
               <button type="button" onClick={() => download(done.blob, done.name)} className="press shrink-0 font-medium text-accent hover:underline">
                 Again
               </button>
+              <NextSteps blob={done.blob} name={done.name} from="mockup" />
             </m.div>
           )}
         </AnimatePresence>
@@ -884,14 +955,3 @@ function SizePicker({ onDone }: { onDone(): void }) {
   );
 }
 
-function Timeline() {
-  const slide = useMockup((s) => activeSlide(s));
-  const time = useMockup((s) => s.time);
-  const setTime = useMockup((s) => s.setTime);
-  const setPlaying = useMockup((s) => s.setPlaying);
-  return (
-    <div className="border-t border-line px-3 py-1.5">
-      <Knob label="Playhead" min={0} max={slide.anim.duration} step={1 / slide.anim.fps} value={Math.min(time, slide.anim.duration)} onChange={(v) => (setPlaying(false), setTime(v))} format={(v) => `${v.toFixed(1)} s`} />
-    </div>
-  );
-}

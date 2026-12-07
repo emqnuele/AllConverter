@@ -18,6 +18,10 @@ interface State extends Snapshot {
   /** the clip's playhead in seconds, and whether it runs */
   time: number;
   playing: boolean;
+  /** play every slide back to back, as the one-video export will; the playhead then runs over the whole show */
+  show: boolean;
+  /** the zoom moment being edited, shared by the timeline and the motion panel */
+  cue: string | null;
   /** true once something has been dropped in, so the empty start screen steps aside */
   started: boolean;
 
@@ -25,6 +29,8 @@ interface State extends Snapshot {
   select(id: string | null): void;
   setTime(t: number): void;
   setPlaying(p: boolean): void;
+  setShow(on: boolean): void;
+  setCue(id: string | null): void;
   start(): void;
 
   /** consecutive changes with the same key, such as one slider drag, are one undo step */
@@ -87,12 +93,16 @@ export const useMockup = create<State>()((set, get) => {
     future: [],
     time: 0,
     playing: false,
+    show: false,
+    cue: null,
     started: false,
 
     setTool: (tool) => set({ tool }),
     select: (selected) => set({ selected }),
     setTime: (time) => set({ time }),
     setPlaying: (playing) => set({ playing }),
+    setShow: (show) => set({ show, time: 0 }),
+    setCue: (cue) => set({ cue }),
     start: () => set({ started: true }),
 
     setSlide(patch, key) {
@@ -121,7 +131,7 @@ export const useMockup = create<State>()((set, get) => {
     removeSelected() {
       const id = get().selected;
       if (!id) return;
-      editActive((s) => ({ ...s, items: s.items.filter((i) => i.id !== id), texts: s.texts.filter((t) => t.id !== id), anim: { ...s.anim, enter: Object.fromEntries(Object.entries(s.anim.enter).filter(([k]) => k !== id)) } }));
+      editActive((s) => ({ ...s, items: s.items.filter((i) => i.id !== id), texts: s.texts.filter((t) => t.id !== id), anim: { ...s.anim, enter: Object.fromEntries(Object.entries(s.anim.enter).filter(([k]) => k !== id)), act: Object.fromEntries(Object.entries(s.anim.act).filter(([k]) => k !== id)) } }));
       set({ selected: null });
     },
     duplicateSelected() {
@@ -171,8 +181,11 @@ export const useMockup = create<State>()((set, get) => {
     addSlide(copy) {
       const st = get();
       const cur = activeSlide(st);
+      // a copy keeps its motion, so the entrances and actions follow the new ids
+      const ids = new Map<string, string>([...cur.items.map((i) => [i.id, uid("i")] as const), ...cur.texts.map((t) => [t.id, uid("t")] as const)]);
+      const rekey = <V,>(r: Record<string, V>) => Object.fromEntries(Object.entries(r).flatMap(([k, v]) => (ids.has(k) ? [[ids.get(k)!, v]] : [])));
       const next: Slide = copy
-        ? { ...structuredClone(cur), id: uid("sl"), items: cur.items.map((i) => ({ ...i, id: uid("i") })), texts: cur.texts.map((t) => ({ ...t, id: uid("t") })), anim: { ...cur.anim, enter: {} } }
+        ? { ...structuredClone(cur), id: uid("sl"), items: cur.items.map((i) => ({ ...i, id: ids.get(i.id)! })), texts: cur.texts.map((t) => ({ ...t, id: ids.get(t.id)! })), anim: { ...structuredClone(cur.anim), enter: rekey(cur.anim.enter), act: rekey(cur.anim.act) } }
         : { ...newSlide([]), ratio: cur.ratio, w: cur.w, h: cur.h, bg: structuredClone(cur.bg) };
       const at = st.slides.findIndex((x) => x.id === cur.id) + 1;
       commit([...st.slides.slice(0, at), next, ...st.slides.slice(at)], undefined, next.id);
@@ -186,7 +199,7 @@ export const useMockup = create<State>()((set, get) => {
       commit(slides, undefined, st.active === id ? slides[Math.max(0, at - 1)]!.id : st.active);
     },
     setActive(id) {
-      set({ active: id, selected: get().slides.find((x) => x.id === id)?.items[0]?.id ?? null, time: 0 });
+      set({ active: id, selected: get().slides.find((x) => x.id === id)?.items[0]?.id ?? null, time: 0, show: false });
     },
     moveSlide(id, dir) {
       const st = get();
@@ -214,7 +227,7 @@ export const useMockup = create<State>()((set, get) => {
     },
     reset() {
       const s = newSlide();
-      set({ slides: [s], active: s.id, selected: s.items[0]!.id, past: [], future: [], time: 0, playing: false, started: false });
+      set({ slides: [s], active: s.id, selected: s.items[0]!.id, past: [], future: [], time: 0, playing: false, show: false, started: false });
     },
   };
 });
