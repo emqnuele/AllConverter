@@ -8,13 +8,15 @@ from typing import Any
 from .audio import AudioConverter
 from .base import BaseConverter
 from .document import PDF_OPERATIONS, DocumentConverter
+from .ebook import EbookConverter
 from .enhance import DENOISE_IN, MEDIA_OPERATIONS
 from .image import ImageConverter
 from .video import VideoConverter
 
-# order matters: an extension owned by several converters (e.g. webm audio) resolves to the first
+# order matters: an extension owned by several converters (e.g. webm audio) resolves to the first;
+# calibre comes before the document converter, since it lays out a book better than pandoc does
 _CONVERTERS: tuple[BaseConverter, ...] = (
-    ImageConverter(), VideoConverter(), AudioConverter(), DocumentConverter(),
+    ImageConverter(), VideoConverter(), AudioConverter(), EbookConverter(), DocumentConverter(),
 )
 
 
