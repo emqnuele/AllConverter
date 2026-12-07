@@ -128,6 +128,9 @@ export interface Shape {
   /** behind or in front of the devices */
   front: boolean;
   blur: number;
+  opacity?: number;
+  /** drifts gently in a clip */
+  float?: boolean;
 }
 
 export type OverlayId = "none" | "blinds" | "window" | "leaves" | "palm" | "lattice" | "arch" | "ripples" | "grid";

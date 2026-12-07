@@ -89,6 +89,7 @@ const FORMATS: { id: OutFormat; label: string; video: boolean }[] = [
   { id: "gif", label: "GIF", video: true },
 ];
 
+const SHAPE_NAME: Record<string, string> = { sphere: "Sphere", torus: "Torus", cube: "Cube", pill: "Pill", blob: "Blob", cone: "Cone", star: "Star", ring: "Ring", capsule: "Capsule", wave: "Wave" };
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 const barBtn = "press flex h-8 items-center justify-center gap-1.5 rounded-lg text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
 const toolBtn = "press flex h-8 w-8 items-center justify-center rounded-lg text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
@@ -105,14 +106,20 @@ const mediaSub = (f: () => void) => onMedia(f);
 const modelSub = (f: () => void) => getStudio3D().onReady(f);
 
 function hitTest(placed: Placed[], x: number, y: number): Placed | null {
-  // texts sit above devices, and later things above earlier ones
-  const order = [...placed.filter((p) => p.kind === "text").reverse(), ...placed.filter((p) => p.kind === "item").reverse()];
+  // the order things are drawn in, top first: texts, shapes in front, devices, shapes behind
+  const layer = (f: (p: Placed) => boolean) => placed.filter(f).reverse();
+  const order = [...layer((p) => p.kind === "text"), ...layer((p) => p.kind === "shape" && Boolean(p.front)), ...layer((p) => p.kind === "item"), ...layer((p) => p.kind === "shape" && !p.front)];
   for (const p of order) {
     const a = (-p.rot * Math.PI) / 180;
     const dx = x - p.cx;
     const dy = y - p.cy;
     const lx = dx * Math.cos(a) - dy * Math.sin(a);
     const ly = dx * Math.sin(a) + dy * Math.cos(a);
+    if (p.round) {
+      const d = Math.hypot(lx, ly) / (p.w / 2);
+      if (d <= 1 && d >= (p.hole ?? 0)) return p;
+      continue;
+    }
     if (Math.abs(lx) <= p.w / 2 && Math.abs(ly) <= p.h / 2) return p;
   }
   return null;
@@ -133,6 +140,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const select = useMockup((s) => s.select);
   const setItem = useMockup((s) => s.setItem);
   const setText = useMockup((s) => s.setText);
+  const setShape = useMockup((s) => s.setShape);
   const setSlide = useMockup((s) => s.setSlide);
   const placeMedia = useMockup((s) => s.placeMedia);
   const undo = useMockup((s) => s.undo);
@@ -335,15 +343,16 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     const s = activeSlide(st);
     const it = s.items.find((i) => i.id === target.id);
     const tx = s.texts.find((t) => t.id === target.id);
-    if (!it && !tx) return;
+    const sh = s.fx.shapes.find((x) => x.id === target.id);
+    if (!it && !tx && !sh) return;
     const p0 = toCanvas(e);
     const c0 = { x: e.clientX, y: e.clientY };
-    // a device lives under the camera, a text above it
-    const local = (p: { x: number; y: number }) => (it ? inverse.current.transformPoint(new DOMPoint(p.x, p.y)) : new DOMPoint(p.x, p.y));
+    // devices and shapes live under the camera, a text above it
+    const local = (p: { x: number; y: number }) => (it || sh ? inverse.current.transformPoint(new DOMPoint(p.x, p.y)) : new DOMPoint(p.x, p.y));
     const l0 = local(p0);
     const d0 = Math.hypot(p0.x - target.cx, p0.y - target.cy);
     const a0 = Math.atan2(p0.y - target.cy, p0.x - target.cx);
-    const orig = it ? { x: it.x, y: it.y, size: it.size, rot: it.rotate, rx: it.rx, ry: it.ry } : { x: tx!.x, y: tx!.y, size: tx!.size, rot: tx!.rotate, rx: 0, ry: 0 };
+    const orig = it ? { x: it.x, y: it.y, size: it.size, rot: it.rotate, rx: it.rx, ry: it.ry } : sh ? { x: sh.x, y: sh.y, size: sh.size, rot: sh.rotate, rx: 0, ry: 0 } : { x: tx!.x, y: tx!.y, size: tx!.size, rot: tx!.rotate, rx: 0, ry: 0 };
     const key = `${kind}-${target.id}-${Date.now()}`;
     setDragKind(kind);
     const move = (ev: PointerEvent) => {
@@ -381,6 +390,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
         patch = { rotate: r };
       }
       if (it) setItem(it.id, patch, key);
+      else if (sh) setShape(sh.id, patch, key);
       else setText(tx!.id, patch, key);
     };
     const up = () => {
@@ -399,7 +409,8 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     if (!hit) return select(null);
     select(hit.id);
     if (hit.kind === "text") setTool("text");
-    if (hit.kind === "item" && tool === "text") setTool("device");
+    if (hit.kind === "shape") setTool("scene");
+    if (hit.kind === "item" && (tool === "text" || tool === "scene")) setTool("device");
     startDrag(e, "move", hit);
   };
 
@@ -441,6 +452,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
         const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
         const s = activeSlide(st);
         if (s.items.some((i) => i.id === st.selected)) setItem(st.selected, (i) => ({ x: i.x + dx, y: i.y + dy }), `nudge-${st.selected}`);
+        else if (s.fx.shapes.some((x) => x.id === st.selected)) setShape(st.selected, (x) => ({ x: x.x + dx, y: x.y + dy }), `nudge-${st.selected}`);
         else setText(st.selected, (t) => ({ x: t.x + dx, y: t.y + dy }), `nudge-${st.selected}`);
       } else if (!e.repeat && !e.altKey) {
         const t = TOOLS.find((x) => x.key === k);
@@ -449,7 +461,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo, duplicateSelected, removeSelected, select, setItem, setText, setPlaying, setTool]);
+  }, [undo, redo, duplicateSelected, removeSelected, select, setItem, setText, setShape, setPlaying, setTool]);
 
   // a change makes a shown result stale
   useEffect(() => setDone(null), [slides, format, scale]);
@@ -535,11 +547,12 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const selPlaced = placed.find((p) => p.id === selected);
   const selItem = slide.items.find((i) => i.id === selected);
   const selText = slide.texts.find((t) => t.id === selected);
+  const selShape = slide.fx.shapes.find((x) => x.id === selected);
   const k = cssW / W;
   const wide = "min(118rem, calc(100vw - 2rem))";
   const emptyScreens = slide.items.length > 0 && slide.items.every((i) => !i.media);
   const ratioLabel = RATIOS.find((r) => r.id === slide.ratio)?.id ?? `${slide.w}×${slide.h}`;
-  const selName = selItem ? (modelDef(selItem.device)?.label ?? frameDef(selItem.device)?.label ?? "Device") : selText ? "Text" : "";
+  const selName = selItem ? (modelDef(selItem.device)?.label ?? frameDef(selItem.device)?.label ?? "Device") : selText ? "Text" : selShape ? SHAPE_NAME[selShape.kind] : "";
   const toolDef = TOOLS.find((t) => t.id === tool)!;
   const showStrip = Boolean(selItem) && !playing && !showOn && dragKind === null;
 
@@ -686,7 +699,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
             </div>
 
             <AnimatePresence>
-              {selected && (selItem || selText) && !playing && !showOn && (
+              {selected && (selItem || selText || selShape) && !playing && !showOn && (
                 <m.div
                   key="toolbar"
                   initial={{ opacity: 0, y: -10, scale: 0.97 }}
@@ -706,6 +719,19 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
                     <button type="button" onClick={() => screenInput.current?.click()} className={toolBtn} title="Replace the screen" aria-label="Replace the screen">
                       <ImagePlus className="h-4 w-4" />
                     </button>
+                  )}
+                  {selShape && (
+                    <>
+                      {selShape.colors.map((c, i) => (
+                        <label key={i} className="press relative mx-0.5 h-6 w-6 cursor-pointer rounded-full ring-2 ring-surface shadow-[0_0_0_1px_var(--color-line)]" style={{ background: c }} title={i ? "Shade colour" : "Main colour"}>
+                          <input type="color" value={c} onChange={(e) => setShape(selShape.id, (x) => ({ colors: (i ? [x.colors[0], e.target.value] : [e.target.value, x.colors[1]]) as [string, string] }), `shc${i}-${selShape.id}`)} className="absolute inset-0 cursor-pointer opacity-0" aria-label={i ? "Shade colour" : "Main colour"} />
+                        </label>
+                      ))}
+                      <button type="button" onClick={() => setShape(selShape.id, (x) => ({ front: !x.front }))} className={`${toolBtn} w-auto gap-1 px-2 text-[0.72rem] font-medium`} title={selShape.front ? "Send behind the devices" : "Bring in front of the devices"}>
+                        {selShape.front ? <ArrowDown className="h-4 w-4" /> : <ArrowUp className="h-4 w-4" />}
+                        {selShape.front ? "Behind" : "In front"}
+                      </button>
+                    </>
                   )}
                   <button type="button" onClick={duplicateSelected} className={toolBtn} title="Duplicate (Ctrl D)" aria-label="Duplicate">
                     <Copy className="h-4 w-4" />

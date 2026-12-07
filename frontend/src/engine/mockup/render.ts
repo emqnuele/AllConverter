@@ -29,7 +29,12 @@ export interface RenderOpts {
 /** where each item ended up, in output pixels, for hit testing and handles */
 export interface Placed {
   id: string;
-  kind: "item" | "text";
+  kind: "item" | "text" | "shape";
+  /** a shape in front of the devices, so it is picked before them */
+  front?: boolean;
+  /** picked inside a circle, not its box; `hole` is the empty middle as a share of the radius */
+  round?: boolean;
+  hole?: number;
   cx: number;
   cy: number;
   w: number;
@@ -64,7 +69,12 @@ export function renderSlide(c: Ctx, s: Slide, W: number, H: number, o: RenderOpt
   applyCamera(c, cam, W, H);
   const m = c.getTransform();
   const enter = s.anim.enter;
-  for (const sh of s.fx.shapes) if (!sh.front) drawShape(c, sh, W, H);
+  const shape = (sh: Shape) => {
+    const p = drawShape(c, sh, W, H, o.t, s.anim.duration);
+    const at = m.transformPoint(new DOMPoint(p.cx, p.cy));
+    placed.push({ ...p, cx: at.x, cy: at.y, w: p.w * cam.zoom, h: p.h * cam.zoom, rot: p.rot + cam.rz });
+  };
+  for (const sh of s.fx.shapes) if (!sh.front) shape(sh);
   for (const it of s.items) {
     if (it.hidden) continue;
     const pose = stack(poseAt(enter[it.id], o.t, s.anim.duration), actAt(s.anim.act?.[it.id], o.t, s.anim.duration, Boolean(modelDef(it.device))));
@@ -74,7 +84,7 @@ export function renderSlide(c: Ctx, s: Slide, W: number, H: number, o: RenderOpt
       placed.push({ ...p, cx: at.x, cy: at.y, w: p.w * cam.zoom, h: p.h * cam.zoom, rot: p.rot + cam.rz });
     }
   }
-  for (const sh of s.fx.shapes) if (sh.front) drawShape(c, sh, W, H);
+  for (const sh of s.fx.shapes) if (sh.front) shape(sh);
   c.restore();
   drawOverlay(c, s.fx, W, H);
   drawLight(c, s.light, W, H);
@@ -447,12 +457,19 @@ function drawWithEffects(c: Ctx, it: Item, img: CanvasImageSource, x: number, y:
 
 // ---------- shapes ----------
 
-function drawShape(c: Ctx, sh: Shape, W: number, H: number) {
+export function drawShape(c: Ctx, sh: Shape, W: number, H: number, t = 0, duration = 1): Placed {
   const s = sh.size * Math.min(W, H);
   const [a, b] = sh.colors;
+  // each shape drifts on its own phase, a whole number of times per clip so loops have no seam
+  const phase = seedOf(sh.id);
+  const p = sh.float ? ((t / Math.max(0.1, duration)) + phase) * Math.PI * 2 : 0;
+  const cx = sh.x * W;
+  const cy = sh.y * H + (sh.float ? Math.sin(p) * Math.min(W, H) * 0.014 : 0);
+  const rot = sh.rotate + (sh.float ? Math.sin(p + 1.3) * 5 : 0);
   c.save();
-  c.translate(sh.x * W, sh.y * H);
-  c.rotate(deg(sh.rotate));
+  c.globalAlpha = sh.opacity ?? 1;
+  c.translate(cx, cy);
+  c.rotate(deg(rot));
   if (sh.blur > 0) c.filter = `blur(${sh.blur * s * 0.15}px)`;
   const r = s / 2;
   const ball = (x: number, y: number, rad: number) => {
@@ -512,7 +529,8 @@ function drawShape(c: Ctx, sh: Shape, W: number, H: number) {
       break;
     }
     case "blob": {
-      const rand = rng(sh.size * 1000 + sh.rotate);
+      // seeded by the shape itself, so resizing or turning it never changes its outline
+      const rand = rng(Math.round(phase * 1e6));
       const n = 7;
       const pts = Array.from({ length: n }, (_, i) => {
         const t = (i / n) * Math.PI * 2;
@@ -578,6 +596,15 @@ function drawShape(c: Ctx, sh: Shape, W: number, H: number) {
     }
   }
   c.restore();
+  const round = sh.kind === "sphere" || sh.kind === "ring" || sh.kind === "torus" || sh.kind === "blob" || sh.kind === "star";
+  return { id: sh.id, kind: "shape", front: sh.front, cx, cy, w: s, h: s, rot, round, hole: sh.kind === "ring" ? 0.7 : sh.kind === "torus" ? 0.3 : 0 };
+}
+
+/** a steady number in 0..1 from an id */
+function seedOf(id: string) {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
 }
 
 // ---------- shadow overlays and light ----------
