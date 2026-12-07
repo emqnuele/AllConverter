@@ -74,3 +74,13 @@ def samples(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
         "-shortest", str(out["mp4"]),
     ], check=True)
     return out
+
+
+@pytest.fixture(autouse=True)
+def _fresh_admission():
+    # the client is shared by the whole session, so uploads left open by one test would count against the next
+    from app.jobs import admission
+
+    with admission._lock:
+        admission._by_ip.clear()
+    yield
