@@ -242,7 +242,8 @@ export const useAi = create<State>((set, get) => {
       change("blur", { ...DEFAULT_BLUR, ...preset.blur });
       // the model and language are the person's choice; a page only picks the output
       change("transcribe", { format: preset.transcribe?.format ?? DEFAULT_TRANSCRIBE.format, translate: preset.transcribe?.translate ?? false });
-      const focus = preset.tool ?? null;
+      // the older pages carry only the settings of their tool, which says which one they are about
+      const focus = preset.tool ?? (preset.denoise ? "denoise" : preset.cutout ? "cutout" : null);
       set((st) => ({
         focus,
         // files waiting when the page changes follow it, if they fit

@@ -27,7 +27,8 @@ export const AI_INPUTS: Record<AiTool, string[]> = {
 };
 
 /** In the order a file offers them; the first one a file accepts is what it gets unless a page or a click says otherwise. */
-export const AI_TOOLS: AiTool[] = ["cutout", "upscale", "blur", "denoise", "transcribe"];
+// the order is the default for a file no page asked a tool for: the original two tools keep their files
+export const AI_TOOLS: AiTool[] = ["cutout", "denoise", "upscale", "blur", "transcribe"];
 
 export const AI_LABEL: Record<AiTool, string> = {
   cutout: "Remove background",

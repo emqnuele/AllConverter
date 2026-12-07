@@ -299,7 +299,7 @@ function SettingsPanel() {
         const Panel = PANELS[t];
         return (
           <div key={t} className={several && i > 0 ? "border-t border-line" : ""}>
-            {several && <p className="pt-2 text-[0.72rem] font-semibold tracking-wide text-faint uppercase">{AI_LABEL[t]}</p>}
+            {several && <p data-testid="ai-group" className="pt-2 text-[0.72rem] font-semibold tracking-wide text-faint uppercase">{AI_LABEL[t]}</p>}
             <Panel />
           </div>
         );

@@ -189,7 +189,9 @@ test("a converted photo opens in the image editor, and its landing pages open th
   await page.goto("/image/remove-objects");
   await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(FIXTURES, "astronaut.jpg"));
   await expect(page.getByRole("heading", { name: "Retouch", level: 2 })).toBeVisible();
-  await expect(page.getByRole("radio", { name: "Clone", exact: true })).toHaveAttribute("aria-checked", "true");
+  // the landing page opens on the AI eraser; the clone brush is one click away
+  await expect(page.getByRole("radio", { name: "AI erase", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("radio", { name: "Clone", exact: true })).toBeVisible();
 
   const sitemap = await (await request.get("/sitemap.xml")).text();
   for (const path of ["/image/remove-objects", "/image/curves", "/video/zoom-screen-recording", "/video/remove-silence"]) expect(sitemap).toContain(`${path}</loc>`);

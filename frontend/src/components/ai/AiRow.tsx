@@ -16,7 +16,7 @@ const VERB: Record<AiTool, string> = {
   transcribe: "Transcribing",
 };
 
-const DONE: Record<AiTool, string> = {
+export const DONE: Record<AiTool, string> = {
   cutout: "Background removed",
   upscale: "Upscaled",
   blur: "Blurred",

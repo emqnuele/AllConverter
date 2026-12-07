@@ -7,6 +7,7 @@ import { bytes, download } from "@/lib/format";
 import { clock } from "@/engine/captions";
 import type { AiJob } from "@/state/ai";
 import Segmented from "../ui/Segmented";
+import { DONE } from "./AiRow";
 
 type Side = "before" | "after";
 
@@ -83,6 +84,7 @@ export default function PreviewDialog({ job, onClose }: { job: AiJob | null; onC
   const video = shown ? categoryOf(shown.ext) === "video" : false;
   const picture = result ? categoryOf(result.ext) === "image" : false;
   const transcript = shown?.tool === "transcribe";
+  const afterLabel = shown?.tool ? DONE[shown.tool] : "Result";
 
   return (
     <dialog
@@ -141,7 +143,7 @@ export default function PreviewDialog({ job, onClose }: { job: AiJob | null; onC
                 ) : (
                   <img
                     src={side === "before" ? before! : result.url}
-                    alt={side === "before" ? "Original" : "Result"}
+                    alt={side === "before" ? "Original" : afterLabel}
                     className="block max-h-[calc(100dvh-10rem)] max-w-full object-contain"
                     draggable={false}
                     data-testid="preview-image"
