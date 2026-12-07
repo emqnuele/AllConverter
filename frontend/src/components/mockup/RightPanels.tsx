@@ -6,7 +6,7 @@ import type { Item } from "@/engine/mockup/types";
 import { useMockup } from "@/state/mockupStudio";
 import { Adjust, Grid, Group, Knob, Pad, Tile, degs, pct } from "./kit";
 import { useSelected, useSlide } from "./LeftPanels";
-import { tweenItems } from "./motion";
+import { aimOf, tweenItems } from "./motion";
 import { angleRange, canTurnFully, deviceSlide, posesFor, samePose, useSavedAngles, wrap } from "./previews";
 import { Thumb } from "./Thumb";
 
@@ -78,7 +78,7 @@ export function AngleTab() {
       <Group title="Angles">
         <Grid cols={3}>
           {poses.map((p) => (
-            <Tile key={p.id} aspect="1/1" on={samePose(item, p)} onClick={() => turnTo(p)} label={p.label}>
+            <Tile key={p.id} aspect="1/1" on={samePose(aimOf(item), p)} onClick={() => turnTo(p)} label={p.label}>
               <Thumb slide={card(p)} height={84} />
             </Tile>
           ))}
@@ -98,7 +98,7 @@ export function AngleTab() {
           <Grid cols={3}>
             {saved.map((p) => (
               <div key={p.id} className="group/s relative">
-                <Tile aspect="1/1" on={samePose(item, p)} onClick={() => turnTo(p)} label={p.label} className="w-full">
+                <Tile aspect="1/1" on={samePose(aimOf(item), p)} onClick={() => turnTo(p)} label={p.label} className="w-full">
                   <Thumb slide={card(p)} height={84} />
                 </Tile>
                 <button type="button" onClick={() => forget(p.id)} aria-label={`Forget ${p.label}`} className="press absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow transition-opacity group-hover/s:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100">

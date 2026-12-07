@@ -21,8 +21,16 @@ export interface PoseTarget {
 
 let running = 0;
 
-/** true while devices glide to a pose, so pickers can show where they are going rather than where they are */
+let heading = new Map<string, PoseTarget["to"]>();
+
+/** true while devices glide to a pose */
 export const tweening = () => running !== 0;
+
+/** a device as it will be once its glide ends, so every picker marks the destination at once instead of losing it mid-turn */
+export function aimOf<T extends Item>(item: T): T {
+  const to = running ? heading.get(item.id) : undefined;
+  return to ? { ...item, ...to } : item;
+}
 
 /** shortest way round for a device that can spin all the way */
 function delta(from: number, to: number, wrap: boolean) {
@@ -55,6 +63,7 @@ export function tweenItems(targets: PoseTarget[], ms = 560) {
     })
     .filter((p) => p !== null);
   if (!plan.length) return;
+  heading = new Map(targets.map((t) => [t.id, t.to]));
 
   const key = `tween-${Date.now()}`;
   const write = (k: number) =>
@@ -83,6 +92,8 @@ export function tweenItems(targets: PoseTarget[], ms = 560) {
     running = t < 1 ? requestAnimationFrame(step) : 0;
   };
   running = requestAnimationFrame(step);
+  // the starting frame, written at once, tells every picker where the device is heading without waiting a frame
+  write(0);
 }
 
 // ---------- stage crossfade ----------
