@@ -101,15 +101,18 @@ function removeJob(job: Job): void {
   void fetch(jobUrl(job), { method: "DELETE", headers: HEADERS }).catch(() => {});
 }
 
-const BUSY_RETRIES = 5;
+// a full or overloaded server may stay that way, so after this long the file gives up; a 429 only means this visitor's own files are ahead, so it waits for them
+const BUSY_GIVE_UP_MS = 10 * 60 * 1000;
 
 /** A busy or full server says when to come back; the file waits for it instead of failing. */
 async function whenFree<T>(start: () => Promise<T>, progress: ProgressFn, signal?: AbortSignal): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
+  const since = Date.now();
+  for (;;) {
     try {
       return await start();
     } catch (e) {
-      if (!(e instanceof RequestFailed) || (e.status !== 429 && e.status !== 503) || attempt >= BUSY_RETRIES) throw e;
+      if (!(e instanceof RequestFailed) || (e.status !== 429 && e.status !== 503)) throw e;
+      if (e.status === 503 && Date.now() - since > BUSY_GIVE_UP_MS) throw e;
       progress(0, "waiting for the server");
       await wait(Math.min(60, e.retryAfter ?? 10) * 1000, signal);
     }
@@ -230,8 +233,24 @@ async function download(url: string, total: number | null, progress: ProgressFn,
 // each server job holds an upload and a server worker, so only a few run at once
 let freeSlots = 3;
 const waiting: (() => void)[] = [];
-async function slot<T>(fn: () => Promise<T>): Promise<T> {
-  while (freeSlots === 0) await new Promise<void>((r) => waiting.push(r));
+async function slot<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  while (freeSlots === 0) {
+    // a file cancelled while it waits its turn leaves the line at once
+    await new Promise<void>((resolve, reject) => {
+      const go = () => {
+        signal?.removeEventListener("abort", stop);
+        resolve();
+      };
+      const stop = () => {
+        const at = waiting.indexOf(go);
+        if (at >= 0) waiting.splice(at, 1);
+        reject(new Cancelled());
+      };
+      if (signal?.aborted) return reject(new Cancelled());
+      waiting.push(go);
+      signal?.addEventListener("abort", stop, { once: true });
+    });
+  }
   freeSlots--;
   try {
     return await fn();
@@ -246,7 +265,7 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
  * 30% upload, 60% processing, 10% download.
  */
 export function convertOnServer(...args: Parameters<typeof convertOnServerNow>) {
-  return slot(() => convertOnServerNow(...args));
+  return slot(() => convertOnServerNow(...args), args[6]);
 }
 
 async function convertOnServerNow(

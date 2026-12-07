@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_JOBS: str = "120/minute"
     RATE_LIMIT_CHUNKS: str = "300/minute"
     # jobs one visitor may have uploading, waiting or running at once
-    MAX_ACTIVE_JOBS_PER_IP: int = 6
+    MAX_ACTIVE_JOBS_PER_IP: int = 10
     # jobs waiting for a worker before new ones are turned away with 503
     MAX_QUEUED_JOBS: int = 64
     # free space kept on the jobs disk beyond the file being accepted
