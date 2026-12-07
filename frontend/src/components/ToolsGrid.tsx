@@ -8,6 +8,7 @@ const OPEN: Record<ToolCat, string> = {
   pdf: "Open the PDF studio",
   image: "Open the image editor",
   video: "Open the video editor",
+  mockup: "Open the mockup studio",
   ai: "Open the AI tools",
   compress: "Open the compressor",
   convert: "Open the converter",

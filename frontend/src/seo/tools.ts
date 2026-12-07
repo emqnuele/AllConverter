@@ -4,14 +4,16 @@ import { COMPRESS_PAGES, compressPath, compressTitle } from "./compress";
 import { IMAGE_PAGES, imagePath } from "./image";
 import { PDF_TOOLS, pdfToolPath } from "./pdf";
 import { VIDEO_PAGES, videoPath } from "./video";
+import { MOCKUP_PAGES, mockupPath } from "./mockup";
 import { PAIRS, name, pairPath, registerDirectory } from "./catalog";
 
-export type ToolCat = "pdf" | "image" | "video" | "ai" | "compress" | "convert";
+export type ToolCat = "pdf" | "image" | "video" | "mockup" | "ai" | "compress" | "convert";
 
 export const CATS: { id: ToolCat; label: string; href: string; blurb: string }[] = [
   { id: "pdf", label: "PDF", href: "/pdf", blurb: "Merge, sign, edit and compress PDFs" },
   { id: "image", label: "Image", href: "/image", blurb: "Resize, crop, retouch and clean photos" },
   { id: "video", label: "Video and audio", href: "/video", blurb: "Cut, zoom, caption and fix the sound" },
+  { id: "mockup", label: "Mockup", href: "/mockup", blurb: "Screenshots on 3D devices, as images or videos" },
   { id: "ai", label: "AI", href: "/ai", blurb: "Cut out backgrounds, clean up noise" },
   { id: "compress", label: "Compress", href: "/compress", blurb: "Make any file smaller" },
   { id: "convert", label: "Convert", href: "/", blurb: "Turn one format into another" },
@@ -60,14 +62,23 @@ export const TOOLS: ToolEntry[] = [
     words: `${p.short} ${p.accepts} mp4 mp3`,
   })),
   {
-    key: "image-mockup",
+    key: "mockup-generator",
     href: "/mockup",
     title: "Mockup generator",
     desc: "Put screenshots and screen recordings into 3D iPhone, iPad and MacBook models on studio backgrounds, then save an image or a video.",
-    cat: "image" as const,
-    icon: "image:mockup",
+    cat: "mockup" as const,
+    icon: "mockup:generator",
     words: "mockup device frame iphone macbook ipad screenshot app store shots",
   },
+  ...MOCKUP_PAGES.map((p) => ({
+    key: `mockup-${p.slug}`,
+    href: mockupPath(p),
+    title: p.title,
+    desc: p.why,
+    cat: "mockup" as const,
+    icon: `mockup:${p.slug}`,
+    words: `${p.short} mockup device frame screenshot`,
+  })),
   ...AI_PAGES.map((p) => ({
     key: `ai-${p.slug}`,
     href: aiPath(p),
@@ -113,6 +124,7 @@ export const POPULAR_KEYS = [
   "pdf-scan",
   "convert-heic-jpg",
   "image-photo-editor",
+  "mockup-generator",
 ];
 
 /** The few tools a family is best known for, popular ones first. */

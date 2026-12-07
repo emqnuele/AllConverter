@@ -1,5 +1,14 @@
 import {
   Smartphone,
+  Tablet,
+  Laptop,
+  Monitor,
+  Watch,
+  AppWindow,
+  Store,
+  Clapperboard,
+  MonitorSmartphone,
+  Share2,
   Aperture,
   ArrowLeftRight,
   AudioLines,
@@ -75,12 +84,25 @@ export const VIDEO_ICON: Record<VideoToolId, LucideIcon> = {
   motion: Blend,
 };
 
+const MOCKUP_ICON: Record<string, LucideIcon> = {
+  "ipad-mockup": Tablet,
+  "macbook-mockup": Laptop,
+  "monitor-mockup": Monitor,
+  "apple-watch-mockup": Watch,
+  "browser-mockup": AppWindow,
+  "screenshot-beautifier": Frame,
+  "app-store-screenshots": Store,
+  "video-mockup": Clapperboard,
+  "responsive-mockup": MonitorSmartphone,
+  "social-media-mockup": Share2,
+};
+
 const FILE_ICON: Record<string, LucideIcon> = { image: FileImage, video: FileVideo, audio: FileAudio, document: FileText, data: FileSpreadsheet };
 
 export function iconFor(id: string): LucideIcon {
   const [kind, rest = ""] = id.split(":");
   if (kind === "pdf") return TOOL_ICON[rest as PdfToolId] ?? FileText;
-  if (id === "image:mockup") return Smartphone;
+  if (kind === "mockup") return MOCKUP_ICON[rest] ?? Smartphone;
   if (kind === "image") return IMAGE_ICON[rest as ImageToolId] ?? FileImage;
   if (kind === "video") return VIDEO_ICON[rest as VideoToolId] ?? FileVideo;
   if (kind === "ai") return rest === "image" ? Wand2 : AudioLines;
@@ -92,6 +114,7 @@ export const CAT_ICON: Record<ToolCat, LucideIcon> = {
   pdf: FileText,
   image: Images,
   video: Film,
+  mockup: Smartphone,
   ai: Sparkles,
   compress: Minimize2,
   convert: ArrowLeftRight,

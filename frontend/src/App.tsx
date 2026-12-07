@@ -12,6 +12,9 @@ import { aiFor, relatedAi } from "@/seo/ai";
 import { relatedPdfTools } from "@/seo/pdf";
 import { IMAGE_GROUPS, imagePath, relatedImage } from "@/seo/image";
 import { VIDEO_GROUPS, relatedVideo, videoPath } from "@/seo/video";
+import { MOCKUP_GROUPS, mockupPath, relatedMockup } from "@/seo/mockup";
+import { useMockupLaunch } from "@/state/mockupLaunch";
+import MockupStart from "./components/mockup/MockupStart";
 import { useImageStudio } from "@/state/imageStudio";
 import { isEditableMedia, useVideoStudio } from "@/state/videoStudio";
 import { applyHead } from "@/seo/head";
@@ -38,7 +41,7 @@ import History from "./components/History";
 import StudioDropZone from "./components/StudioDropZone";
 import { LinkDirectory, RelatedLinks } from "./components/ToolLinks";
 import ToolsGrid, { MoreTools } from "./components/ToolsGrid";
-import { Film, Images, Smartphone } from "lucide-react";
+import { Film, Images } from "lucide-react";
 
 /** The kind of file a compression page is about, for suggesting the AI tool that fits it. */
 function compressCategory(p: { group: string; slug: string }): string {
@@ -53,6 +56,9 @@ const VideoStudio = lazy(() => import("./components/video/VideoStudio"));
 const MockupStudio = lazy(() => import("./components/mockup/MockupStudio"));
 
 const IMAGE_DIR = IMAGE_GROUPS.map((g) => ({ title: g.title, links: g.pages.map((p) => ({ href: imagePath(p), label: p.title })) }));
+// the width the mockup studio opens at, so its placeholder does not jump
+const STUDIO_WIDE = "min(118rem, calc(100vw - 2rem))";
+const MOCKUP_DIR = MOCKUP_GROUPS.map((g) => ({ title: g.title, links: g.pages.map((p) => ({ href: mockupPath(p), label: p.title })) }));
 const VIDEO_DIR = VIDEO_GROUPS.map((g) => ({ title: g.title, links: g.pages.map((p) => ({ href: videoPath(p), label: p.title })) }));
 const motionFeatures = () => import("@/lib/motionFeatures").then((mod) => mod.default);
 
@@ -99,9 +105,11 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const applyVideoPreset = useVideoStudio((s) => s.applyPreset);
   const imagesOpen = useImageStudio((s) => s.images.length > 0);
   const videoOpen = useVideoStudio((s) => s.file !== null);
+  const mockupOpen = useMockupLaunch((s) => s.open);
+  const launchMockup = useMockupLaunch((s) => s.launch);
+  const mockupPreset = route.kind === "mockup" ? (route.page?.preset ?? null) : null;
   // with work open, the editor takes the screen; the heading stays for screen readers and search
-  // the mockup studio is a canvas from the start, so it always takes the screen
-  const working = (mode === "image" && imagesOpen) || (mode === "video" && videoOpen) || mode === "mockup";
+  const working = (mode === "image" && imagesOpen) || (mode === "video" && videoOpen) || (mode === "mockup" && mockupOpen);
   const hasItems = mode === "compress" ? hasJobs : mode === "ai" ? hasAiJobs : hasConvertItems;
 
   useLegacyHashRedirect();
@@ -128,13 +136,16 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
       else if (mode === "compress") addToCompress(files);
       else if (mode === "ai") addToAi(files);
       else if (mode === "image") addToImage(files);
-      else if (mode === "mockup") window.dispatchEvent(new CustomEvent("ac-mockup-files", { detail: files }));
+      else if (mode === "mockup") {
+        if (mockupOpen) window.dispatchEvent(new CustomEvent("ac-mockup-files", { detail: files }));
+        else launchMockup(mockupPreset, files);
+      }
       else if (mode === "video") {
         const media = files.find((f) => isEditableMedia(f.name));
         if (media) loadVideo(media);
       } else addFiles(files);
     },
-    [mode, addFiles, addToCompress, addToAi, addToImage, loadVideo],
+    [mode, addFiles, addToCompress, addToAi, addToImage, loadVideo, mockupOpen, launchMockup, mockupPreset],
   );
   const dragging = useDropTarget(onFiles);
   const studioPlaceholder = <PdfDropZone tool={route.kind === "pdf" ? (route.tool?.id ?? null) : null} dragging={dragging} />;
@@ -143,7 +154,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   // an open studio is the whole page; the prerender keeps the reading content for search engines
   const bare = working && hydrated;
   // the home page lists every family already; the other pages point to the families they are not
-  const moreFrom = route.kind === "pair" ? "convert" : mode === "mockup" ? "image" : mode !== "convert" && mode !== "tools" && mode !== "credits" ? mode : null;
+  const moreFrom = route.kind === "pair" ? "convert" : mode !== "convert" && mode !== "tools" && mode !== "credits" ? mode : null;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -189,12 +200,12 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
               <StudioDropZone icon={Images} title="Drop images here" dragging={dragging} />
             )
           ) : mode === "mockup" ? (
-            hydrated ? (
-              <Suspense fallback={<StudioDropZone icon={Smartphone} title="Drop a screenshot or a screen recording" dragging={dragging} />}>
+            hydrated && mockupOpen ? (
+              <Suspense fallback={<div role="status" aria-label="Opening the mockup studio" className="surface h-[max(42rem,calc(100dvh-6.5rem))] animate-pulse rounded-[1.6rem]" style={{ width: STUDIO_WIDE, marginLeft: `calc((100% - ${STUDIO_WIDE}) / 2)` }} />}>
                 <MockupStudio dragging={dragging} />
               </Suspense>
             ) : (
-              <StudioDropZone icon={Smartphone} title="Drop a screenshot or a screen recording" dragging={dragging} />
+              <MockupStart page={route.kind === "mockup" ? route.page : null} dragging={dragging} />
             )
           ) : mode === "video" ? (
             hydrated ? (
@@ -227,6 +238,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
                   <PdfDirectory title="Work with PDFs" />
                   <LinkDirectory id="image-dir" title="Edit images" groups={IMAGE_DIR} />
                   <LinkDirectory id="video-dir" title="Edit video and audio" groups={VIDEO_DIR} />
+                  <LinkDirectory id="mockup-dir" title="Make mockups" groups={MOCKUP_DIR} />
                   <AiDirectory title="Clean up with AI" />
                   <p className="mt-10 text-[0.86rem]">
                     <Link href="/tools" className="font-medium text-accent underline-offset-[3px] hover:underline">
@@ -250,6 +262,10 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
               {route.kind === "video" && (route.page ? <HowItWorks text={route.page.how} /> : <LinkDirectory id="video-dir" title="Every video and audio tool" groups={VIDEO_DIR} />)}
               {route.kind === "video" && route.page && (
                 <RelatedLinks id="related-video" title="More video and audio tools" links={relatedVideo(route.page).map((p) => ({ href: videoPath(p), label: p.title }))} all={{ href: "/video", label: "See every video and audio tool" }} />
+              )}
+              {route.kind === "mockup" && (route.page ? <HowItWorks text={route.page.how} /> : <LinkDirectory id="mockup-dir" title="Every mockup" groups={MOCKUP_DIR} />)}
+              {route.kind === "mockup" && route.page && (
+                <RelatedLinks id="related-mockup" title="More mockups" links={relatedMockup(route.page).map((p) => ({ href: mockupPath(p), label: p.title }))} all={{ href: "/mockup", label: "Open the mockup generator" }} />
               )}
               {route.kind === "video" && <RelatedAi title="Clean up the sound with AI" pages={aiFor(route.page?.accepts === "audio" ? "audio" : "video")} />}
               {moreFrom && <MoreTools current={moreFrom} />}

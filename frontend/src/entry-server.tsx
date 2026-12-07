@@ -8,6 +8,7 @@ export { PDF_PAGES, pdfToolPath } from "./seo/pdf";
 export { AI_PAGES, aiPath } from "./seo/ai";
 export { IMAGE_PAGES, imagePath } from "./seo/image";
 export { VIDEO_PAGES, videoPath } from "./seo/video";
+export { MOCKUP_PAGES, mockupPath } from "./seo/mockup";
 export { headTags } from "./seo/head";
 
 export function render(path: string): string {

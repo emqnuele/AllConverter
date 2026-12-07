@@ -36,6 +36,7 @@ import type { Slide } from "@/engine/mockup/types";
 import { bytes, download } from "@/lib/format";
 import { navigate } from "@/lib/router";
 import { zipBlobs } from "@/lib/zip";
+import { useMockupLaunch } from "@/state/mockupLaunch";
 import { activeSlide, useMockup, type MockupTool } from "@/state/mockupStudio";
 import { useVideoStudio } from "@/state/videoStudio";
 import NextSteps from "../NextSteps";
@@ -159,6 +160,13 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const showOn = useMockup((s) => s.show && s.slides.length > 1);
   const setActive = useMockup((s) => s.setActive);
   const reset = useMockup((s) => s.reset);
+  const closeLaunch = useMockupLaunch((s) => s.close);
+  // a fresh start goes back to the landing, where a device or a use is picked
+  const startOver = () => {
+    reset();
+    closeLaunch();
+    window.scrollTo({ top: 0 });
+  };
 
   const mediaTick = useExternal(mediaSub);
   const modelTick = useExternal(modelSub);
@@ -311,6 +319,13 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     },
     [placeMedia, setSlide],
   );
+
+  // the landing, or another tool, hands over a set-up and files before this code has loaded
+  useEffect(() => useMockup.getState().applyPreset(useMockupLaunch.getState().preset), []);
+  const launched = useMockupLaunch((s) => s.files);
+  useEffect(() => {
+    if (launched.length) void importFiles(useMockupLaunch.getState().take());
+  }, [launched, importFiles]);
 
   // files dropped anywhere on the page arrive through the app, which hands them here
   useEffect(() => {
@@ -551,7 +566,9 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const k = cssW / W;
   const wide = "min(118rem, calc(100vw - 2rem))";
   const emptyScreens = slide.items.length > 0 && slide.items.every((i) => !i.media);
-  const ratioLabel = RATIOS.find((r) => r.id === slide.ratio)?.id ?? `${slide.w}×${slide.h}`;
+  const ratioDef = RATIOS.find((r) => r.id === slide.ratio);
+  // plain ratios read best as numbers, named sizes by their name
+  const ratioLabel = ratioDef ? (ratioDef.group === "Basic" ? ratioDef.id : ratioDef.label) : `${slide.w}×${slide.h}`;
   const selName = selItem ? (modelDef(selItem.device)?.label ?? frameDef(selItem.device)?.label ?? "Device") : selText ? "Text" : selShape ? SHAPE_NAME[selShape.kind] : "";
   const toolDef = TOOLS.find((t) => t.id === tool)!;
   const showStrip = Boolean(selItem) && !playing && !showOn && dragKind === null;
@@ -577,7 +594,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={() => screenInput.current?.click()} className={`${barBtn} px-2.5`}>
             <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add media</span>
           </button>
-          <button type="button" onClick={reset} className={`${barBtn} hidden px-2.5 text-mute sm:flex`}>
+          <button type="button" onClick={startOver} className={`${barBtn} hidden px-2.5 text-mute sm:flex`}>
             Start over
           </button>
         </div>

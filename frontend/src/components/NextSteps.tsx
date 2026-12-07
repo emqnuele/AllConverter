@@ -8,6 +8,7 @@ import { useAi } from "@/state/ai";
 import { useCompress } from "@/state/compress";
 import { isStudioImage, useImageStudio } from "@/state/imageStudio";
 import { usePdfInbox } from "@/state/inbox";
+import { useMockupLaunch } from "@/state/mockupLaunch";
 import { useStore } from "@/state/store";
 import { isEditableMedia, useVideoStudio } from "@/state/videoStudio";
 
@@ -46,12 +47,7 @@ function stepsFor(name: string, from: StepFrom): Step[] {
       id: "mockup",
       label: "Put it on a device",
       icon: Smartphone,
-      // the studio is loaded only when asked for, so other tools stay light
-      go: (f) =>
-        void Promise.all([import("@/engine/mockup/media"), import("@/state/mockupStudio")])
-          .then(async ([media, studio]) => studio.useMockup.getState().placeMedia((await media.addMedia(f)).id))
-          .catch(() => undefined)
-          .finally(() => navigate("/mockup")),
+      go: (f) => (useMockupLaunch.getState().launch(null, [f]), navigate("/mockup")),
     });
   if (ext === "pdf")
     out.push({

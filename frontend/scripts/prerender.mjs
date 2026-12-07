@@ -8,7 +8,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const ssr = join(root, "dist-ssr");
 const mod = await import(pathToFileURL(join(ssr, "entry-server.js")).href);
-const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, markdownPath, PAIRS, metaFor, name, pairPath, COMPRESS_PAGES, compressPath, compressTitle, PDF_PAGES, pdfToolPath, AI_PAGES, aiPath, IMAGE_PAGES, imagePath, VIDEO_PAGES, videoPath } = mod;
+const { ALL_ROUTES, routePath, parseRoute, render, headTags, SITE_URL, markdownPath, PAIRS, metaFor, name, pairPath, COMPRESS_PAGES, compressPath, compressTitle, PDF_PAGES, pdfToolPath, AI_PAGES, aiPath, IMAGE_PAGES, imagePath, VIDEO_PAGES, videoPath, MOCKUP_PAGES, mockupPath } = mod;
 
 const template = await readFile(join(dist, "index.html"), "utf8");
 if (!template.includes("<!--app-head-->") || !template.includes("<!--app-html-->")) throw new Error("index.html lost its placeholders");
@@ -26,6 +26,8 @@ const turndown = new TurndownService({ headingStyle: "atx", bulletListMarker: "-
 turndown.remove(["button", "svg", "script", "style", "form", "input", "select", "textarea", "noscript", "template", "dialog"]);
 // the front matter already carries the url, so the trail would only push the title down
 turndown.remove((node) => node.nodeName === "NAV" && node.getAttribute("aria-label") === "Breadcrumb");
+// pickers made of buttons leave only their labels and bullets behind, so a page marks them as controls
+turndown.remove((node) => node.nodeType === 1 && node.hasAttribute("data-controls"));
 turndown.addRule("question", { filter: "summary", replacement: (content) => `\n\n### ${content.trim()}\n\n` });
 turndown.addRule("absolute links", {
   filter: (node) => node.nodeName === "A" && node.getAttribute("href"),
@@ -79,6 +81,7 @@ const squeeze = metaFor({ kind: "compress", page: null });
 const ai = metaFor({ kind: "ai", page: null });
 const image = metaFor({ kind: "image", page: null });
 const video = metaFor({ kind: "video", page: null });
+const mockup = metaFor({ kind: "mockup", page: null });
 const tools = metaFor({ kind: "tools" });
 const credits = metaFor({ kind: "credits" });
 await writeFile(
@@ -98,6 +101,7 @@ AllConverter is a free web app that converts and compresses files. Most conversi
 - AI tools, running in the browser: remove the background from photos (transparent, a solid colour or blurred) and remove background noise from audio and video recordings
 - PDF tools: merge, split, organize, rotate, delete and extract pages, edit, sign, redact, fill forms, watermark, page numbers, crop, page size, pages per sheet, metadata, repair, flatten, extract images, compress, password protect and unlock, PDF to PowerPoint, PDF to Excel, scan to PDF with the camera, compare two versions, OCR, summarize with the AI model built into the browser, and translate into a new PDF that keeps the layout, pictures and colours of the original, on the device
 - Image editor, in the browser: resize, crop, rotate and flip, straighten, filters and colour adjustments, borders with generated patterns, watermark, blur or pixelate faces and plates, remove EXIF and GPS data, for one photo or a whole batch
+- Mockup generator, in the browser: screenshots and screen recordings on 3D iPhone, iPad, MacBook, monitor and Apple Watch models or in browser frames, App Store and social media sizes, saved as images or MP4, WebM and GIF videos
 - Video and audio editor, in the browser: trim, crop, rotate, resize, brightness, contrast and saturation, the video as a card on an animated or gradient background, mute, change volume, fade in and out, extract audio
 
 ## Pages
@@ -108,6 +112,7 @@ AllConverter is a free web app that converts and compresses files. Most conversi
 - [AI tools](${SITE_URL}/ai.md): ${ai.lede}
 - [Image editor](${SITE_URL}/image.md): ${image.lede}
 - [Video and audio editor](${SITE_URL}/video.md): ${video.lede}
+- [Mockup generator](${SITE_URL}/mockup.md): ${mockup.lede}
 - [All tools](${SITE_URL}/tools.md): ${tools.lede}
 - [Credits](${SITE_URL}/credits.md): ${credits.lede}
 
@@ -131,6 +136,10 @@ ${IMAGE_PAGES.map((p) => `- [${p.title}](${SITE_URL}${markdownPath(imagePath(p))
 
 ${VIDEO_PAGES.map((p) => `- [${p.title}](${SITE_URL}${markdownPath(videoPath(p))}): ${p.why} ${p.how}`).join("\n")}
 
+## Mockups
+
+${MOCKUP_PAGES.map((p) => `- [${p.title}](${SITE_URL}${markdownPath(mockupPath(p))}): ${p.why} ${p.how}`).join("\n")}
+
 ## AI tools
 
 ${AI_PAGES.map((p) => `- [${p.title}](${SITE_URL}${markdownPath(aiPath(p))}): ${p.why} ${p.how}`).join("\n")}
@@ -152,7 +161,7 @@ await writeFile(join(dist, "llms-full.txt"), `# AllConverter, every page\n\n> ${
   )
   .join("\n---\n\n")}`);
 
-const CATEGORY = { home: "Converter", pair: "Conversion", compress: "Compression", pdf: "PDF", ai: "AI", image: "Image editing", video: "Video and audio editing", tools: "Directory", credits: "Credits" };
+const CATEGORY = { home: "Converter", pair: "Conversion", compress: "Compression", pdf: "PDF", ai: "AI", image: "Image editing", video: "Video and audio editing", mockup: "Mockups", tools: "Directory", credits: "Credits" };
 await writeFile(
   join(dist, "tools.json"),
   JSON.stringify(
