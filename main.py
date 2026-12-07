@@ -67,6 +67,27 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     runner.stop()
 
 
+def _origin_allowed(request: Request, origin: str) -> bool:
+    configured = {o.strip().rstrip("/") for o in settings.CORS_ORIGINS.split(",") if o.strip()}
+    if "*" in configured:
+        return True
+    own = {settings.PUBLIC_URL.rstrip("/"), f"{request.url.scheme}://{request.headers.get('host', '')}"}
+    return origin.rstrip("/") in own | configured
+
+
+def _from_this_site(request: Request) -> bool:
+    """The internal header is easy to copy; these two are set by the browser and a page on another site cannot change them."""
+    origin = request.headers.get("origin")
+    site = request.headers.get("sec-fetch-site")
+    if site == "same-origin":
+        return True
+    if site is not None:
+        # same-site or cross-site: only origins the deployment lists for cors may call
+        return origin is not None and _origin_allowed(request, origin)
+    # no fetch metadata: an older browser or a script; a browser still names its origin
+    return origin is None or _origin_allowed(request, origin)
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="AllConverter API",
@@ -88,7 +109,7 @@ def create_app() -> FastAPI:
             # results and event streams are opened by the browser directly and carry a job token instead
             is_download = request.url.path.startswith("/api/jobs/") and request.method == "GET"
             sent_header = request.headers.get("X-Requested-With", "")
-            if not is_download and sent_header != settings.INTERNAL_HEADER_VALUE:
+            if not is_download and (sent_header != settings.INTERNAL_HEADER_VALUE or not _from_this_site(request)):
                 return JSONResponse(
                     status_code=403,
                     content={"detail": "Forbidden: API is for internal use only"},

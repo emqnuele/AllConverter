@@ -75,6 +75,21 @@ def test_api_requires_header(site: TestClient, monkeypatch: pytest.MonkeyPatch) 
     assert ok.status_code == 200
 
 
+def test_api_refuses_other_sites_even_with_the_header(site: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "REQUIRE_INTERNAL_HEADER", True)
+    header = {"X-Requested-With": settings.INTERNAL_HEADER_VALUE}
+    assert site.get("/api/capabilities", headers=header | {"Sec-Fetch-Site": "same-origin"}).status_code == 200
+    cross = header | {"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}
+    assert site.get("/api/capabilities", headers=cross).status_code == 403
+    assert site.get("/api/capabilities", headers=header | {"Origin": "https://evil.example"}).status_code == 403
+    assert site.get("/api/capabilities", headers=header | {"Origin": settings.PUBLIC_URL}).status_code == 200
+    monkeypatch.setattr(settings, "CORS_ORIGINS", "https://friend.example")
+    friend = header | {"Sec-Fetch-Site": "cross-site", "Origin": "https://friend.example"}
+    assert site.get("/api/capabilities", headers=friend).status_code == 200
+
+
 def test_markdown_copy_by_address(site: TestClient) -> None:
     resp = site.get("/pdf.md")
     assert resp.status_code == 200
