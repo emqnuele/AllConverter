@@ -63,7 +63,13 @@ export interface DocumentOptions {
   lang?: string;
 }
 
-export type JobOptions = ImageOptions & MediaOptions & DocumentOptions;
+export interface VectorOptions {
+  /** full colour shapes, black and white line art, or square pixels for pixel art */
+  vector_mode?: "color" | "bw" | "pixel";
+  vector_detail?: "low" | "medium" | "high";
+}
+
+export type JobOptions = ImageOptions & MediaOptions & DocumentOptions & VectorOptions;
 
 export type CompressLevel = "small" | "balanced" | "high";
 

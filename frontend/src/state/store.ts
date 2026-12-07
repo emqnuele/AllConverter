@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { convert } from "@/engine";
 import { canonical, categoryOf, extOf, stemOf, type Category } from "@/engine/formats";
 import { defaultTarget, type Capabilities, type Engine } from "@/engine/routes";
-import type { DocumentOptions, ImageOptions, MediaOptions } from "@/engine/types";
+import type { DocumentOptions, ImageOptions, MediaOptions, VectorOptions } from "@/engine/types";
 import { Cancelled } from "@/engine/types";
 import { frameProgress } from "@/lib/progress";
 import { makeThumbnail } from "@/lib/thumbs";
@@ -33,7 +33,7 @@ export interface Item {
 }
 
 export interface Options {
-  image: ImageOptions;
+  image: ImageOptions & VectorOptions;
   media: MediaOptions;
   document: DocumentOptions;
 }

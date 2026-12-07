@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import type { ImageOptions } from "../types";
 import { LocalUnsupported } from "../types";
+import { decodeRaw, isRaw } from "./rawPhoto";
 
 export async function decode(input: Blob | ImageBitmap, ext: string): Promise<ImageBitmap> {
   if (input instanceof ImageBitmap) return input;
@@ -12,6 +13,9 @@ export async function decode(input: Blob | ImageBitmap, ext: string): Promise<Im
       const { heicTo } = await import("heic-to/csp");
       return heicTo({ blob: input, type: "bitmap" });
     }
+  }
+  if (isRaw(ext)) {
+    return decodeRaw(input);
   }
   if (ext === "tiff" || ext === "tif") {
     const UTIF = (await import("utif2")).default;

@@ -1,6 +1,6 @@
 // single source for every public page: read by the app at runtime and by the prerenderer at build time
 import { LABEL, categoryOf } from "../engine/formats";
-import { runsLocally } from "../engine/routes";
+import { RAW_IN, runsLocally } from "../engine/routes";
 import { sizeLimit } from "../lib/format";
 import { COMPRESS_PAGES, compressHeading, compressPath, compressTitle, findCompressPage, type CompressPage } from "./compress";
 import { AI_PAGES, aiPath, findAiPage, type AiPage } from "./ai";
@@ -68,6 +68,36 @@ export const PAIRS: Pair[] = [
   { from: "json", to: "csv", why: "Look at API data in a spreadsheet; nested fields become their own columns." },
   { from: "xls", to: "xlsx", why: "Bring old Excel 97 to 2003 workbooks to the modern format." },
   { from: "xml", to: "json", why: "JSON is far easier to work with in JavaScript and most modern tools." },
+  { from: "png", to: "svg", why: "An SVG traced from a logo or icon scales to any size without blurring, and cutting machines and editors can use its shapes." },
+  { from: "jpg", to: "svg", why: "Turn a photo, a scanned drawing or a sketch into vector shapes that stay sharp at any size." },
+  { from: "dng", to: "jpg", why: "DNG raw photos are huge and need an editor; a JPG opens and shares anywhere." },
+  { from: "cr2", to: "jpg", why: "Canon raw files open only in photo editors; a JPG works on every phone, site and printer." },
+  { from: "nef", to: "jpg", why: "Nikon raw files open only in photo editors; a JPG works on every phone, site and printer." },
+  { from: "arw", to: "jpg", why: "Sony raw files open only in photo editors; a JPG works on every phone, site and printer." },
+  { from: "cr2", to: "png", why: "Develop a Canon raw photo into a lossless PNG to keep editing without new compression." },
+  { from: "dng", to: "tiff", why: "TIFF keeps every pixel of a developed raw photo for print and archive." },
+  { from: "srt", to: "vtt", why: "Web players and HTML5 video read WebVTT subtitles, not SRT." },
+  { from: "vtt", to: "srt", why: "SRT is the subtitle format TVs, VLC, Premiere and most editors read." },
+  { from: "ass", to: "srt", why: "Styled ASS subtitles from anime and fansubs play in more players once they are plain SRT." },
+  { from: "srt", to: "ass", why: "ASS adds a font, size and outline that players like VLC and mpv show exactly." },
+  { from: "ttf", to: "woff2", why: "WOFF2 is the smallest web font format, often a third of the size of a TTF, and every browser reads it." },
+  { from: "otf", to: "woff2", why: "Put a desktop font on a website: WOFF2 is the compressed format browsers load fastest." },
+  { from: "woff2", to: "ttf", why: "Install a web font on your computer or use it in a design app, which want TTF." },
+  { from: "otf", to: "ttf", why: "Some apps, embroidery machines and older systems only accept TrueType fonts." },
+  { from: "ttf", to: "woff", why: "WOFF is the compressed web font older browsers and some email clients still read." },
+  { from: "woff", to: "ttf", why: "Install a web font on your computer, or open it in a font editor." },
+  { from: "rar", to: "zip", why: "Windows, macOS and phones open ZIP files on their own; RAR needs an extra app." },
+  { from: "7z", to: "zip", why: "ZIP opens with a double click on every computer and phone, no 7-Zip needed." },
+  { from: "rar", to: "tgz", why: "A .tar.gz opens on Linux and macOS servers without installing unrar." },
+  { from: "tgz", to: "zip", why: "Open a .tar.gz from Linux or a download site on Windows without extra tools." },
+  { from: "zip", to: "tar", why: "TAR keeps Unix file names and folders for servers, Docker images and backups." },
+  { from: "epub", to: "pdf", why: "A PDF of an ebook prints and opens on any device, with pages that stay put." },
+  { from: "epub", to: "mobi", why: "Older Kindles read MOBI, not EPUB." },
+  { from: "epub", to: "azw3", why: "AZW3 is the Kindle format that keeps an EPUB's fonts, layout and table of contents." },
+  { from: "mobi", to: "epub", why: "EPUB opens in Apple Books, Kobo, Google Play Books and almost every reading app." },
+  { from: "azw3", to: "epub", why: "Read a Kindle book you own in Apple Books, Kobo or any other EPUB reader." },
+  { from: "pdf", to: "epub", why: "An EPUB reflows to fit a phone or e-reader screen, where a PDF page is too small to read." },
+  { from: "docx", to: "epub", why: "Publish a manuscript as an ebook that reflows on every reader." },
 ];
 
 export const label = (ext: string) => LABEL[ext] ?? ext.toUpperCase();
@@ -238,11 +268,49 @@ export function pdfFaq(t: PdfTool): Faq[] {
   ];
 }
 
+/** What is particular to a family of conversions: how the new formats are made, in a sentence or two. */
+function familyFaq(p: Pair): Faq[] {
+  const from = name(p.from);
+  const to = name(p.to);
+  if (p.to === "svg")
+    return [
+      { q: "How does the picture become a vector?", a: "vtracer, an open source tracer running in your browser as WebAssembly, groups the pixels into regions of one colour and fits smooth curves around each, stacked from the background up. Pick Black and white for logos and line art, Colour for illustrations and photos, and the level of detail that suits the file size you want." },
+      { q: "Will it look exactly like the original?", a: "Flat artwork such as logos, icons, signatures and drawings traces almost perfectly. Photos become a painterly picture made of shapes, which is useful for posters, cutting machines and stylised art, but is not a copy of every pixel." },
+    ];
+  if (RAW_IN.includes(p.from))
+    return [
+      { q: `How is the ${from} file developed?`, a: "LibRaw, the open source raw decoder behind many photo apps, runs in your browser. It applies the white balance your camera recorded, demosaics the sensor data and converts it to sRGB with automatic exposure, much like the camera's own JPEG. If your browser can't run it, the full size preview the camera saved inside the raw file is used instead." },
+      { q: "Which cameras are supported?", a: "Canon CR2 and CR3, Nikon NEF, Sony ARW, Adobe DNG (also from phones), Fujifilm RAF, Olympus ORF, Panasonic RW2, Pentax PEF and hundreds of other models LibRaw reads." },
+    ];
+  if (categoryOf(p.from) === "subtitle")
+    return [
+      { q: "Are the timings kept?", a: `Yes, to the millisecond. Each line keeps its start and end, and line breaks are carried over. ${p.to === "ass" ? "The ASS file gets a clear default style, white text with a black outline at the bottom of the picture." : p.from === "ass" ? "ASS styling such as fonts, colours and positions is dropped, since SRT and WebVTT hold only the words." : "Formatting tags are removed so every player shows the text cleanly."}` },
+      { q: "Can I shift or translate the subtitles?", a: "Yes. The subtitle tool shifts every line earlier or later, edits the text, translates it with an AI model on your device, and can even write subtitles from a video's sound." },
+    ];
+  if (categoryOf(p.from) === "font")
+    return [
+      { q: "Does the font change?", a: p.from === "otf" && p.to === "ttf" ? "The curves are converted from the cubic outlines of OpenType to the quadratic ones of TrueType, which follow them to within a fraction of a unit. Kerning, ligatures and every other OpenType feature are copied over unchanged." : "No. TTF, OTF, WOFF and WOFF2 hold the same tables; WOFF and WOFF2 only compress them. Glyphs, kerning, ligatures and hinting are kept byte for byte." },
+      { q: "Can I use the font on my website?", a: "Only if its license allows web embedding. Converting a font doesn't change what its license permits, so check it first. Open source fonts such as those on Google Fonts allow it." },
+    ];
+  if (categoryOf(p.from) === "archive")
+    return [
+      { q: "How is the archive converted?", a: `libarchive, the library behind macOS and BSD's tar, runs in your browser as WebAssembly. It unpacks the ${from} in memory and packs every file and folder into the new ${to}, with the same names and paths. Nothing is uploaded.` },
+      { q: "What about password protected archives?", a: "Open them in the archive tool, which asks for the password and can extract single files or everything. RAR 4 and 5, 7z and ZIP with AES encryption are supported." },
+    ];
+  if (["epub", "mobi", "azw3", "azw", "fb2"].includes(p.from) || ["epub", "mobi", "azw3"].includes(p.to))
+    return [
+      { q: "How is the ebook converted?", a: "Calibre, the open source ebook manager, converts it on the server, keeping the chapters, the table of contents, pictures and the cover. The file is deleted as soon as you download the result." },
+      { q: "Can it convert Kindle books I bought?", a: "Only books without DRM. Books bought in the Kindle store are usually locked to your account, and the converter can't and won't remove that protection." },
+    ];
+  return [];
+}
+
 export function pairFaq(p: Pair): Faq[] {
   const local = runsLocally(p.from, p.to);
   const from = name(p.from);
   const to = name(p.to);
   return [
+    ...familyFaq(p),
     {
       q: `How do I convert ${from} to ${to}?`,
       a: `Drop your ${from} files on this page, or click to choose them. ${to} is already selected, so choose Convert, then Save. Many files can be converted at once and downloaded as a ZIP.`,
@@ -669,6 +737,8 @@ export const POPULAR_GROUPS: { title: string; pairs: Pair[] }[] = (() => {
     { title: "Video and audio", pairs: by(["video", "audio"]) },
     { title: "Documents", pairs: by(["document"]) },
     { title: "Spreadsheets and data", pairs: by(["data"]) },
+    { title: "Subtitles and fonts", pairs: by(["subtitle", "font"]) },
+    { title: "Archives", pairs: by(["archive"]) },
   ];
 })();
 

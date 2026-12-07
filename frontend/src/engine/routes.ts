@@ -1,9 +1,10 @@
 import { canonical, categoryOf, type Category } from "./formats";
 
-export type LocalEngine = "image" | "media" | "pdf" | "office" | "dom";
+export type LocalEngine = "image" | "media" | "pdf" | "office" | "dom" | "subtitle" | "font" | "archive" | "vector";
 export type Engine = LocalEngine | "server";
 
-const IMAGE_IN = ["jpg", "png", "webp", "avif", "gif", "bmp", "ico", "heic", "tiff", "svg"];
+export const RAW_IN = ["dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr", "iiq", "erf", "mrw", "kdc", "dcr", "rwl"];
+const IMAGE_IN = ["jpg", "png", "webp", "avif", "gif", "bmp", "ico", "heic", "tiff", "svg", ...RAW_IN];
 const IMAGE_OUT = ["jpg", "png", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"];
 const VIDEO_IN = ["mp4", "m4v", "mov", "webm", "mkv", "ts"];
 const AUDIO_IN = ["mp3", "wav", "ogg", "oga", "opus", "aac", "m4a", "flac", "weba", "mka"];
@@ -32,6 +33,11 @@ add(["md"], ["html", "txt"], "office");
 add(["txt"], ["html", "md"], "office");
 add(["html"], ["md", "txt"], "dom");
 add(["xml"], ["json", "csv", "xlsx"], "dom");
+add(["srt", "vtt", "ass", "ssa", "sbv"], ["srt", "vtt", "ass", "sbv", "txt"], "subtitle");
+add(["ttf", "otf", "woff", "woff2"], ["ttf", "otf", "woff", "woff2"], "font");
+add(["zip", "rar", "7z", "tar", "tgz", "tbz2", "txz", "gz", "bz2", "xz", "cab", "iso", "cpio", "lzh", "lha", "ar"], ["zip", "tar", "tgz"], "archive");
+// raster to vector: every picture the image engine can read, traced into shapes
+add(IMAGE_IN.filter((e) => e !== "svg"), ["svg"], "vector");
 
 export interface Capabilities {
   routes: Record<string, string[]>;
@@ -80,11 +86,14 @@ export function commonTargets(srcs: string[], caps: Capabilities | null): string
 export function defaultTarget(src: string, caps: Capabilities | null): string | null {
   const cat: Category = categoryOf(canonical(src));
   const prefs: Record<Category, string[]> = {
-    image: ["webp", "jpg", "png"],
+    image: RAW_IN.includes(canonical(src)) ? ["jpg", "tiff", "png"] : ["webp", "jpg", "png"],
     video: ["mp4", "webm"],
     audio: ["mp3", "m4a"],
-    document: ["pdf", "docx", "md", "txt"],
+    document: ["epub", "mobi", "azw3"].includes(canonical(src)) ? ["pdf", "epub", "azw3"] : ["pdf", "docx", "md", "txt"],
     data: ["xlsx", "csv", "json"],
+    subtitle: ["srt", "vtt"],
+    font: ["woff2", "ttf"],
+    archive: ["zip", "tgz"],
     unknown: [],
   };
   const { local, server } = targetsFor(src, caps);

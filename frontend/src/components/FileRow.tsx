@@ -1,4 +1,4 @@
-import { AlertCircle, Check, Cloud, Cpu, FileAudio, FileText, FileVideo, Image as ImageIcon, RotateCw, Sheet, X } from "lucide-react";
+import { AlertCircle, Captions, Check, Cloud, Cpu, FileArchive, FileAudio, FileText, FileVideo, Image as ImageIcon, RotateCw, Sheet, Type, X } from "lucide-react";
 import { m } from "motion/react";
 import { memo, useEffect, useRef } from "react";
 import { categoryOf } from "@/engine/formats";
@@ -10,7 +10,7 @@ import FormatMenu from "./FormatMenu";
 import { ROW_EXIT } from "@/lib/rowMotion";
 import NextSteps from "./NextSteps";
 
-const ICON = { image: ImageIcon, video: FileVideo, audio: FileAudio, document: FileText, data: Sheet, unknown: FileText };
+const ICON = { image: ImageIcon, video: FileVideo, audio: FileAudio, document: FileText, data: Sheet, subtitle: Captions, font: Type, archive: FileArchive, unknown: FileText };
 
 export function Thumb({ item }: { item: { thumb?: string; ext: string } }) {
   const Icon = ICON[categoryOf(item.ext)];

@@ -15,6 +15,7 @@ import {
   Bandage,
   Blend,
   Crop,
+  Captions,
   FileArchive,
   FileAudio,
   FileImage,
@@ -97,7 +98,7 @@ const MOCKUP_ICON: Record<string, LucideIcon> = {
   "social-media-mockup": Share2,
 };
 
-const FILE_ICON: Record<string, LucideIcon> = { image: FileImage, video: FileVideo, audio: FileAudio, document: FileText, data: FileSpreadsheet };
+const FILE_ICON: Record<string, LucideIcon> = { image: FileImage, video: FileVideo, audio: FileAudio, document: FileText, data: FileSpreadsheet, subtitle: Captions, font: Type, archive: FileArchive };
 
 export function iconFor(id: string): LucideIcon {
   const [kind, rest = ""] = id.split(":");

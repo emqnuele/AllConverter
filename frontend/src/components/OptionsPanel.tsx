@@ -26,6 +26,9 @@ export default function OptionsPanel({ kinds, targets }: { kinds: Set<string>; t
   const media = options.media;
   const doc = options.document;
   const lossy = [...targets].some((t) => ["jpg", "webp", "avif"].includes(t));
+  const vector = targets.has("svg") && kinds.has("image");
+  // a picture traced into shapes has none of the raster settings
+  const raster = [...targets].some((t) => t !== "svg");
   const pdfRender = kinds.has("pdf") && [...targets].some((t) => ["png", "jpg", "webp", "pptx"].includes(t));
   // slides and spreadsheets always take the whole document
   const pdfAny = kinds.has("pdf") && [...targets].some((t) => !["pptx", "xlsx"].includes(t));
@@ -34,7 +37,35 @@ export default function OptionsPanel({ kinds, targets }: { kinds: Set<string>; t
 
   return (
     <div className="divide-y divide-line">
-      {kinds.has("image") && (
+      {vector && (
+        <>
+          <Field label="Trace as" hint={img.vector_mode === "bw" ? "Logos, line art and scans" : img.vector_mode === "pixel" ? "Keeps every pixel square" : "Photos, illustrations and icons"} stack>
+            <Segmented
+              full
+              value={img.vector_mode ?? "color"}
+              onChange={(v) => setOptions("image", { vector_mode: v as "color" | "bw" | "pixel" })}
+              options={[
+                { value: "color", label: "Colour" },
+                { value: "bw", label: "Black and white" },
+                { value: "pixel", label: "Pixel art" },
+              ]}
+            />
+          </Field>
+          <Field label="Detail" hint={img.vector_detail === "low" ? "Fewer shapes, smaller file" : img.vector_detail === "high" ? "Closest to the picture, larger file" : "Balanced"} stack>
+            <Segmented
+              full
+              value={img.vector_detail ?? "medium"}
+              onChange={(v) => setOptions("image", { vector_detail: v as "low" | "medium" | "high" })}
+              options={[
+                { value: "low", label: "Low" },
+                { value: "medium", label: "Medium" },
+                { value: "high", label: "High" },
+              ]}
+            />
+          </Field>
+        </>
+      )}
+      {kinds.has("image") && raster && (
         <>
           {lossy && (
             <Field label="Quality" hint={qualityLabel(img.quality ?? 82)}>
