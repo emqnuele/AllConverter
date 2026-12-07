@@ -7,6 +7,7 @@ import { AI_PAGES, aiPath, findAiPage, type AiPage } from "./ai";
 import { PDF_PAGES, findPdfTool, pdfToolPath, type PdfTool } from "./pdf";
 import { IMAGE_PAGES, findImagePage, imagePath, type ImagePage } from "./image";
 import { VIDEO_PAGES, findVideoPage, videoPath, type VideoPage } from "./video";
+import { MOCKUP_PAGES, findMockupPage, mockupPath, type MockupPage } from "./mockup";
 
 export const SITE_URL = "https://allconverter.emqnuele.dev";
 export const SITE_NAME = "AllConverter";
@@ -84,7 +85,7 @@ export type Route =
   | { kind: "ai"; page: AiPage | null }
   | { kind: "image"; page: ImagePage | null }
   | { kind: "video"; page: VideoPage | null }
-  | { kind: "mockup" }
+  | { kind: "mockup"; page: MockupPage | null }
   | { kind: "tools" }
   | { kind: "credits" }
   | { kind: "notfound" };
@@ -100,7 +101,12 @@ export function parseRoute(path: string): Route {
   }
   if (clean === "/tools") return { kind: "tools" };
   if (clean === "/credits") return { kind: "credits" };
-  if (clean === "/mockup") return { kind: "mockup" };
+  if (clean === "/mockup") return { kind: "mockup", page: null };
+  const mk = /^\/mockup\/([a-z0-9-]+)$/.exec(clean);
+  if (mk) {
+    const page = findMockupPage(mk[1]!);
+    return page ? { kind: "mockup", page } : { kind: "notfound" };
+  }
   if (clean === "/image") return { kind: "image", page: null };
   const im = /^\/image\/([a-z0-9-]+)$/.exec(clean);
   if (im) {
@@ -138,7 +144,7 @@ export function routePath(r: Route): string {
   if (r.kind === "video") return videoPath(r.page);
   if (r.kind === "tools") return "/tools";
   if (r.kind === "credits") return "/credits";
-  if (r.kind === "mockup") return "/mockup";
+  if (r.kind === "mockup") return mockupPath(r.page);
   return r.kind === "home" ? "/" : r.kind === "pair" ? pairPath(r.pair) : "/404";
 }
 
@@ -379,7 +385,7 @@ export const MOCKUP_FAQ: Faq[] = [
   },
   {
     q: "Can I make a video mockup?",
-    a: "Yes. Put a screen recording on a device, or pick a camera move and entrances in Animate, then save as MP4, WebM or GIF. Animated backgrounds keep moving in the video.",
+    a: "Yes. Put a screen recording on a device, or pick a ready motion or set camera moves and entrances in Motion, then save as MP4, WebM or GIF. Animated backgrounds keep moving in the video.",
   },
   {
     q: "How large can the export be?",
@@ -390,6 +396,19 @@ export const MOCKUP_FAQ: Faq[] = [
     a: "No. A watermark is only added if you turn one on yourself in Scene.",
   },
 ];
+
+export function mockupFaq(p: MockupPage): Faq[] {
+  return [
+    {
+      q: `How do I ${p.task}?`,
+      a: "Drop a screenshot or a screen recording on this page, or click to choose it. The studio opens with the device already set up: turn it, pick a backdrop, add a headline, then save an image or a video.",
+    },
+    ...p.faq,
+    { q: "How does it work?", a: p.how },
+    MOCKUP_FAQ[0]!,
+    MOCKUP_FAQ[4]!,
+  ];
+}
 
 export const VIDEO_FAQ: Faq[] = [
   {
@@ -561,24 +580,36 @@ export function metaFor(r: Route): PageMeta {
         how: p.how,
       };
     }
-    case "mockup":
+    case "mockup": {
+      const p = r.page;
+      if (!p)
+        return {
+          title: "Free mockup generator: iPhone, MacBook, iPad and browser mockups | AllConverter",
+          description:
+            "Put screenshots and videos into 3D iPhone, iPad, MacBook, Pro Display XDR and Apple Watch models or browser frames, on studio and animated backgrounds. Tilt, light, add text, animate the camera and export PNG, 4K images, MP4 or GIF. Free, no watermark, nothing uploaded.",
+          path: "/mockup",
+          h1: "Mockup generator",
+          lede: "Drop a screenshot or a screen recording and it lands in a real 3D device, ready to tilt, light and animate. Everything runs on your device.",
+          faq: MOCKUP_FAQ,
+        };
       return {
-        title: "Free mockup generator: iPhone, MacBook, iPad and browser mockups | AllConverter",
-        description:
-          "Put screenshots and videos into 3D iPhone, iPad, MacBook, Pro Display XDR and Apple Watch models or browser frames, on studio and animated backgrounds. Tilt, light, add text, animate the camera and export PNG, 4K images, MP4 or GIF. Free, no watermark, nothing uploaded.",
-        path: "/mockup",
-        h1: "Mockup generator",
-        lede: "Drop a screenshot or a screen recording and it lands in a real 3D device, ready to tilt, light and animate. Everything runs on your device.",
-        faq: MOCKUP_FAQ,
+        title: `${p.title}${/maker|beautifier|generator$/.test(p.title) ? "" : " generator"}, free and private | AllConverter`,
+        description: `${p.title}, free. ${p.why} Runs in your browser, nothing uploaded, no sign-up, no watermark.`,
+        path: mockupPath(p),
+        h1: p.title,
+        lede: `${p.why} Made on your device, never uploaded.`,
+        faq: mockupFaq(p),
+        how: p.how,
       };
+    }
     case "tools":
       return {
         title: "Every tool: convert, compress, edit PDFs, images and video | AllConverter",
         description:
-          "Every AllConverter tool on one page: converters, compressors, PDF tools, image and video editors and AI tools. Free, private and running in your browser.",
+          "Every AllConverter tool on one page: converters, compressors, PDF tools, image and video editors, a mockup generator and AI tools. Free, private and running in your browser.",
         path: "/tools",
         h1: "Every tool",
-        lede: "Convert, compress and edit PDFs, images, video and audio. Almost everything runs on your device.",
+        lede: "Convert, compress and edit PDFs, images, video and audio, and put screenshots on 3D devices. Almost everything runs on your device.",
         faq: HOME_FAQ.slice(0, 3),
       };
     case "credits":
@@ -677,6 +708,7 @@ export function breadcrumbs(r: Route): Crumb[] {
   if (r.kind === "ai" && r.page) trail.push({ name: "AI tools", path: "/ai" });
   if (r.kind === "image" && r.page) trail.push({ name: "Image tools", path: "/image" });
   if (r.kind === "video" && r.page) trail.push({ name: "Video and audio tools", path: "/video" });
+  if (r.kind === "mockup" && r.page) trail.push({ name: "Mockup generator", path: "/mockup" });
   const m = metaFor(r);
   trail.push({ name: m.h1, path: m.path });
   return trail;
@@ -729,7 +761,7 @@ export function jsonLd(r: Route): object[] {
     const app: Record<string, unknown> = {
       "@type": "WebApplication",
       "@id": appId,
-      name: r.kind === "home" ? SITE_NAME : r.kind === "image" && !r.page ? `${SITE_NAME} image editor` : r.kind === "video" && !r.page ? `${SITE_NAME} video editor` : m.h1,
+      name: r.kind === "home" ? SITE_NAME : r.kind === "image" && !r.page ? `${SITE_NAME} image editor` : r.kind === "video" && !r.page ? `${SITE_NAME} video editor` : r.kind === "mockup" && !r.page ? `${SITE_NAME} mockup generator` : m.h1,
       url,
       description: m.description,
       applicationCategory: appCategory(r),
@@ -775,7 +807,7 @@ export function jsonLd(r: Route): object[] {
         "Batch editing with ZIP download",
       ];
     }
-    if (r.kind === "mockup") {
+    if (r.kind === "mockup" && !r.page) {
       app.featureList = [
         "3D iPhone, iPad, MacBook, Pro Display XDR and Apple Watch models with real lighting",
         "Browser, desktop window and screenshot frames",
@@ -851,6 +883,13 @@ export function jsonLd(r: Route): object[] {
       ["Save", r.kind === "image" ? "Save the image, or all of them as a ZIP." : "Choose the format and save."],
     ]));
   }
+  if (r.kind === "mockup" && r.page) {
+    graph.push(howTo(`How to ${r.page.task}`, [
+      ["Add a screenshot", "Drop a screenshot or a screen recording on the page, or click to choose it."],
+      ["Adjust", "The device is already set up. Turn it, change the backdrop and add a headline."],
+      ["Save", "Save a PNG, JPG or WebP, or a video as MP4, WebM or GIF."],
+    ]));
+  }
   if (r.kind === "pair") {
     const from = name(r.pair.from);
     const to = name(r.pair.to);
@@ -887,7 +926,8 @@ export const ALL_ROUTES: Route[] = [
   ...IMAGE_PAGES.map((page) => ({ kind: "image" as const, page })),
   { kind: "video", page: null },
   ...VIDEO_PAGES.map((page) => ({ kind: "video" as const, page })),
-  { kind: "mockup" },
+  { kind: "mockup", page: null },
+  ...MOCKUP_PAGES.map((page) => ({ kind: "mockup" as const, page })),
   { kind: "tools" },
   { kind: "credits" },
   ...PAIRS.map((pair) => ({ kind: "pair" as const, pair }))];

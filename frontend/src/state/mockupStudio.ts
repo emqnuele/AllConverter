@@ -1,5 +1,7 @@
 import { create } from "zustand";
-import { applyLayout, newItem, newSlide, newText, ratioOf, uid, type Layout } from "@/engine/mockup/defaults";
+import { LAYOUTS, applyLayout, newItem, newSlide, newText, ratioOf, uid, type Layout } from "@/engine/mockup/defaults";
+import { recipe } from "@/engine/mockup/recipes";
+import type { MockupPreset } from "@/seo/mockup";
 import type { Item, Shape, Slide, TextItem } from "@/engine/mockup/types";
 
 export type MockupTool = "device" | "angle" | "layout" | "backdrop" | "scene" | "text" | "motion";
@@ -56,6 +58,8 @@ interface State extends Snapshot {
   undo(): void;
   redo(): void;
   reset(): void;
+  /** starts a fresh project set up for one device or use; ignored once there is work */
+  applyPreset(p: MockupPreset | null): void;
 }
 
 const HISTORY = 100;
@@ -233,6 +237,18 @@ export const useMockup = create<State>()((set, get) => {
       lastKey = null;
       const next = future[0]!;
       set({ ...next, past: [...past, { slides, active }], future: future.slice(1) });
+    },
+    applyPreset(p) {
+      if (get().started) return;
+      const pose = p?.pose ?? {};
+      const s = newSlide((p?.devices ?? ["iphone-17-pro-max"]).map((d) => newItem(d, null, pose)));
+      const r = p?.ratio ? ratioOf(p.ratio) : undefined;
+      if (r) Object.assign(s, { ratio: r.id, w: r.w, h: r.h });
+      const l = LAYOUTS.find((x) => x.id === (p?.layout ?? (s.items.length > 1 ? "center" : "")));
+      if (l) s.items = applyLayout(s.items, l);
+      if (p?.headline) s.texts = [newText(p.headline)];
+      if (p?.recipe) s.anim = { ...s.anim, ...recipe(s, p.recipe) };
+      set({ slides: [s], active: s.id, selected: s.items[0]?.id ?? null, past: [], future: [], time: 0, playing: false, show: false, started: true });
     },
     reset() {
       const s = newSlide();
