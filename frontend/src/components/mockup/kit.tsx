@@ -1,7 +1,7 @@
 // the studio's own controls: every choice is a picture or an icon, every number a bar you can grab anywhere
 import { AnimatePresence, m } from "motion/react";
 import { ChevronDown, type LucideIcon } from "lucide-react";
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { SPRING } from "./motion";
 
@@ -22,10 +22,45 @@ export interface ToolDef<T extends string> {
  * A soft highlight glides to the tool that is open.
  */
 export function Rail<T extends string>({ groups, value, onChange }: { groups: { label: string; tools: ToolDef<T>[] }[]; value: T; onChange(v: T): void }) {
+  const nav = useRef<HTMLElement>(null);
+  // on a phone the row may still be wider than the screen; a fade on the cut side says there is more
+  const [cut, setCut] = useState({ start: false, end: false });
+  useEffect(() => {
+    const el = nav.current;
+    if (!el) return;
+    const measure = () => setCut({ start: el.scrollLeft > 2, end: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    el.addEventListener("scroll", measure, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", measure);
+    };
+  }, []);
+  // the selected tool stays in view when a shortcut or another panel picks it
+  useEffect(() => {
+    const btn = nav.current?.querySelector<HTMLElement>("[aria-pressed=true]");
+    if (btn && nav.current && nav.current.scrollWidth > nav.current.clientWidth) btn.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  }, [value]);
+  const fade = cut.start || cut.end ? `linear-gradient(to right, ${cut.start ? "transparent, black 2.5rem" : "black"}, ${cut.end ? "black calc(100% - 2.5rem), transparent" : "black"})` : undefined;
+
   return (
-    <nav aria-label="Tools" className="scrollbar-none flex gap-1 overflow-x-auto p-2 lg:flex-col lg:gap-0 lg:overflow-x-visible lg:overflow-y-auto lg:px-2 lg:py-3">
+    <nav
+      ref={nav}
+      aria-label="Tools"
+      style={{ maskImage: fade, WebkitMaskImage: fade }}
+      className="scrollbar-none flex gap-0.5 overflow-x-auto p-2 sm:gap-1 lg:flex-col lg:gap-0 lg:overflow-x-visible lg:overflow-y-auto lg:px-2 lg:py-3"
+    >
       {groups.map((g, gi) => (
-        <div key={g.label} role="group" aria-label={g.label} className={`flex shrink-0 gap-1 lg:flex-col ${gi ? "border-l border-line pl-1 lg:mt-2 lg:border-t lg:border-l-0 lg:pt-2 lg:pl-0" : ""}`}>
+        <div
+          key={g.label}
+          role="group"
+          aria-label={g.label}
+          style={{ "--tools": g.tools.length } as CSSProperties}
+          // below the desktop layout the groups share the row by how many tools they hold, so every tool fits on most phones
+          className={`flex shrink-0 grow-(--tools) gap-0.5 sm:gap-1 lg:grow-0 lg:flex-col ${gi ? "border-l border-line pl-0.5 sm:pl-1 lg:mt-2 lg:border-t lg:border-l-0 lg:pt-2 lg:pl-0" : ""}`}
+        >
           {g.tools.map((t) => {
             const on = t.id === value;
             return (
@@ -35,7 +70,7 @@ export function Rail<T extends string>({ groups, value, onChange }: { groups: { 
                 onClick={() => onChange(t.id)}
                 aria-pressed={on}
                 title={`${t.label} (${t.key.toUpperCase()})`}
-                className={`group flex w-[3.9rem] shrink-0 flex-col items-center gap-1 py-1.5 text-[0.66rem] font-medium transition-colors duration-150 ${on ? "text-ink" : "text-mute hover:text-ink"}`}
+                className={`group flex min-w-[2.55rem] flex-1 shrink-0 flex-col items-center gap-1 py-1.5 text-[0.62rem] font-medium sm:min-w-[2.9rem] sm:text-[0.66rem] lg:w-[3.9rem] lg:flex-none transition-colors duration-150 ${on ? "text-ink" : "text-mute hover:text-ink"}`}
               >
                 {/* one indicator glides between tools; nothing else moves */}
                 <span className={`relative flex h-9 w-9 items-center justify-center rounded-[11px] transition-colors duration-150 ${on ? "text-accent" : ""}`}>

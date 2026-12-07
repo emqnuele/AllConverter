@@ -39,6 +39,12 @@ CASES = [
     ("png", "avif", {}, None),
     ("png", "ico", {}, None),
     ("png", "pdf", {}, b"%PDF"),
+    ("png", "qoi", {}, b"qoif"),
+    ("png", "jp2", {}, b"\x00\x00\x00\x0cjP"),
+    ("png", "tga", {}, None),
+    ("png", "heic", {}, None),
+    ("gif", "mp4", {}, None),
+    ("gif", "webm", {}, b"\x1aE\xdf\xa3"),
     ("pdf", "txt", {}, b"Page 1 heading"),
     ("pdf", "md", {}, b"Page"),
     ("pdf", "html", {}, b"<!doctype html>"),
@@ -274,3 +280,65 @@ def test_file_name_stays_out_of_the_job_folder(client, samples, tmp_path):
     assert state["out_name"] == "Holiday Rome 2026.jpg"
     on_disk = [p.name for p in (settings.JOBS_DIR / state["id"]).iterdir()]
     assert not any("Holiday" in n for n in on_disk), on_disk
+
+
+def test_kill_children_stops_engines_below_the_worker():
+    import subprocess
+
+    from app.jobs import cancel
+
+    # a shell stands in for the worker; its sleep is the engine, the shell returns once the sleep dies
+    worker = subprocess.Popen(["sh", "-c", "sleep 30 & wait"])
+    time.sleep(0.3)
+    started = time.time()
+    cancel.kill_children(worker.pid)
+    worker.wait(timeout=5)
+    assert time.time() - started < 5
+
+
+def _engine_running(job_id: str) -> bool:
+    import subprocess
+
+    return bool(subprocess.run(["pgrep", "-f", job_id], capture_output=True, text=True).stdout.strip())
+
+
+def test_deleting_a_running_job_stops_its_encoder(client, tmp_path):
+    import subprocess
+
+    # long and large enough that a vp9 encode is still running when the delete arrives
+    src = tmp_path / "long.mp4"
+    subprocess.run([
+        "ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=40",
+        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(src),
+    ], check=True)
+    resp = client.post("/api/jobs", content=src.read_bytes(), headers={"X-File-Name": "long.mp4", "X-Target": "webm"})
+    job = resp.json()
+    deadline = time.time() + 30
+    while time.time() < deadline and not _engine_running(job["id"]):
+        time.sleep(0.1)
+    assert _engine_running(job["id"]), "the encoder never started"
+    assert client.delete(f"/api/jobs/{job['id']}", params={"token": job["token"]}).status_code == 204
+    deadline = time.time() + 5
+    while time.time() < deadline and _engine_running(job["id"]):
+        time.sleep(0.1)
+    assert not _engine_running(job["id"])
+
+
+def test_turns_away_a_visitor_with_too_many_jobs(client, samples, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "MAX_ACTIVE_JOBS_PER_IP", 1)
+    first = start_chunked(client, "a.png", 10, "jpg")
+    resp = client.post("/api/jobs/chunked", headers={"X-File-Name": "b.png", "X-Target": "jpg", "X-Upload-Length": "10"})
+    assert resp.status_code == 429 and resp.headers["retry-after"]
+    client.delete(f"/api/jobs/{first['id']}", params={"token": first["token"]})
+    assert start_chunked(client, "c.png", 10, "jpg")
+
+
+def test_turns_jobs_away_when_the_disk_is_nearly_full(client, samples, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "MIN_FREE_DISK_BYTES", 1 << 60)
+    resp = client.post("/api/jobs", content=samples["png"].read_bytes(), headers={"X-File-Name": "photo.png", "X-Target": "jpg"})
+    assert resp.status_code == 503 and resp.headers["retry-after"]
+    assert "space" in resp.json()["detail"]

@@ -3,6 +3,8 @@ import { LAYOUTS, applyLayout, newItem, newSlide, newText, ratioOf, uid, type La
 import { recipe } from "@/engine/mockup/recipes";
 import type { MockupPreset } from "@/seo/mockup";
 import type { Item, Shape, Slide, TextItem } from "@/engine/mockup/types";
+import { addMedia, allMedia } from "@/engine/mockup/media";
+import { autosave, loadProject } from "@/engine/projects";
 
 export type MockupTool = "device" | "angle" | "layout" | "backdrop" | "scene" | "text" | "motion";
 
@@ -60,6 +62,12 @@ interface State extends Snapshot {
   reset(): void;
   /** starts a fresh project set up for one device or use; ignored once there is work */
   applyPreset(p: MockupPreset | null): void;
+  /** gives every slide the selected text's look and place, matched by order, so a set reads as one */
+  textStyleToAll(): void;
+  /** gives every slide this slide's backdrop */
+  backdropToAll(): void;
+  /** replaces the project with slides a template built, and puts the first headline up for editing */
+  applyTemplate(slides: Slide[]): void;
 }
 
 const HISTORY = 100;
@@ -250,9 +258,66 @@ export const useMockup = create<State>()((set, get) => {
       if (p?.recipe) s.anim = { ...s.anim, ...recipe(s, p.recipe) };
       set({ slides: [s], active: s.id, selected: s.items[0]?.id ?? null, past: [], future: [], time: 0, playing: false, show: false, started: true });
     },
+    textStyleToAll() {
+      const st = get();
+      const cur = activeSlide(st);
+      const at = cur.texts.findIndex((t) => t.id === st.selected);
+      if (at < 0) return;
+      const { id: _id, text: _text, ...look } = cur.texts[at]!;
+      commit(st.slides.map((x) => (x.id === cur.id || !x.texts[at] ? x : { ...x, texts: x.texts.map((t, i) => (i === at ? { ...t, ...structuredClone(look) } : t)) })));
+    },
+    backdropToAll() {
+      const st = get();
+      const cur = activeSlide(st);
+      commit(st.slides.map((x) => (x.id === cur.id ? x : { ...x, bg: structuredClone(cur.bg) })));
+    },
+    applyTemplate(slides) {
+      if (!slides.length) return;
+      const first = slides[0]!;
+      set({ slides, active: first.id, selected: first.texts[0]?.id ?? first.items[0]?.id ?? null, tool: first.texts.length ? "text" : "device", past: [], future: [], time: 0, playing: false, show: false, started: true });
+    },
     reset() {
       const s = newSlide();
       set({ slides: [s], active: s.id, selected: s.items[0]!.id, past: [], future: [], time: 0, playing: false, show: false, started: false });
     },
   };
 });
+
+/** what a reload brings back: the slides and the pictures on them, not the undo history */
+interface SavedMockup {
+  slides: Slide[];
+  active: string;
+  media: { id: string; file: File | null }[];
+}
+
+/** Brings back the saved project; false when there is none to bring back. */
+export async function restoreMockup(): Promise<boolean> {
+  const saved = await loadProject<SavedMockup>("mockup");
+  if (!saved?.state.slides.length || useMockup.getState().started) return false;
+  const p = saved.state;
+  // a picture that fails to open leaves its screen empty rather than losing the whole project
+  await Promise.all(p.media.map((m) => (m.file ? addMedia(m.file, m.id).catch(() => null) : null)));
+  const active = p.slides.some((x) => x.id === p.active) ? p.active : p.slides[0]!.id;
+  useMockup.setState({ slides: p.slides, active, selected: p.slides.find((x) => x.id === active)?.items[0]?.id ?? null, past: [], future: [], time: 0, playing: false, show: false, started: true });
+  return true;
+}
+
+let hadWork = false;
+
+if (typeof window !== "undefined") {
+  autosave(
+    "mockup",
+    useMockup.subscribe,
+    // starting over removes the saved project; an empty device is not saved, nor allowed to replace one
+    (): SavedMockup | null | undefined => {
+      const s = useMockup.getState();
+      if (!s.started) return null;
+      const work = s.slides.length > 1 || s.slides.some((x) => x.texts.length || x.items.some((i) => i.media) || (x.bg.kind === "image" && x.bg.image));
+      if (work) hadWork = true;
+      // emptied by hand it is removed; empty from the start it leaves an earlier project alone
+      else return hadWork ? null : undefined;
+      return { slides: s.slides, active: s.active, media: allMedia().map((m) => ({ id: m.id, file: m.file })) };
+    },
+    (s, prev) => s.slides !== prev.slides || s.active !== prev.active || s.started !== prev.started,
+  );
+}

@@ -35,6 +35,8 @@ FROM python:3.13-slim AS app
 
 # space separated tesseract language codes for pdf ocr
 ARG OCR_LANGS="eng ita"
+# the commit being built, shown by /health; dokploy and most ci systems can pass it as a build argument
+ARG GIT_COMMIT=""
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -73,7 +75,8 @@ COPY app ./app
 COPY --from=web /web/dist ./frontend/dist
 COPY --from=models /models ./frontend/dist/models
 
-RUN useradd --create-home --uid 10001 app && mkdir -p /app/jobs && chown app:app /app/jobs
+RUN useradd --create-home --uid 10001 app && mkdir -p /app/jobs && chown app:app /app/jobs \
+ && printf 'GIT_COMMIT=%s\nBUILD_TIME=%s\n' "$GIT_COMMIT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /app/.env
 USER app
 
 EXPOSE 8000

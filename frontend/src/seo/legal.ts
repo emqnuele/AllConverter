@@ -43,7 +43,7 @@ const PRIVACY: LegalDoc = {
     "Most tools run entirely in your browser. Those files are never uploaded and we never see them.",
     "A few conversions need the server. The file is used only to make the result, and is deleted as soon as your browser has it, or within about two hours at the latest.",
     "No account, no cookies, no analytics, no advertising, no tracking, and nothing loaded from other companies' servers.",
-    "Your preferences and a short history are saved in your own browser, and you can clear them at any time.",
+    "Your preferences, a short history and the project open in each editor are saved in your own browser, and you can clear them at any time.",
   ],
   sections: [
     {
@@ -110,6 +110,7 @@ const PRIVACY: LegalDoc = {
             "the list of your last 12 conversions (file name, format and time), which you can clear with \"Clear\" under the list",
             "signatures you choose to save in the PDF signer, which you can delete there",
             "angles you save in the mockup studio",
+            "the project open in the image editor, the video editor and the mockup studio, with copies of its files, so reloading the page or coming back later does not lose your work; it is replaced by your next project and removed when you close the editor or start over",
             "the AI and language models, and the site's own files so it opens offline",
             "very large results while you work on them; leftovers from closed tabs are removed on your next visit",
           ],
@@ -245,6 +246,7 @@ const TERMS: LegalDoc = {
       title: "No warranty",
       body: [
         "The service is provided free of charge, as it is and as available, without any guarantee that it is always reachable, free of errors, or suited to a particular purpose.",
+        "Projects the editors save in your browser are a convenience, not a backup: the browser may remove them, for example when your device runs low on space or you clear the site's data. Export what you want to keep.",
       ],
     },
     {

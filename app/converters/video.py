@@ -15,6 +15,9 @@ VIDEO_IN = frozenset({
 })
 VIDEO_CONTAINERS = frozenset({"mp4", "mov", "mkv", "webm", "avi", "gif"})
 VIDEO_OUT = VIDEO_CONTAINERS | AUDIO_OUT
+# animated pictures the image converter owns for still formats; only the video targets come here
+ANIMATED_IN = frozenset({"gif", "apng"})
+ANIMATED_OUT = frozenset({"mp4", "mov", "mkv", "webm"})
 
 _CRF_BY_QUALITY = {"high": 19, "balanced": 23, "small": 28}
 _VP9_CRF_BY_QUALITY = {"high": 28, "balanced": 33, "small": 40}
@@ -54,7 +57,7 @@ class VideoConverter(BaseConverter):
     category = "video"
 
     def routes(self) -> Mapping[str, frozenset[str]]:
-        return {src: VIDEO_OUT for src in VIDEO_IN}
+        return {src: VIDEO_OUT for src in VIDEO_IN} | {src: ANIMATED_OUT for src in ANIMATED_IN}
 
     def convert(
         self,
@@ -84,6 +87,9 @@ class VideoConverter(BaseConverter):
             return self._gif(input_path, output_path, options, duration, progress)
 
         filters = [f for f in (_scale_filter(options), self._rotate_filter(options)) if f]
+        if self.ext(input_path) in ANIMATED_IN:
+            # gifs often have odd sizes and transparency; h264 needs even sides and an opaque picture
+            filters.insert(0, "pad=ceil(iw/2)*2:ceil(ih/2)*2:color=white,format=yuv420p")
         if options.get("fps"):
             filters.append(f"fps={options['fps']}")
 

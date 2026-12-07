@@ -180,16 +180,49 @@ async function jsonToXml(file: Blob): Promise<Blob> {
 
 const SHEETS = new Set(["xlsx", "xls", "xlsm", "xlsb", "ods", "numbers", "csv", "tsv", "json"]);
 
+async function yamlFile(file: Blob, srcExt: string, target: string, opts: DocumentOptions, progress: ProgressFn): Promise<Blob> {
+  const YAML = await import("yaml");
+  if (srcExt === "yaml" || srcExt === "yml") {
+    let data: unknown;
+    try {
+      data = YAML.parse(await file.text());
+    } catch (e) {
+      throw new Error(`Invalid YAML: ${(e as Error).message}`);
+    }
+    const json = new Blob([JSON.stringify(data, null, 2)]);
+    if (target === "json") return json;
+    // tables go through the json path so nested fields flatten the same way
+    return sheets(json, "json", target, opts, progress);
+  }
+  // to yaml: json keeps its shape, every table becomes a list of rows
+  const data = srcExt === "json" ? JSON.parse(await file.text()) : JSON.parse(await (await sheets(file, srcExt, "json", opts, progress)).text());
+  return new Blob([YAML.stringify(data)]);
+}
+
 const api = {
   async convert(file: Blob, srcExt: string, target: string, opts: DocumentOptions, progress: ProgressFn): Promise<WorkerResult> {
     let blob: Blob;
-    if (srcExt === "docx") blob = await docx(file, target, progress);
+    if (srcExt === "yaml" || srcExt === "yml" || target === "yaml") blob = await yamlFile(file, srcExt, target, opts, progress);
+    else if (srcExt === "docx") blob = await docx(file, target, progress);
     else if (srcExt === "json" && target === "xml") blob = await jsonToXml(file);
     else if (SHEETS.has(srcExt)) blob = await sheets(file, srcExt, target, opts, progress);
     else if (srcExt === "md" || srcExt === "txt") blob = await markdown(file, srcExt, target);
     else throw new LocalUnsupported(`no local path for .${srcExt}`);
     progress(1, "done");
     return { blob };
+  },
+
+  /** Writes rows into an xlsx here, so the page never loads its own copy of SheetJS. */
+  async workbook(sheets: { name: string; rows: unknown[][]; cols?: { wch: number }[] }[]): Promise<Blob> {
+    const XLSX = await xlsx();
+    const wb = XLSX.utils.book_new();
+    for (const s of sheets) {
+      const sheet = XLSX.utils.aoa_to_sheet(s.rows);
+      if (s.cols) sheet["!cols"] = s.cols;
+      XLSX.utils.book_append_sheet(wb, sheet, s.name);
+    }
+    const out = XLSX.write(wb, { type: "array", bookType: "xlsx", compression: true }) as ArrayBuffer;
+    return new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   },
 };
 

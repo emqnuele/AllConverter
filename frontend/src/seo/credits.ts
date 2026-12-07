@@ -67,6 +67,7 @@ export const LIBRARY_CREDITS: LibraryCredit[] = [
   { name: "fonteditor-core", url: "https://github.com/kekee000/fonteditor-core", license: "MIT", use: "Converting TTF, OTF and WOFF fonts" },
   { name: "woff2-encoder", url: "https://github.com/itskyedo/woff2-encoder", license: "MIT", use: "WOFF2 fonts (Google's woff2, MIT)" },
   { name: "Calibre", url: "https://calibre-ebook.com", license: "GPL-3.0", use: "Converting ebooks on the server" },
+  { name: "yaml", url: "https://github.com/eemeli/yaml", license: "ISC", use: "Reading and writing YAML" },
   { name: "React", url: "https://react.dev", license: "MIT", use: "The interface" },
   { name: "Motion", url: "https://motion.dev", license: "MIT", use: "Animations" },
   { name: "Lucide", url: "https://lucide.dev", license: "ISC", use: "Icons" },

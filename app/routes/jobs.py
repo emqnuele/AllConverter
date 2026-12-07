@@ -20,9 +20,9 @@ from app.config import settings
 from app.converters import capabilities, resolve
 from app.converters.document import PDF_OPERATIONS
 from app.converters.enhance import MEDIA_OPERATIONS, denoise_target
-from app.jobs import runner, store
+from app.jobs import admission, cancel, runner, store
 from app.jobs.options import JobOptions
-from app.ratelimit import limiter
+from app.ratelimit import client_ip, limiter
 
 router = APIRouter()
 _EXT_RE = re.compile(r"^[a-z0-9]{1,8}$")
@@ -101,8 +101,11 @@ async def create_job(
     name, target, operation, options = _parse_job(x_file_name, x_target, x_operation, x_job_options)
     if content_length is not None and content_length > settings.MAX_FILE_SIZE:
         raise _too_large()
+    ip = client_ip(request)
+    admission.admit(ip, content_length or 0)
 
     state, token = store.new_job(name, target, operation, options)
+    admission.track(ip, state.id)
     try:
         async with aiofiles.open(store.input_path(state), "wb") as fh:
             received = await _write_body(request, fh, settings.MAX_FILE_SIZE, _too_large())
@@ -136,8 +139,11 @@ async def create_chunked_job(
         raise HTTPException(400, "The uploaded file is empty.")
     if x_upload_length > settings.MAX_FILE_SIZE:
         raise _too_large()
+    ip = client_ip(request)
+    admission.admit(ip, x_upload_length)
 
     state, token = store.new_job(name, target, operation, options)
+    admission.track(ip, state.id)
     state.status, state.stage, state.upload_size = "uploading", "uploading", x_upload_length
     store.input_path(state).touch()
     store.write_state(state)
@@ -145,6 +151,7 @@ async def create_chunked_job(
 
 
 @router.patch("/jobs/{job_id}/content")
+@limiter.limit(settings.RATE_LIMIT_CHUNKS)
 async def upload_chunk(
     request: Request,
     job_id: str,
@@ -182,6 +189,13 @@ async def upload_chunk(
         too_large = HTTPException(413, "The file is larger than announced.")
         if content_length is not None and content_length > room:
             raise too_large
+        if admission.stalled(state):
+            # a stalled upload gave its reservation back, so resuming must win the space again
+            if admission.room() < room:
+                raise admission.short_on_space()
+        elif shutil.disk_usage(settings.JOBS_DIR).free - (content_length or room) < settings.MIN_FREE_DISK_BYTES // 2:
+            # space was promised at the start; this only catches a disk filled by something else since
+            raise admission.short_on_space()
 
         await fh.seek(offset)
         try:
@@ -274,4 +288,6 @@ async def job_result(job_id: str, token: str = Query(...)) -> FileResponse:
 @router.delete("/jobs/{job_id}", status_code=204)
 async def delete_job(job_id: str, token: str = Query(...)) -> None:
     _load(job_id, token)
+    # the worker watches for this and kills the engine it is running for the job
+    cancel.request(job_id)
     await asyncio.to_thread(shutil.rmtree, store.job_dir(job_id), True)

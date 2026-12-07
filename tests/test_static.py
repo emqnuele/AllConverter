@@ -58,6 +58,12 @@ def test_pages_and_redirects(site: TestClient) -> None:
     assert site.get("/../main.py").status_code == 404
 
 
+def test_pages_forbid_proxy_transforms(site: TestClient) -> None:
+    for path in ("/", "/pdf", "/nope"):
+        assert "no-transform" in site.get(path).headers["cache-control"]
+    assert "no-transform" not in site.get("/assets/app-1234.js").headers["cache-control"]
+
+
 def test_api_requires_header(site: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.config import settings
 
@@ -67,6 +73,21 @@ def test_api_requires_header(site: TestClient, monkeypatch: pytest.MonkeyPatch) 
     assert site.get("/api/capabilities", headers={"X-Forwarded-For": "127.0.0.1"}).status_code == 403
     ok = site.get("/api/capabilities", headers={"X-Requested-With": settings.INTERNAL_HEADER_VALUE})
     assert ok.status_code == 200
+
+
+def test_api_refuses_other_sites_even_with_the_header(site: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "REQUIRE_INTERNAL_HEADER", True)
+    header = {"X-Requested-With": settings.INTERNAL_HEADER_VALUE}
+    assert site.get("/api/capabilities", headers=header | {"Sec-Fetch-Site": "same-origin"}).status_code == 200
+    cross = header | {"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}
+    assert site.get("/api/capabilities", headers=cross).status_code == 403
+    assert site.get("/api/capabilities", headers=header | {"Origin": "https://evil.example"}).status_code == 403
+    assert site.get("/api/capabilities", headers=header | {"Origin": settings.PUBLIC_URL}).status_code == 200
+    monkeypatch.setattr(settings, "CORS_ORIGINS", "https://friend.example")
+    friend = header | {"Sec-Fetch-Site": "cross-site", "Origin": "https://friend.example"}
+    assert site.get("/api/capabilities", headers=friend).status_code == 200
 
 
 def test_markdown_copy_by_address(site: TestClient) -> None:
@@ -110,3 +131,14 @@ def test_home_negotiates_too(site: TestClient) -> None:
 def test_camera_and_microphone_allowed_on_own_origin(site: TestClient) -> None:
     policy = site.get("/").headers["permissions-policy"]
     assert "camera=(self)" in policy and "microphone=(self)" in policy
+
+
+def test_health_names_engines_and_build(site: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "GIT_COMMIT", "abc123")
+    monkeypatch.setattr(settings, "BUILD_TIME", "2026-12-07T10:00:00Z")
+    body = site.get("/health").json()
+    assert body["commit"] == "abc123" and body["built"] == "2026-12-07T10:00:00Z"
+    assert set(body["engines"]) == {"ffmpeg", "libreoffice", "pandoc", "tesseract"}
+    assert body["status"] in ("ok", "degraded")

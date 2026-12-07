@@ -3,18 +3,27 @@ from __future__ import annotations
 import logging
 import multiprocessing as mp
 import sys
+import threading
 import time
 from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
+from typing import Callable
 
 from app.config import settings
 
-from . import store
+from . import cancel, store
 
 logger = logging.getLogger(__name__)
 
 _pool: ProcessPoolExecutor | None = None
+_waiting = 0
+_waiting_lock = threading.Lock()
+
+
+def backlog() -> int:
+    """Jobs handed to the pool that have not finished yet, running ones included."""
+    return _waiting
 
 
 def _warm() -> int:
@@ -28,18 +37,25 @@ def _warm() -> int:
 
 def execute(job_id: str) -> None:
     """Runs inside a worker process; all state goes through the job directory."""
-    from app.converters import ConversionError, resolve
-    from app.converters.document import DocumentConverter
-    from app.converters.enhance import MEDIA_OPERATIONS
+    from app.converters import ConversionError
 
-    state = store.read_state(job_id)
+    if cancel.requested(job_id):
+        return
+    try:
+        state = store.read_state(job_id)
+    except KeyError:
+        return
     state.status, state.stage, state.progress = "running", "starting", 0.01
-    store.write_state(state)
+    try:
+        store.write_state(state)
+    except FileNotFoundError:
+        return
 
     last_flush = 0.0
 
     def progress(pct: float, stage: str) -> None:
         nonlocal last_flush
+        cancel.check()
         now = time.monotonic()
         state.progress = max(state.progress, min(0.99, pct))
         state.stage = stage
@@ -53,29 +69,46 @@ def execute(job_id: str) -> None:
     # files on disk carry no part of the visitor's file name, so error output and logs never contain it
     out = store.job_dir(job_id) / f"output.{state.target}"
     try:
-        if state.operation == "convert":
-            converter = resolve(state.src_ext, state.target)
-            if converter is None:
-                raise ConversionError(f"Converting .{state.src_ext} to .{state.target} is not supported.")
-            produced = converter.convert(src, out, state.options, progress)
-        elif state.operation in MEDIA_OPERATIONS:
-            produced = MEDIA_OPERATIONS[state.operation](src, out, state.options, progress)
-        else:
-            produced = DocumentConverter.run_operation(state.operation, src, out, state.options, progress)
+        with cancel.watch(job_id):
+            produced = _run(state, src, out, progress)
+        if cancel.cancelled():
+            raise cancel.Cancelled
         if not produced.exists() or produced.stat().st_size == 0:
             raise ConversionError("The conversion produced an empty file.")
         state.status, state.stage, state.progress = "done", "done", 1.0
         state.out_file = produced.name
         state.out_name = stem + produced.name.removeprefix("output")
         state.size = produced.stat().st_size
-    except ConversionError as exc:
-        state.status, state.error = "error", str(exc)
-    except Exception:
-        logging.getLogger("app.jobs").exception("job %s crashed", job_id)
-        state.status, state.error = "error", "Unexpected error while converting this file."
-    finally:
-        src.unlink(missing_ok=True)
+    except Exception as exc:
+        if cancel.cancelled() or cancel.requested(job_id):
+            # the visitor deleted the job; whatever the killed engine reported is noise
+            src.unlink(missing_ok=True)
+            return
+        if isinstance(exc, ConversionError):
+            state.status, state.error = "error", str(exc)
+        else:
+            logging.getLogger("app.jobs").exception("job %s crashed", job_id)
+            state.status, state.error = "error", "Unexpected error while converting this file."
+    src.unlink(missing_ok=True)
+    try:
         store.write_state(state)
+    except FileNotFoundError:
+        pass
+
+
+def _run(state: store.JobState, src: Path, out: Path, progress: Callable[[float, str], None]) -> Path:
+    from app.converters import ConversionError, resolve
+    from app.converters.document import DocumentConverter
+    from app.converters.enhance import MEDIA_OPERATIONS
+
+    if state.operation == "convert":
+        converter = resolve(state.src_ext, state.target)
+        if converter is None:
+            raise ConversionError(f"Converting .{state.src_ext} to .{state.target} is not supported.")
+        return converter.convert(src, out, state.options, progress)
+    if state.operation in MEDIA_OPERATIONS:
+        return MEDIA_OPERATIONS[state.operation](src, out, state.options, progress)
+    return DocumentConverter.run_operation(state.operation, src, out, state.options, progress)
 
 
 def _make_pool() -> ProcessPoolExecutor:
@@ -99,7 +132,7 @@ def stop() -> None:
 
 
 def submit(job_id: str) -> None:
-    global _pool
+    global _pool, _waiting
     if _pool is None:
         start()
     assert _pool is not None
@@ -110,7 +143,13 @@ def submit(job_id: str) -> None:
         _pool = _make_pool()
         fut = _pool.submit(execute, job_id)
 
+    with _waiting_lock:
+        _waiting += 1
+
     def _done(f: Future[None]) -> None:
+        global _waiting
+        with _waiting_lock:
+            _waiting -= 1
         exc = None if f.cancelled() else f.exception()
         if exc is not None:
             # a worker killed by the os (oom) never writes its own failure state

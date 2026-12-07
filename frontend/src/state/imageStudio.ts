@@ -4,6 +4,7 @@ import { DEFAULT_EDIT, type RetouchKind, type ImageEdit, type Layer, type Rect, 
 import type { MetaReport } from "@/engine/metadata";
 import type { ImagePreset, ImageToolId } from "@/seo/image";
 import { makeThumbnail } from "@/lib/thumbs";
+import { autosave, highestId, loadProject } from "@/engine/projects";
 
 export interface StudioImage {
   id: string;
@@ -293,6 +294,66 @@ export const useImageStudio = create<State>((set, get) => {
     setInfo: (id, info) => set((s) => ({ images: s.images.map((i) => (i.id === id ? { ...i, ...info } : i)) })),
   };
 });
+
+/** what a reload brings back: the photos, the edit and the export choices, not the undo history */
+interface SavedImages {
+  images: Pick<StudioImage, "id" | "file" | "name" | "stem" | "ext" | "width" | "height" | "alpha" | "matte">[];
+  activeId: string | null;
+  now: Snapshot;
+  logo: Blob | null;
+  assets: Record<string, Blob>;
+  format: ExportFormat;
+  quality: number;
+}
+
+function snapshot(): SavedImages | null {
+  const s = useImageStudio.getState();
+  if (!s.images.length) return null;
+  return {
+    images: s.images.map(({ id, file, name, stem, ext, width, height, alpha, matte }) => ({ id, file, name, stem, ext, width, height, alpha, matte })),
+    activeId: s.activeId,
+    now: s.now,
+    logo: s.logo,
+    assets: s.assets,
+    format: s.format,
+    quality: s.quality,
+  };
+}
+
+async function restore() {
+  const saved = await loadProject<SavedImages>("image");
+  // photos added while the saved ones were being read win
+  if (!saved || useImageStudio.getState().images.length) return;
+  const p = saved.state;
+  const images: StudioImage[] = p.images.filter((i) => i.file).map((i) => ({ ...i, matte: i.matte ?? undefined }));
+  if (!images.length) return;
+  seq = Math.max(seq, highestId(p));
+  const assets = Object.fromEntries(Object.entries(p.assets).filter(([, b]) => b));
+  useImageStudio.setState({
+    images,
+    activeId: images.some((i) => i.id === p.activeId) ? p.activeId : images[0]!.id,
+    // settings added in a later version start from their defaults
+    now: { shared: { ...SHARED_DEFAULT, ...p.now.shared }, per: p.now.per },
+    past: [],
+    future: [],
+    logo: p.logo,
+    assets,
+    format: p.format,
+    quality: p.quality,
+  });
+  for (const img of images) void makeThumbnail(img.file, img.ext).then((thumb) => thumb && useImageStudio.getState().setInfo(img.id, { thumb }));
+}
+
+if (typeof window !== "undefined") {
+  void restore().finally(() =>
+    autosave(
+      "image",
+      useImageStudio.subscribe,
+      snapshot,
+      (s, prev) => s.images !== prev.images || s.now !== prev.now || s.logo !== prev.logo || s.assets !== prev.assets || s.format !== prev.format || s.quality !== prev.quality || s.activeId !== prev.activeId,
+    ),
+  );
+}
 
 // lets the browser console and end-to-end tests read the editor's state during development
 if (import.meta.env.DEV && typeof window !== "undefined") (window as unknown as { __imageStudio: typeof useImageStudio }).__imageStudio = useImageStudio;

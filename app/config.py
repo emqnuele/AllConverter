@@ -40,6 +40,13 @@ class Settings(BaseSettings):
     INTERNAL_HEADER_VALUE: str = "AllConverter"
 
     RATE_LIMIT_JOBS: str = "120/minute"
+    RATE_LIMIT_CHUNKS: str = "300/minute"
+    # jobs one visitor may have uploading, waiting or running at once
+    MAX_ACTIVE_JOBS_PER_IP: int = 10
+    # jobs waiting for a worker before new ones are turned away with 503
+    MAX_QUEUED_JOBS: int = 64
+    # free space kept on the jobs disk beyond the file being accepted
+    MIN_FREE_DISK_BYTES: int = 2 * 1024 * 1024 * 1024
 
     LOG_FORMAT: str = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
     LOG_LEVEL: str = "INFO"
@@ -48,6 +55,10 @@ class Settings(BaseSettings):
     USE_STATIC_FFMPEG: bool = True
     FFMPEG_TIMEOUT_SECONDS: int = 3600
     OFFICE_TIMEOUT_SECONDS: int = 240
+
+    # set at image build time so /health can say which version is live
+    GIT_COMMIT: str = ""
+    BUILD_TIME: str = ""
 
     @property
     def worker_count(self) -> int:

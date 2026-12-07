@@ -6,7 +6,7 @@
 
 ## What it does
 
-- **Images.** JPG, PNG, WebP, AVIF, HEIC, GIF, TIFF, BMP, ICO, SVG, with resizing and quality control. Encoded on the device with the same codecs image tools use (MozJPEG, libwebp, libavif, OxiPNG) compiled to WebAssembly.
+- **Images.** JPG, PNG, WebP, AVIF, HEIC, GIF, TIFF, BMP, ICO, SVG, PSD, JPEG 2000, TGA and QOI, with resizing and quality control. GIFs also become MP4 or WebM videos. Encoded on the device with the same codecs image tools use (MozJPEG, libwebp, libavif, OxiPNG) compiled to WebAssembly.
 - **Video and audio.** MP4, MOV, MKV, WebM, GIF, MP3, M4A, AAC, Opus, OGG, FLAC, WAV. Uses the device's hardware encoders through WebCodecs. Changing the container without re-encoding takes seconds, even for long videos, and large outputs stream to disk instead of memory.
 - **Documents.** PDF to text, Markdown, HTML, images or editable Word. Word, ODT, RTF, PowerPoint, Markdown and HTML to PDF. OCR, password protection and unlocking.
 - **RAW photos.** DNG, CR2, CR3, NEF, ARW, RAF, ORF, RW2 and more, developed on the device by [LibRaw](https://www.libraw.org) compiled to WebAssembly, with the camera's white balance, then saved as JPG, TIFF, PNG or any other image format.
@@ -16,7 +16,7 @@
 - **Subtitles.** SRT, WebVTT, ASS/SSA and SBV in every direction, and a subtitle editor at `/subtitles`: edit lines and timings, shift, convert between frame rates, stretch to fit, generate subtitles from a video with Whisper and translate them on the device.
 - **Archives.** ZIP, RAR, 7z, TAR, TAR.GZ and more opened with libarchive in WebAssembly, including encrypted ZIP and RAR; save one file, a selection or everything as a ZIP. The archive tool at `/archive` also packs files into ZIP, TAR or TAR.GZ.
 - **Recipes.** Save a chain of steps (resize, strip EXIF, convert to WebP at 80%) and run it on a batch at `/recipes`. A recipe can be shared as a link: its steps travel compressed in the URL hash, which never reaches the server, and the page rebuilds it on load.
-- **Spreadsheets and data.** XLSX, XLS, ODS, Numbers, CSV with any delimiter, TSV, JSON with nested fields flattened, XML.
+- **Spreadsheets and data.** XLSX, XLS, ODS, Numbers, CSV with any delimiter, TSV, JSON with nested fields flattened, XML and YAML.
 - **Compression.** Makes images, GIFs, PDFs, video, audio, Word and PowerPoint files smaller, by quality level or to an exact size such as 100 KB or 10 MB, with a before and after slider for images. Nothing is uploaded, and a file that can't get smaller comes back untouched.
 - **PDF tools.** Over twenty tools that chain on one document: merge with bookmarks, split, organize, rotate, delete and extract pages, edit (text, images, shapes, white-out), sign (draw, type or upload), redact for real, fill and flatten forms, watermark, page numbers, crop with automatic margin trimming, page size, pages per sheet, metadata, repair, extract images, compress, protect with permissions and unlock. Every step can be undone.
 - **Image editor.** A full workspace with a tool rail, zoom and pan, and a live canvas: crop to a ratio, rotate, flip and straighten; resize to pixels, percent or ready sizes; light, colour and detail sliders with a histogram and auto fix; one-click filters with intensity; text layers in seven bundled fonts with outline, box and shadow, placed and resized right on the picture; pen, highlighter, arrows and shapes for annotating screenshots; text or logo watermarks; borders, rounded corners and shadows; AI background removal with a transparent, colour or blurred backdrop; blur or pixelate private areas and strip EXIF and GPS without re-encoding. One photo or a whole batch, with 100-step undo, before and after, an as-saved view with the real file size, copy to clipboard and a ZIP download.
@@ -161,7 +161,7 @@ docker run --rm -p 8000:8000 allconverter
 1. Create an **Application**, connect this repository and choose the **Dockerfile** build type.
 2. Under **Domains**, add your domain with container port `8000` and HTTPS on.
 3. Under **Environment**, set `TRUST_PROXY_HEADERS=true` so rate limits apply per visitor behind Traefik. If Cloudflare proxies the domain too, also set `TRUSTED_PROXY_HOPS=2`.
-4. Deploy. The container reports its health on `/health`.
+4. Deploy. The container reports its health on `/health`: the commit and build time it runs, and whether ffmpeg, LibreOffice, pandoc and tesseract were found (`degraded` when one is missing). To see the commit there, add the build argument `GIT_COMMIT` under **Advanced → Build args**; without it the build time still tells deploys apart.
 
 Jobs live in `/app/jobs` and are temporary, so no volume is needed. To add OCR languages, set the build argument `OCR_LANGS`, for example `eng ita deu`.
 
@@ -169,9 +169,13 @@ Jobs live in `/app/jobs` and are temporary, so no volume is needed. To add OCR l
 
 The app works behind Cloudflare's proxy. Uploads over 64 MiB are sent in pieces (`POST /api/jobs/chunked`, then `PATCH /api/jobs/{id}/content`), so the 100 MB request body limit of the free plan never applies, and progress arrives over a stream with keep-alives, so long conversions never hit the 100 second timeout.
 
+- Two cache rules apply to this host only: the AI models and wasm runtimes are cached as the origin says, and the prerendered pages (paths without a dot, outside `/api/`) are kept at the edge for 5 minutes. Requests that ask for `text/markdown` skip that cache, because Cloudflare ignores `Vary: Accept` and would otherwise hand the markdown copy to browsers. The deploy workflow clears this host's cache when it has an API token.
+- Pages are sent with `Cache-Control: no-transform`, so Cloudflare does not inject its JavaScript Detections script, which the CSP would block. The zone-wide toggle stays as it is for the other sites on the zone.
 - Set `TRUSTED_PROXY_HOPS=2` when the domain is proxied (Cloudflare, then Traefik), or every visitor behind one Cloudflare node shares a rate limit.
 - Accept traffic on ports 80 and 443 only from [Cloudflare's addresses](https://www.cloudflare.com/ips/), or use Cloudflare Tunnel, otherwise the server can still be reached directly by its IP.
 - An IP that was ever published in a DNS-only record stays in DNS history services; move to a new one if hiding it matters.
+
+After every push, `.github/workflows/deploy.yml` waits until `/health` reports the new build, checks the main pages, and submits the sitemap to IndexNow (Bing, Yandex and others) with the key in `frontend/public/<key>.txt`. When the repository has the secrets `CLOUDFLARE_API_TOKEN` (permission *Zone → Cache Purge*) and `CLOUDFLARE_ZONE_ID`, it also clears Cloudflare's cache for this host only, which the edge cache of the html pages needs.
 
 If you deploy on another domain, change `SITE_URL` in `frontend/src/seo/catalog.ts` so canonical links and the sitemap point to it.
 
@@ -186,6 +190,10 @@ All settings are environment variables; see [`.env.example`](.env.example) for t
 | `MAX_FILE_SIZE` | `1073741824` | Largest upload, in bytes |
 | `MAX_WORKERS` | `0` | Conversion processes, `0` for one per CPU core |
 | `RATE_LIMIT_JOBS` | `120/minute` | Jobs a visitor may submit |
+| `RATE_LIMIT_CHUNKS` | `300/minute` | Pieces of large uploads a visitor may send |
+| `MAX_ACTIVE_JOBS_PER_IP` | `10` | Jobs a visitor may have uploading, waiting or running at once (429 beyond) |
+| `MAX_QUEUED_JOBS` | `64` | Jobs waiting for a worker before new ones get a 503 with `Retry-After` |
+| `MIN_FREE_DISK_BYTES` | `2147483648` | Free space kept on the jobs disk; uploads that would eat into it get a 503 |
 | `JOB_TTL_HOURS` | `2` | When leftover jobs are deleted |
 | `CORS_ORIGINS` | empty | Other origins allowed to call the API |
 

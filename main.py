@@ -15,6 +15,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from app.config import settings
+from app.health import report as health_report
 from app.ratelimit import limiter
 from app.jobs import runner
 from app.routes import jobs_router, translations_router
@@ -67,6 +68,27 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     runner.stop()
 
 
+def _origin_allowed(request: Request, origin: str) -> bool:
+    configured = {o.strip().rstrip("/") for o in settings.CORS_ORIGINS.split(",") if o.strip()}
+    if "*" in configured:
+        return True
+    own = {settings.PUBLIC_URL.rstrip("/"), f"{request.url.scheme}://{request.headers.get('host', '')}"}
+    return origin.rstrip("/") in own | configured
+
+
+def _from_this_site(request: Request) -> bool:
+    """The internal header is easy to copy; these two are set by the browser and a page on another site cannot change them."""
+    origin = request.headers.get("origin")
+    site = request.headers.get("sec-fetch-site")
+    if site == "same-origin":
+        return True
+    if site is not None:
+        # same-site or cross-site: only origins the deployment lists for cors may call
+        return origin is not None and _origin_allowed(request, origin)
+    # no fetch metadata: an older browser or a script; a browser still names its origin
+    return origin is None or _origin_allowed(request, origin)
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="AllConverter API",
@@ -88,7 +110,7 @@ def create_app() -> FastAPI:
             # results and event streams are opened by the browser directly and carry a job token instead
             is_download = request.url.path.startswith("/api/jobs/") and request.method == "GET"
             sent_header = request.headers.get("X-Requested-With", "")
-            if not is_download and sent_header != settings.INTERNAL_HEADER_VALUE:
+            if not is_download and (sent_header != settings.INTERNAL_HEADER_VALUE or not _from_this_site(request)):
                 return JSONResponse(
                     status_code=403,
                     content={"detail": "Forbidden: API is for internal use only"},
@@ -132,7 +154,8 @@ def create_app() -> FastAPI:
 
     @app.api_route("/health", methods=["GET", "HEAD"], include_in_schema=False)
     async def health():
-        return JSONResponse({"status": "ok"})
+        # a missing engine only disables some routes, so the container stays healthy and says what is missing
+        return JSONResponse(await asyncio.to_thread(health_report), headers={"Cache-Control": "no-store"})
 
     _mount_frontend(app)
     return app
@@ -142,7 +165,10 @@ def _cache_control(rel: str) -> str:
     if rel.startswith("assets/") or rel.startswith("models/"):
         # vite fingerprints everything in assets and model files carry a version, so a url never changes meaning
         return "public, max-age=31536000, immutable"
-    if rel.endswith(".html") or rel in {"sw.js", "registerSW.js", "share-target.js", "site.webmanifest"}:
+    if rel.endswith(".html"):
+        # no-transform stops cloudflare injecting its inline bot script, which the csp blocks; the zone toggle is shared
+        return "no-cache, no-transform"
+    if rel in {"sw.js", "registerSW.js", "share-target.js", "site.webmanifest"}:
         return "no-cache"
     return "public, max-age=86400"
 

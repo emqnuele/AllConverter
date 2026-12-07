@@ -12,15 +12,15 @@ assign("document", ["pdf", "docx", "doc", "odt", "rtf", "pptx", "ppt", "odp", "m
 assign("subtitle", ["srt", "vtt", "ass", "ssa", "sbv"]);
 assign("font", ["ttf", "otf", "woff", "woff2"]);
 assign("archive", ["zip", "rar", "7z", "tar", "tgz", "gz", "bz2", "tbz2", "xz", "txz", "cab", "iso", "cpio", "lzh", "lha", "ar"]);
-assign("data", ["xlsx", "xls", "xlsm", "xlsb", "ods", "numbers", "csv", "tsv", "json", "xml"]);
+assign("data", ["xlsx", "xls", "xlsm", "xlsb", "ods", "numbers", "csv", "tsv", "json", "xml", "yaml", "yml"]);
 
 export const LABEL: Record<string, string> = {
   jpg: "JPEG", png: "PNG", webp: "WebP", avif: "AVIF", gif: "GIF", bmp: "BMP", tiff: "TIFF", ico: "Icon",
-  pdf: "PDF", ppm: "PPM", heic: "HEIC", svg: "SVG",
+  pdf: "PDF", ppm: "PPM", heic: "HEIC", svg: "SVG", jp2: "JPEG 2000", tga: "TGA", qoi: "QOI", psd: "Photoshop",
   mp4: "MP4", mov: "MOV", mkv: "MKV", webm: "WebM", avi: "AVI",
   mp3: "MP3", wav: "WAV", ogg: "OGG", opus: "Opus", flac: "FLAC", aac: "AAC", m4a: "M4A", aiff: "AIFF",
   docx: "Word", pptx: "PowerPoint", odt: "ODT", rtf: "RTF", md: "Markdown", html: "HTML", txt: "Text", epub: "EPUB", tex: "LaTeX",
-  xlsx: "Excel", ods: "ODS", csv: "CSV", tsv: "TSV", json: "JSON", xml: "XML",
+  xlsx: "Excel", ods: "ODS", csv: "CSV", tsv: "TSV", json: "JSON", xml: "XML", yaml: "YAML", odp: "ODP",
   mobi: "MOBI", azw3: "AZW3", azw: "AZW", fb2: "FB2",
   dng: "DNG", cr2: "CR2", cr3: "CR3", nef: "NEF", arw: "ARW", raf: "RAF", orf: "ORF", rw2: "RW2",
   srt: "SRT", vtt: "WebVTT", ass: "ASS", ssa: "SSA", sbv: "SBV",
@@ -40,6 +40,10 @@ export const HINT: Record<string, string> = {
   srt: "Plays everywhere", vtt: "Web video", ass: "Styled subtitles",
   ttf: "Desktop font", otf: "Desktop font", woff: "Web font", woff2: "Smallest web font",
   zip: "Opens everywhere", "7z": "Smallest archive", tar: "Unix archive", tgz: "Compressed tar",
+  heic: "iPhone photo", jp2: "Archives & cinema", tga: "Games & textures", qoi: "Fast lossless", ppm: "Raw pixels",
+  avi: "Older players", aiff: "Apple uncompressed", odt: "OpenDocument text",
+  rtf: "Rich text", tex: "LaTeX source", odp: "OpenDocument slides", ods: "OpenDocument sheet",
+  tsv: "Tab-separated data", yaml: "Config files",
 };
 
 // a compressed tarball is one format with a two part extension
@@ -61,7 +65,7 @@ export function stemOf(name: string): string {
 }
 
 export function canonical(ext: string): string {
-  return ({ jpeg: "jpg", jfif: "jpg", tif: "tiff", htm: "html", markdown: "md", aif: "aiff", heif: "heic" } as Record<string, string>)[ext] ?? ext;
+  return ({ jpeg: "jpg", jfif: "jpg", tif: "tiff", htm: "html", markdown: "md", aif: "aiff", heif: "heic", yml: "yaml" } as Record<string, string>)[ext] ?? ext;
 }
 
 export function categoryOf(ext: string): Category {
@@ -82,6 +86,9 @@ const MIME: Record<string, string> = {
   srt: "application/x-subrip", vtt: "text/vtt", ass: "text/x-ssa", ssa: "text/x-ssa", sbv: "text/plain",
   ttf: "font/ttf", otf: "font/otf", woff: "font/woff", woff2: "font/woff2",
   "7z": "application/x-7z-compressed", rar: "application/vnd.rar", tar: "application/x-tar", tgz: "application/gzip", gz: "application/gzip",
+  heic: "image/heic", jp2: "image/jp2", qoi: "image/qoi", tga: "image/x-tga", yaml: "application/yaml",
+  odt: "application/vnd.oasis.opendocument.text",
+  rtf: "application/rtf",
 };
 
 export function mimeOf(ext: string): string {

@@ -22,14 +22,17 @@ import {
   Trash2,
   Type,
   Undo2,
+  RotateCcw,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ensureFonts } from "@/engine/fonts";
-import { RATIOS } from "@/engine/mockup/defaults";
+import { DEFAULT_BG, RATIOS, ratioOf } from "@/engine/mockup/defaults";
+import { buildTemplate } from "@/engine/mockup/templates";
+import { dropProject } from "@/engine/projects";
 import { getStudio3D, modelDef } from "@/engine/mockup/device3d";
 import { exportClip, exportShow, exportSize, exportStill, renderStill, toBlob, type ClipFormat, type StillFormat } from "@/engine/mockup/export";
 import { frameDef } from "@/engine/mockup/frames";
-import { acceptsMedia, addMedia, getMedia, onMedia } from "@/engine/mockup/media";
+import { acceptsMedia, addMedia, getMedia, onMedia, type Media } from "@/engine/mockup/media";
 import { renderSlide, type Placed } from "@/engine/mockup/render";
 import { renderShow, showPlan } from "@/engine/mockup/show";
 import type { Slide } from "@/engine/mockup/types";
@@ -37,7 +40,7 @@ import { bytes, download } from "@/lib/format";
 import { navigate } from "@/lib/router";
 import { zipBlobs } from "@/lib/zip";
 import { useMockupLaunch } from "@/state/mockupLaunch";
-import { activeSlide, useMockup, type MockupTool } from "@/state/mockupStudio";
+import { activeSlide, restoreMockup, useMockup, type MockupTool } from "@/state/mockupStudio";
 import { useVideoStudio } from "@/state/videoStudio";
 import NextSteps from "../NextSteps";
 import { AngleStrip } from "./AngleStrip";
@@ -232,8 +235,11 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   // a fresh start goes back to the landing, where a device or a use is picked
   const startOver = () => {
     reset();
-    closeLaunch();
-    window.scrollTo({ top: 0 });
+    // the landing reopens a saved project, so the old one has to be gone before it shows
+    void dropProject("mockup").finally(() => {
+      closeLaunch();
+      window.scrollTo({ top: 0 });
+    });
   };
 
   const mediaTick = useExternal(mediaSub);
@@ -297,6 +303,8 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   const frame = showOn ? slides[0]! : slide;
   const plan = showOn ? showPlan(slides) : null;
   const fitK = box ? Math.max(0.01, Math.min((box.w - 64) / frame.w, (box.h - 110) / frame.h)) : 0;
+  // below the desktop layout the stage is as tall as the canvas needs at full width, so a wide one leaves no empty band
+  const fitH = box ? `${Math.max(256, Math.round(((box.w - 64) * frame.h) / frame.w + 110 + 84))}px` : undefined;
   const cssW = frame.w * fitK;
   const cssH = frame.h * fitK;
   const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
@@ -341,7 +349,26 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   );
 
   // the landing, or another tool, hands over a set-up and files before this code has loaded
-  useEffect(() => useMockup.getState().applyPreset(useMockupLaunch.getState().preset), []);
+  useEffect(() => {
+    const { resume, preset } = useMockupLaunch.getState();
+    const template = useMockupLaunch.getState().takeTemplate();
+    if (template) {
+      void (async () => {
+        const media: Media[] = [];
+        for (const f of template.files.filter(acceptsMedia)) {
+          try {
+            media.push(await addMedia(f));
+          } catch (e) {
+            setError((e as Error).message);
+          }
+        }
+        useMockup.getState().applyTemplate(buildTemplate(template.id, template.ratio, media, DEFAULT_BG));
+      })();
+      return;
+    }
+    if (!resume) return useMockup.getState().applyPreset(preset);
+    void restoreMockup().then((ok) => ok || useMockup.getState().applyPreset(preset));
+  }, []);
   const launched = useMockupLaunch((s) => s.files);
   useEffect(() => {
     if (launched.length) void importFiles(useMockupLaunch.getState().take());
@@ -502,9 +529,24 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   useEffect(() => setDone(null), [slides, format, scale]);
 
   const animated = slide.anim.move !== "none" || slide.anim.keys.length > 1 || slide.anim.focus.length > 0 || Object.values(slide.anim.act).some((a) => a !== "none") || Object.values(slide.anim.enter).some((e) => e.kind !== "none") || slide.anim.scroll || hasVideo(slide);
-  const [ew, eh] = exportSize(slide, scale);
+  // the stores take only their exact pixel sizes, so a store canvas is never scaled on the way out
+  const storeSize = ratioOf(slide.ratio)?.group === "App stores" ? ratioOf(slide.ratio)! : null;
+  const outScale = storeSize ? 1 : scale;
+  const [ew, eh] = exportSize(slide, outScale);
   const joinedShow = isClip(format) && allSlides && joined && slides.length > 1;
-  const stem = (i: number) => `mockup${slides.length > 1 ? `-${i + 1}` : ""}`;
+  const base = storeSize ? slugify(storeSize.label) : "mockup";
+  // numbered first so the files upload in slide order, then the headline so each is easy to find
+  const stem = (i: number) => {
+    if (slides.length < 2) return base;
+    const words = slugify(slides[i]?.texts[0]?.text ?? "").split("-").slice(0, 6).join("-");
+    return `${base}-${String(i + 1).padStart(2, "0")}${words ? `-${words}` : ""}`;
+  };
+
+  // a set made for a store goes out whole unless the visitor says otherwise
+  const storeSet = Boolean(storeSize) && slides.length > 1;
+  useEffect(() => {
+    if (storeSet) setAllSlides(true);
+  }, [storeSet]);
 
   const save = async () => {
     setError(null);
@@ -516,7 +558,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
       if (isClip(format) && list.length > 1 && joined) {
         const label = `All ${list.length} slides`;
         setBusy({ label, p: 0 });
-        const blob = await exportShow(list, { format, scale, fps: Math.max(...list.map((s) => s.anim.fps)), signal: ctrl.signal, onProgress: (p) => setBusy({ label, p }) });
+        const blob = await exportShow(list, { format, scale: outScale, fps: Math.max(...list.map((s) => s.anim.fps)), signal: ctrl.signal, onProgress: (p) => setBusy({ label, p }) });
         const out = { name: `presentation.${EXT[format]}`, blob };
         download(out.blob, out.name);
         setDone(out);
@@ -528,11 +570,11 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
         const label = list.length > 1 ? `Slide ${n + 1} of ${list.length}` : isClip(format) ? "Rendering video" : "Rendering";
         setBusy({ label, p: n / list.length });
         const blob = isClip(format)
-          ? await exportClip(s, { format, scale, fps: s.anim.fps, signal: ctrl.signal, onProgress: (p) => setBusy({ label, p: (n + p) / list.length }) })
-          : await exportStill(s, format, scale);
+          ? await exportClip(s, { format, scale: outScale, fps: s.anim.fps, signal: ctrl.signal, onProgress: (p) => setBusy({ label, p: (n + p) / list.length }) })
+          : await exportStill(s, format, outScale);
         files.push({ name: `${stem(i)}.${EXT[format]}`, blob });
       }
-      const out = files.length === 1 ? files[0]! : { name: "mockups.zip", blob: await zipBlobs(files) };
+      const out = files.length === 1 ? files[0]! : { name: `${storeSize ? base : "mockups"}.zip`, blob: await zipBlobs(files) };
       download(out.blob, out.name);
       setDone(out);
     } catch (e) {
@@ -622,12 +664,14 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" className={`${barBtn} w-8`}>
             <Redo2 className="h-4 w-4" />
           </button>
-          <span className="mx-1 h-5 w-px bg-line" />
-          <button type="button" onClick={() => screenInput.current?.click()} className={`${barBtn} px-2.5`}>
+          <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
+          <button type="button" onClick={() => screenInput.current?.click()} aria-label="Add media" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
             <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add media</span>
           </button>
-          <button type="button" onClick={startOver} className={`${barBtn} hidden px-2.5 text-mute sm:flex`}>
-            Start over
+          {/* a saved project reopens on every visit, so a phone needs this way out too */}
+          <button type="button" onClick={startOver} aria-label="Start over" title="Start over" className={`${barBtn} w-8 text-mute sm:w-auto sm:px-2.5`}>
+            <RotateCcw className="h-4 w-4 sm:hidden" />
+            <span className="hidden sm:inline">Start over</span>
           </button>
         </div>
 
@@ -667,15 +711,15 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
           </ul>
         </div>
 
-        <div className="flex items-center justify-end gap-1.5">
-          <button ref={sizeBtn} type="button" onClick={() => setSizeOpen(!sizeOpen)} aria-expanded={sizeOpen} className={`${barBtn} gap-2 px-2.5 ${sizeOpen ? "bg-sunken text-ink" : ""}`} title="Canvas size">
+        <div className="flex items-center justify-end gap-0.5 sm:gap-1.5">
+          <button ref={sizeBtn} type="button" onClick={() => setSizeOpen(!sizeOpen)} aria-expanded={sizeOpen} className={`${barBtn} min-w-8 gap-2 sm:px-2.5 ${sizeOpen ? "bg-sunken text-ink" : ""}`} title="Canvas size">
             <m.span layout transition={SPRING} className="block rounded-[3px] border-[1.5px] border-current" style={{ width: slide.w >= slide.h ? 16 : (16 * slide.w) / slide.h, height: slide.w >= slide.h ? (16 * slide.h) / slide.w : 16 }} />
             <span className="tabular hidden max-w-[7rem] truncate sm:inline">{ratioLabel}</span>
           </button>
           <Popover open={sizeOpen} onClose={() => setSizeOpen(false)} anchor={sizeBtn} place="below" className="w-[min(24rem,calc(100vw-1.5rem))]">
             <SizePicker onDone={() => setSizeOpen(false)} />
           </Popover>
-          <button type="button" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause" : "Play"} title="Play the clip (Space)" className={`${barBtn} px-2.5 ${playing ? "bg-accent-soft text-accent" : ""}`}>
+          <button type="button" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause" : "Play"} title="Play the clip (Space)" className={`${barBtn} w-8 xl:w-auto xl:px-2.5 ${playing ? "bg-accent-soft text-accent" : ""}`}>
             {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
             <span className="hidden xl:inline">{playing ? "Pause" : "Play"}</span>
           </button>
@@ -684,7 +728,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
             type="button"
             onClick={() => setExportOpen(!exportOpen)}
             aria-expanded={exportOpen}
-            className="press relative flex h-9 items-center gap-2 overflow-hidden rounded-[12px] bg-accent px-4 text-[0.84rem] font-semibold text-accent-ink shadow-[0_6px_18px_-8px_var(--color-accent)] transition-opacity hover:opacity-90"
+            className="press relative flex h-9 items-center gap-2 overflow-hidden rounded-[12px] bg-accent px-3 text-[0.84rem] font-semibold sm:px-4 text-accent-ink shadow-[0_6px_18px_-8px_var(--color-accent)] transition-opacity hover:opacity-90"
           >
             {busy && <m.span className="absolute inset-y-0 left-0 bg-white/25" animate={{ width: `${busy.p * 100}%` }} transition={SPRING} />}
             <AnimatePresence mode="popLayout" initial={false}>
@@ -706,7 +750,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
         </div>
 
         <div className="order-1 flex min-h-0 min-w-0 flex-col lg:order-none">
-          <div className="studio-stage relative h-[min(60vh,30rem)] min-h-0 sm:h-[min(70vh,38rem)] lg:h-auto lg:flex-1">
+          <div className="studio-stage relative h-[min(60vh,var(--fit-h,30rem))] min-h-0 sm:h-[min(70vh,var(--fit-h,38rem))] lg:h-auto lg:flex-1" style={{ "--fit-h": fitH } as CSSProperties}>
             <div ref={viewport} className="absolute inset-0 flex items-center justify-center overflow-hidden pb-[84px]">
               <div
                 className={`checker relative shrink-0 shadow-[0_18px_50px_-18px_rgb(0_0_0/0.55)] ${dragKind === "move" ? "cursor-grabbing" : "cursor-default"}`}
@@ -896,6 +940,11 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
           })}
         </div>
         <p className="pt-3.5 pb-2 text-[0.76rem] font-semibold text-ink">Size</p>
+        {storeSize ? (
+          <p className="rounded-[11px] bg-sunken px-3 py-2 text-[0.74rem] leading-snug text-ink-2">
+            Exactly <span className="tabular font-semibold text-ink">{ew}×{eh}</span> pixels, as {storeSize.label} requires.
+          </p>
+        ) : (
         <div className="grid grid-cols-4 gap-1.5">
           {[1, 2, 3, 4].map((s) => {
             const [w, h] = exportSize(slide, s);
@@ -911,6 +960,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
             );
           })}
         </div>
+        )}
         {slides.length > 1 && (
           <label className="mt-3 flex cursor-pointer items-center gap-2 text-[0.78rem] text-ink-2">
             <input type="checkbox" checked={allSlides} onChange={(e) => setAllSlides(e.target.checked)} className="accent-[var(--color-accent)]" />
@@ -1030,3 +1080,11 @@ function SizePicker({ onDone }: { onDone(): void }) {
   );
 }
 
+
+const slugify = (t: string) =>
+  t
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");

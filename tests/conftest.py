@@ -15,6 +15,8 @@ def client(tmp_path_factory: pytest.TempPathFactory):
     os.environ["REQUIRE_INTERNAL_HEADER"] = "false"
     os.environ["MAX_WORKERS"] = "2"
     os.environ["RATE_LIMIT_JOBS"] = "10000/minute"
+    # chunked upload tests leave half-sent jobs behind on purpose
+    os.environ["MAX_ACTIVE_JOBS_PER_IP"] = "1000"
     from fastapi.testclient import TestClient
 
     from main import create_app
@@ -35,6 +37,10 @@ def samples(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     img = Image.new("RGBA", (640, 480), (30, 120, 200, 255))
     out["png"] = d / "photo.png"
     img.save(out["png"])
+    # odd sides on purpose: video encoders need even ones
+    frames = [Image.new("RGB", (101, 77), (i * 20, 90, 200)) for i in range(8)]
+    out["gif"] = d / "loop.gif"
+    frames[0].save(out["gif"], save_all=True, append_images=frames[1:], duration=100, loop=0)
 
     doc = pymupdf.open()
     for i in range(3):
@@ -68,3 +74,13 @@ def samples(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
         "-shortest", str(out["mp4"]),
     ], check=True)
     return out
+
+
+@pytest.fixture(autouse=True)
+def _fresh_admission():
+    # the client is shared by the whole session, so uploads left open by one test would count against the next
+    from app.jobs import admission
+
+    with admission._lock:
+        admission._by_ip.clear()
+    yield
