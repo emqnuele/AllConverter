@@ -1,8 +1,8 @@
 import { AnimatePresence, m } from "motion/react";
 import { BookmarkPlus, SlidersHorizontal } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import type { Item, Slide } from "@/engine/mockup/types";
-import { SPRING, reducedMotion, tweenItems, tweening } from "./motion";
+import { SPRING, aimOf, reducedMotion, tweenItems } from "./motion";
 import { angleRange, canTurnFully, deviceSlide, posesFor, samePose, useSavedAngles, wrap, type Pose } from "./previews";
 import { Thumb } from "./Thumb";
 
@@ -24,17 +24,11 @@ export function AngleStrip({ slide, item, onMore }: { slide: Slide; item: Item; 
   const poses: Pose[] = [...own, ...builtIn];
   const fit = (p: Pose) => ({ rx: p.rx, ry: full ? p.ry : Math.max(-range.ry, Math.min(range.ry, p.ry)), rotate: p.rotate });
 
-  // the card picked last, so the ring moves at the click while the device is still turning
-  const [picked, setPicked] = useState<string | null>(null);
-  useEffect(() => setPicked(null), [item.id]);
-  const pickedPose = poses.find((p) => p.id === picked);
-  const heading = pickedPose && (tweening() || samePose(item, fit(pickedPose))) ? pickedPose : undefined;
-  const current = heading ?? poses.find((p) => samePose(item, p));
+  // while the device turns, the ring already sits on where it is going, wherever the pick was made
+  const aim = aimOf(item);
+  const current = poses.find((p) => samePose(aim, fit(p)));
 
-  const turnTo = (p: Pose) => {
-    setPicked(p.id);
-    tweenItems([{ id: item.id, to: fit(p) }]);
-  };
+  const turnTo = (p: Pose) => tweenItems([{ id: item.id, to: fit(p) }]);
 
   // a pick made elsewhere, such as the angle panel, still brings its card into view
   useEffect(() => {
@@ -55,7 +49,7 @@ export function AngleStrip({ slide, item, onMore }: { slide: Slide; item: Item; 
   };
 
   const card = (p: Pose) => deviceSlide(slide, item, { ...fit(p), shadow: "none" }, { ratio: 1, size: 0.78 });
-  const label = current?.label ?? `${Math.round(full ? wrap(item.ry) : item.ry)}°, ${Math.round(item.rx)}°`;
+  const label = current?.label ?? `${Math.round(full ? wrap(aim.ry) : aim.ry)}°, ${Math.round(aim.rx)}°`;
 
   return (
     <m.div
