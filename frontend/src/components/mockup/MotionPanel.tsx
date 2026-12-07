@@ -25,7 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { FOCUS_EASE } from "@/engine/mockup/anim";
 import { modelDef } from "@/engine/mockup/device3d";
 import { RECIPES, recipe, tourOf, type RecipeId } from "@/engine/mockup/recipes";
@@ -231,6 +231,8 @@ function Recipes() {
   const setPlaying = useMockup((s) => s.setPlaying);
   const setTime = useMockup((s) => s.setTime);
   const { hot, bind } = useHot();
+  // the studio redraws this panel while a clip plays; the tour mints new ids, so its preview is built once per slide or it restarts on every redraw
+  const previews = useMemo(() => Object.fromEntries(RECIPES.map((r) => [r.id, { ...slide, anim: { ...slide.anim, ...recipe(slide, r.id) } } as Slide])), [slide]);
   const empty = !slide.items.some((i) => !i.hidden) && !slide.texts.length;
   if (empty) return null;
   const apply = (id: RecipeId) => {
@@ -242,7 +244,7 @@ function Recipes() {
     <Group title="Recipes">
       <Grid cols={2}>
         {RECIPES.map((r) => {
-          const preview: Slide = { ...slide, anim: { ...slide.anim, ...recipe(slide, r.id) } };
+          const preview = previews[r.id]!;
           return (
             <div key={r.id} {...bind(r.id)} className="min-w-0">
               <Tile aspect={boxAspect(slide)} onClick={() => apply(r.id)} label={r.label} title={r.blurb} className="w-full">
