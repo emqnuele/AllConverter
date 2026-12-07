@@ -717,11 +717,6 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
 
         <aside className="order-3 flex min-h-0 flex-col border-t border-line lg:order-none lg:border-t-0 lg:border-l" aria-label={toolDef.label}>
           <div className="flex items-center gap-3 border-b border-line px-4 py-3">
-            <AnimatePresence mode="popLayout" initial={false}>
-              <m.span key={tool} initial={{ scale: 0.6, opacity: 0, rotate: -12 }} animate={{ scale: 1, opacity: 1, rotate: 0 }} exit={{ scale: 0.6, opacity: 0 }} transition={SPRING} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-accent-soft text-accent">
-                <toolDef.icon className="h-[18px] w-[18px]" />
-              </m.span>
-            </AnimatePresence>
             <div className="min-w-0 flex-1">
               <h2 className="text-[1rem] leading-tight font-semibold tracking-[-0.015em] text-ink">{toolDef.label}</h2>
               <p className="truncate text-[0.74rem] text-mute">{toolDef.blurb}</p>
@@ -734,9 +729,9 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
                 key={tool}
                 custom={dir}
                 variants={{
-                  in: (d: number) => ({ opacity: 0, y: d * 16 }),
+                  in: (d: number) => ({ opacity: 0, y: d * 6 }),
                   on: { opacity: 1, y: 0 },
-                  out: (d: number) => ({ opacity: 0, y: d * -10, transition: { duration: 0.12 } }),
+                  out: { opacity: 0, transition: { duration: 0.1 } },
                 }}
                 initial="in"
                 animate="on"

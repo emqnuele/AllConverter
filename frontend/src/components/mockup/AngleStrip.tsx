@@ -40,7 +40,7 @@ export function AngleStrip({ slide, item, onMore }: { slide: Slide; item: Item; 
           return (
             <li key={p.id} className="snap-start">
               <button type="button" onClick={() => turnTo(p)} aria-pressed={on} title={p.label} className="press group relative block h-12 w-12 rounded-[12px]">
-                <span className="absolute inset-0 overflow-hidden rounded-[12px] bg-surface/50 transition-[transform,background-color] duration-300 ease-[var(--ease-out-soft)] group-hover:-translate-y-0.5 group-hover:bg-surface">
+                <span className="absolute inset-0 overflow-hidden rounded-[12px] bg-surface/50 transition-colors duration-150 group-hover:bg-surface">
                   <Thumb slide={card(p)} height={48} />
                 </span>
                 {on && <m.span layoutId={`${gid}-ring`} transition={SPRING} className="pointer-events-none absolute -inset-[2px] rounded-[14px] ring-2 ring-accent" />}

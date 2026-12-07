@@ -35,13 +35,14 @@ export function Rail<T extends string>({ groups, value, onChange }: { groups: { 
                 onClick={() => onChange(t.id)}
                 aria-pressed={on}
                 title={`${t.label} (${t.key.toUpperCase()})`}
-                className={`press group relative flex w-[3.9rem] shrink-0 flex-col items-center gap-1 rounded-[14px] py-2 text-[0.66rem] font-medium transition-colors ${on ? "text-ink" : "text-mute hover:text-ink-2"}`}
+                className={`group flex w-[3.9rem] shrink-0 flex-col items-center gap-1 py-1.5 text-[0.66rem] font-medium transition-colors duration-150 ${on ? "text-ink" : "text-mute hover:text-ink"}`}
               >
-                {on && <m.span layoutId="mockup-rail" className="absolute inset-0 rounded-[14px] bg-sunken ring-1 ring-line" transition={SPRING} />}
-                <span className={`relative flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors duration-200 ${on ? "bg-accent text-accent-ink shadow-[0_4px_12px_-4px_var(--color-accent)]" : "group-hover:bg-sunken"}`}>
-                  <t.icon className="h-[17px] w-[17px]" strokeWidth={on ? 2.1 : 1.8} />
+                {/* one indicator glides between tools; nothing else moves */}
+                <span className={`relative flex h-9 w-9 items-center justify-center rounded-[11px] transition-colors duration-150 ${on ? "text-accent" : ""}`}>
+                  {on && <m.span layoutId="mockup-rail" className="absolute inset-0 rounded-[11px] bg-accent-soft" transition={SPRING} />}
+                  <t.icon className="relative h-[18px] w-[18px]" strokeWidth={1.8} />
                 </span>
-                <span className="relative">{t.label}</span>
+                <span>{t.label}</span>
               </button>
             );
           })}
@@ -101,7 +102,7 @@ export function Tile({
   return (
     <button type="button" onClick={onClick} aria-pressed={on} title={title ?? label} className={`press group flex min-w-0 flex-col items-stretch gap-1.5 text-left ${className}`}>
       <span className="relative block w-full" style={{ aspectRatio: aspect }}>
-        <span className="absolute inset-0 overflow-hidden rounded-[12px] bg-sunken ring-1 ring-line transition-[transform,box-shadow] duration-300 ease-[var(--ease-out-soft)] group-hover:-translate-y-0.5 group-hover:shadow-[0_10px_22px_-12px_rgb(0_0_0/0.45)] group-hover:ring-faint/60">
+        <span className="absolute inset-0 overflow-hidden rounded-[12px] bg-sunken ring-1 ring-line transition-[box-shadow] duration-150 group-hover:ring-faint/70">
           {children}
         </span>
         {on &&
@@ -138,10 +139,10 @@ export function IconSeg<T extends string>({ value, onChange, options, compact, l
             aria-label={o.label}
             title={o.label}
             onClick={() => onChange(o.value)}
-            className={`press relative flex flex-col items-center justify-center gap-0.5 rounded-[9px] text-[0.64rem] font-medium transition-colors ${compact ? "h-7" : "py-1.5"} ${on ? "text-ink" : "text-mute hover:text-ink-2"}`}
+            className={`press relative flex flex-col items-center justify-center gap-0.5 rounded-[9px] text-[0.64rem] font-medium transition-colors ${compact ? "h-7" : "py-1.5"} ${on ? "text-ink" : "text-mute hover:text-ink"}`}
           >
             {on && <m.span layoutId={`${id}-pill`} transition={SPRING} className="absolute inset-0 rounded-[9px] bg-surface shadow-[0_1px_3px_rgb(16_24_40/0.16)]" />}
-            <o.icon className="relative h-[15px] w-[15px]" strokeWidth={on ? 2.1 : 1.8} />
+            <o.icon className="relative h-[15px] w-[15px]" strokeWidth={1.8} />
             {!compact && <span className="relative">{o.label}</span>}
           </button>
         );
