@@ -40,7 +40,8 @@ export async function mattingCached(quality: MattingQuality): Promise<boolean> {
 
 /* ---------------------------------------------------------------- the other on-device models */
 
-export type WhisperSize = "tiny" | "base";
+export type { WhisperSize } from "./types";
+import type { WhisperSize } from "./types";
 
 export interface WhisperModel {
   /** 8 bit weights for the cpu */

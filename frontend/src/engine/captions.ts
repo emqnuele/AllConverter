@@ -254,3 +254,12 @@ export async function convertCaptions(file: Blob, src: string, target: CaptionFo
   if (!cues.length) throw new Error("No subtitles were found in this file.");
   return new Blob([formatCaptions(cues, target)], { type: `${CAPTION_MIME[target]};charset=utf-8` });
 }
+
+/** A short clock for people: 1:05 or 1:02:05. */
+export function clock(t: number): string {
+  const s = Math.max(0, Math.floor(t));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}

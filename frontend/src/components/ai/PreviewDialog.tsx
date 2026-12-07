@@ -4,6 +4,7 @@ import { pools } from "@/engine";
 import { DISPLAYABLE } from "@/engine/compress";
 import { categoryOf } from "@/engine/formats";
 import { bytes, download } from "@/lib/format";
+import { clock } from "@/engine/captions";
 import type { AiJob } from "@/state/ai";
 import Segmented from "../ui/Segmented";
 
@@ -21,7 +22,8 @@ function useOriginalUrl(job: AiJob | null): string | null {
       if (live) setUrl(made);
       else URL.revokeObjectURL(made);
     };
-    if (job.tool !== "cutout" || DISPLAYABLE.has(job.ext)) show(job.file);
+    if (job.tool === "transcribe") return;
+    if (categoryOf(job.ext) !== "image" || DISPLAYABLE.has(job.ext)) show(job.file);
     else void pools.image.run((api) => api.preview(job.file, job.ext)).then(show, () => live && setUrl(null));
     return () => {
       live = false;
@@ -79,6 +81,8 @@ export default function PreviewDialog({ job, onClose }: { job: AiJob | null; onC
 
   const result = shown?.result;
   const video = shown ? categoryOf(shown.ext) === "video" : false;
+  const picture = result ? categoryOf(result.ext) === "image" : false;
+  const transcript = shown?.tool === "transcribe";
 
   return (
     <dialog
@@ -100,14 +104,14 @@ export default function PreviewDialog({ job, onClose }: { job: AiJob | null; onC
                 {result.width && result.height && <span className="ml-2 text-faint">{result.width} × {result.height}</span>}
               </p>
             </div>
-            <Segmented
+            {!transcript && <Segmented
               value={side}
               onChange={(v) => setSide(v as Side)}
               options={[
                 { value: "before", label: "Before" },
                 { value: "after", label: "After" },
               ]}
-            />
+            />}
             <button
               type="button"
               onClick={() => download(result.url, result.name)}
@@ -121,14 +125,23 @@ export default function PreviewDialog({ job, onClose }: { job: AiJob | null; onC
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-auto bg-sunken p-3 sm:p-5">
-            {shown.tool === "cutout" ? (
+            {transcript ? (
+              <ol className="mx-auto max-w-2xl space-y-2 py-2" data-testid="transcript">
+                {(result.cues ?? []).map((c, i) => (
+                  <li key={i} className="flex gap-3 text-[0.9rem] leading-relaxed">
+                    <span className="tabular w-14 shrink-0 pt-0.5 text-[0.78rem] text-faint">{clock(c.start)}</span>
+                    <span className="text-ink">{c.text}</span>
+                  </li>
+                ))}
+              </ol>
+            ) : picture ? (
               <div className="checker mx-auto w-fit max-w-full overflow-hidden rounded-xl">
                 {side === "before" && !before ? (
                   <div className="h-64 w-80 animate-pulse bg-sunken" aria-hidden />
                 ) : (
                   <img
                     src={side === "before" ? before! : result.url}
-                    alt={side === "before" ? "Original" : "Background removed"}
+                    alt={side === "before" ? "Original" : "Result"}
                     className="block max-h-[calc(100dvh-10rem)] max-w-full object-contain"
                     draggable={false}
                     data-testid="preview-image"

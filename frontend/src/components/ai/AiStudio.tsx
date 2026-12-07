@@ -1,8 +1,11 @@
 import { ChevronDown, Plus, Smartphone } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
-import { MATTING_MODELS, mattingCached, type MattingQuality } from "@/engine/aiModels";
-import type { CutoutBackground, CutoutSettings, DenoiseStrength } from "@/engine/types";
+import { AI_LABEL, type AiTool } from "@/engine/ai";
+import { MATTING_MODELS, WHISPER_MODELS, mattingCached, modelCached, whisperBytes } from "@/engine/aiModels";
+import type { MattingQuality } from "@/engine/aiModels";
+import type { BlurStyle, CutoutBackground, CutoutSettings, DenoiseStrength, TranscribeSettings, UpscaleSettings, WhisperSize } from "@/engine/types";
+import { WHISPER_LANGUAGES } from "@/engine/whisperLanguages";
 import { bytes, download } from "@/lib/format";
 import { useAi } from "@/state/ai";
 import { EmptyState, useFilePickers } from "../Converter";
@@ -149,24 +152,158 @@ function DenoisePanel() {
   );
 }
 
+function UpscalePanel() {
+  const s = useAi((st) => st.upscale);
+  const set = useAi((st) => st.setUpscale);
+  return (
+    <div className="divide-y divide-line">
+      <Field label="Enlarge" hint={s.scale === 4 ? "Four times the width and height" : "Twice the width and height, extra sharp"}>
+        <Segmented
+          value={String(s.scale)}
+          onChange={(v) => set({ scale: Number(v) as UpscaleSettings["scale"] })}
+          options={[
+            { value: "2", label: "2x" },
+            { value: "4", label: "4x" },
+          ]}
+        />
+      </Field>
+      <Field label="Format" hint={s.format === "png" ? "Lossless, the largest file" : undefined}>
+        <Segmented
+          value={s.format}
+          onChange={(v) => set({ format: v as UpscaleSettings["format"] })}
+          options={[
+            { value: "png", label: "PNG" },
+            { value: "webp", label: "WebP" },
+            { value: "jpg", label: "JPG" },
+          ]}
+        />
+      </Field>
+    </div>
+  );
+}
+
+const STYLE_HINT: Record<BlurStyle, string> = {
+  blur: "A soft blur that can't be undone",
+  pixelate: "Large square pixels",
+  solid: "A dark box, the most certain",
+};
+
+function BlurPanel() {
+  const s = useAi((st) => st.blur);
+  const set = useAi((st) => st.setBlur);
+  return (
+    <div className="divide-y divide-line">
+      <Field label="Faces">
+        <Toggle checked={s.faces} onChange={(v) => set({ faces: v })} label="Hide faces" />
+      </Field>
+      <Field label="Number plates">
+        <Toggle checked={s.plates} onChange={(v) => set({ plates: v })} label="Hide number plates" />
+      </Field>
+      <Field label="Style" hint={STYLE_HINT[s.style]} stack>
+        <Segmented
+          full
+          value={s.style}
+          onChange={(v) => set({ style: v as BlurStyle })}
+          options={[
+            { value: "blur", label: "Blur" },
+            { value: "pixelate", label: "Pixelate" },
+            { value: "solid", label: "Box" },
+          ]}
+        />
+      </Field>
+    </div>
+  );
+}
+
+function useWhisperCached(size: WhisperSize): boolean | null {
+  const [cached, setCached] = useState<boolean | null>(null);
+  const done = useAi((st) => st.jobs.some((j) => j.tool === "transcribe" && j.status === "done"));
+  useEffect(() => {
+    let live = true;
+    void modelCached(WHISPER_MODELS[size].decoder).then((v) => live && setCached(v));
+    return () => {
+      live = false;
+    };
+  }, [size, done]);
+  return cached;
+}
+
+function TranscribePanel() {
+  const s = useAi((st) => st.transcribe);
+  const set = useAi((st) => st.setTranscribe);
+  const cached = useWhisperCached(s.size);
+  const mb = Math.round(whisperBytes(s.size) / 1e6);
+  const modelHint = (s.size === "tiny" ? "Quick, good on clear speech" : "More accurate, a little slower") + (cached ? "; already downloaded" : `; downloads about ${mb} MB once`);
+  return (
+    <div className="divide-y divide-line">
+      <Field label="Model" hint={modelHint} stack>
+        <Segmented
+          full
+          value={s.size}
+          onChange={(v) => set({ size: v as WhisperSize })}
+          options={[
+            { value: "tiny", label: "Fast" },
+            { value: "base", label: "Accurate" },
+          ]}
+        />
+      </Field>
+      <Field label="Language">
+        <select
+          value={s.language}
+          onChange={(e) => set({ language: e.target.value })}
+          className="h-9 max-w-[12rem] rounded-lg border border-line bg-surface px-2 text-[0.85rem] text-ink"
+          aria-label="Spoken language"
+          data-testid="transcribe-language"
+        >
+          <option value="auto">Detect</option>
+          {WHISPER_LANGUAGES.map(([code, name]) => (
+            <option key={code} value={code}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Save as" hint={s.format === "txt" ? "Plain text, no timings" : "Subtitles for players and editors"}>
+        <Segmented
+          value={s.format}
+          onChange={(v) => set({ format: v as TranscribeSettings["format"] })}
+          options={[
+            { value: "srt", label: "SRT" },
+            { value: "vtt", label: "VTT" },
+            { value: "txt", label: "Text" },
+          ]}
+        />
+      </Field>
+      <Field label="Into English" hint="Writes English for speech in any language">
+        <Toggle checked={s.translate} onChange={(v) => set({ translate: v })} label="Translate into English" />
+      </Field>
+    </div>
+  );
+}
+
+const PANELS: Record<AiTool, () => React.JSX.Element> = {
+  cutout: CutoutPanel,
+  upscale: UpscalePanel,
+  blur: BlurPanel,
+  denoise: DenoisePanel,
+  transcribe: TranscribePanel,
+};
+
 function SettingsPanel() {
   const jobs = useAi((s) => s.jobs);
-  const tools = useMemo(() => new Set(jobs.map((j) => j.tool)), [jobs]);
-  const both = tools.has("cutout") && tools.has("denoise");
+  const tools = useMemo(() => (Object.keys(PANELS) as AiTool[]).filter((t) => jobs.some((j) => j.tool === t)), [jobs]);
+  const several = tools.length > 1;
   return (
     <div className="space-y-1">
-      {tools.has("cutout") && (
-        <div>
-          {both && <p className="pt-2 text-[0.72rem] font-semibold tracking-wide text-faint uppercase">Photos</p>}
-          <CutoutPanel />
-        </div>
-      )}
-      {tools.has("denoise") && (
-        <div className={both ? "border-t border-line" : ""}>
-          {both && <p className="pt-2 text-[0.72rem] font-semibold tracking-wide text-faint uppercase">Audio and video</p>}
-          <DenoisePanel />
-        </div>
-      )}
+      {tools.map((t, i) => {
+        const Panel = PANELS[t];
+        return (
+          <div key={t} className={several && i > 0 ? "border-t border-line" : ""}>
+            {several && <p className="pt-2 text-[0.72rem] font-semibold tracking-wide text-faint uppercase">{AI_LABEL[t]}</p>}
+            <Panel />
+          </div>
+        );
+      })}
     </div>
   );
 }
