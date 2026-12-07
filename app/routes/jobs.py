@@ -263,7 +263,11 @@ async def job_result(job_id: str, token: str = Query(...)) -> FileResponse:
     return FileResponse(
         path,
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(state.out_name or path.name)}"},
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(state.out_name or path.name)}",
+            # the result passes through the cdn and must never be kept there
+            "Cache-Control": "no-store, private",
+        },
     )
 
 

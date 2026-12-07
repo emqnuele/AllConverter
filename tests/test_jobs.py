@@ -211,7 +211,10 @@ def test_chunked_upload(client, samples):
         offset = resp.json()["received"]
     assert offset == len(data)
     assert wait_done(client, job)["status"] == "done"
-    assert client.get(f"/api/jobs/{job['id']}/result", params={"token": job["token"]}).content
+    result = client.get(f"/api/jobs/{job['id']}/result", params={"token": job["token"]})
+    assert result.content
+    # the cdn in front of the site must never keep a copy of a result
+    assert result.headers["cache-control"] == "no-store, private"
 
 
 def test_chunked_upload_reports_offset_on_mismatch(client, samples):

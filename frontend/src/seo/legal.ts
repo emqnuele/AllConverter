@@ -76,6 +76,7 @@ const PRIVACY: LegalDoc = {
           ],
         },
         "What is sent: the file, its name, the format you chose and the options you set. For password protection or unlocking, the password you type is sent with the file.",
+        "How it travels: the file is encrypted (HTTPS) on its way to us and passes through Cloudflare's network, which sits in front of the website (see [who else receives data](#recipients)). Cloudflare forwards it to our server and to your browser without keeping it, and the result is marked so that it is never cached.",
         "Why, and on what legal basis: only to make the result you asked for, which is the service described in our [terms](/terms) (Article 6(1)(b) GDPR). Nobody opens or reads your files. They are not copied, analysed, shared, or used to train anything.",
         "How long: the original file is deleted as soon as the conversion finishes. The result, the file name, the options and any password are deleted as soon as your browser has downloaded the result. If that never happens, for example because you closed the tab, an automatic clean-up removes everything left within about two hours.",
         "You decide: the switch \"Use the server when needed\", in the settings at the top of every page or in the menu on a phone, turns the server off, and then no file ever leaves your device. Conversions that need the server are then not available.",
@@ -123,7 +124,7 @@ const PRIVACY: LegalDoc = {
         "Two companies process data for us, under data processing agreements as required by Article 28 GDPR:",
         {
           list: [
-            "[Cloudflare, Inc.](https://www.cloudflare.com/privacypolicy/), United States, which delivers and protects the website (the technical data described above)",
+            "[Cloudflare, Inc.](https://www.cloudflare.com/privacypolicy/), United States, which delivers and protects the website: the technical data described above, and the files sent to the server and their results while they pass through its network",
             "a hosting provider in the European Union, whose servers run the website and the conversions (the files sent to the server)",
           ],
         },
@@ -134,7 +135,7 @@ const PRIVACY: LegalDoc = {
       id: "transfers",
       title: "Transfers outside the European Union",
       body: [
-        "Cloudflare is based in the United States and may process the technical data of your visit there. It is certified under the EU-U.S. Data Privacy Framework, which the European Commission has found to give adequate protection (Article 45 GDPR), and its [data processing agreement](https://www.cloudflare.com/cloudflare-customer-dpa/) also includes the European Commission's standard contractual clauses (Article 46 GDPR). Files sent for conversion are processed on servers in the European Union.",
+        "Cloudflare is based in the United States and may process the technical data of your visit, and the files passing through its network, there or in other countries where it has servers. It is certified under the EU-U.S. Data Privacy Framework, which the European Commission has found to give adequate protection (Article 45 GDPR), and its [data processing agreement](https://www.cloudflare.com/cloudflare-customer-dpa/) also includes the European Commission's standard contractual clauses (Article 46 GDPR). Files sent for conversion are converted and stored only on our server in the European Union.",
       ],
     },
     {
