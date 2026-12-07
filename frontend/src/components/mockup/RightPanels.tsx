@@ -19,7 +19,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useRef } from "react";
-import { LAYOUTS, applyLayout } from "@/engine/mockup/defaults";
+import { LAYOUTS, applyLayout, type Layout } from "@/engine/mockup/defaults";
 import { modelDef } from "@/engine/mockup/device3d";
 import { frameDef } from "@/engine/mockup/frames";
 import type { CameraMove, EntranceKind, Item } from "@/engine/mockup/types";
@@ -150,22 +150,48 @@ export function AngleTab() {
 export function LayoutTab() {
   const slide = useSlide();
   // every device glides to its new spot rather than jumping there
-  const arrange = (l: (typeof LAYOUTS)[number]) => {
+  const arrange = (l: Layout) => {
     const next = applyLayout(slide.items, l);
     tweenItems(next.map(({ id, x, y, size }) => ({ id, to: { x, y, size } })), 640);
   };
-  const n = slide.items.filter((i) => !i.hidden).length;
+  const addItem = useMockup((s) => s.addItem);
+  const select = useMockup((s) => s.select);
+  const visible = slide.items.filter((i) => !i.hidden);
+  const n = visible.length;
   const quiet = { ...slide, texts: [] };
+  const fits = LAYOUTS.filter((l) => n >= (l.min ?? 1));
+  const later = LAYOUTS.filter((l) => n < (l.min ?? 1));
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.002;
+  const isOn = (l: Layout) => {
+    const next = applyLayout(slide.items, l);
+    return slide.items.every((it, i) => near(it.x, next[i]!.x) && near(it.y, next[i]!.y) && near(it.size, next[i]!.size));
+  };
+  const addOne = () => {
+    const keep = useMockup.getState().selected;
+    addItem(visible[visible.length - 1]?.device ?? "screenshot");
+    select(keep);
+  };
   return (
     <Group title={n > 1 ? `Arrange ${n} devices` : "Arrange"}>
       <Grid cols={2}>
-        {LAYOUTS.map((l) => (
-          <Tile key={l.id} aspect={`${slide.w}/${slide.h}`} onClick={() => arrange(l)} label={l.label}>
+        {fits.map((l) => (
+          <Tile key={l.id} aspect={`${slide.w}/${slide.h}`} on={isOn(l)} onClick={() => arrange(l)} label={l.label}>
             <Thumb slide={{ ...quiet, items: applyLayout(slide.items, l) }} height={86} />
           </Tile>
         ))}
       </Grid>
       <p className="pt-2.5 text-[0.7rem] leading-snug text-faint">Layouts only move and size the devices. Each keeps the angle you gave it in Angle.</p>
+      {later.length > 0 && (
+        <button type="button" onClick={addOne} className="press mt-3 flex w-full items-center gap-3 rounded-[12px] bg-sunken p-3 text-left text-ink-2 hover:text-ink">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-surface text-accent">
+            <Plus className="h-4 w-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[0.78rem] font-medium">Add a device</span>
+            <span className="block text-[0.7rem] text-faint">Unlocks {later.map((l) => l.label).join(", ")}</span>
+          </span>
+        </button>
+      )}
     </Group>
   );
 }

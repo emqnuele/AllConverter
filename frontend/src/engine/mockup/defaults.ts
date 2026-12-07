@@ -163,18 +163,24 @@ export interface Layout {
   label: string;
   /** places for one, two, three or more devices; the first matching count is used */
   spots: Spot[][];
+  /** arrangements that only mean something with several devices */
+  min?: number;
 }
 
 const S = (x: number, y: number, size: number): Spot => ({ x, y, size });
 
 export const LAYOUTS: Layout[] = [
   { id: "center", label: "Centred", spots: [[S(0.5, 0.5, 0.8)], [S(0.34, 0.5, 0.74), S(0.66, 0.5, 0.74)], [S(0.22, 0.5, 0.64), S(0.5, 0.5, 0.74), S(0.78, 0.5, 0.64)]] },
-  { id: "overlap", label: "Overlap", spots: [[S(0.5, 0.5, 0.84)], [S(0.43, 0.47, 0.8), S(0.58, 0.55, 0.8)], [S(0.36, 0.44, 0.72), S(0.5, 0.5, 0.76), S(0.64, 0.56, 0.72)]] },
-  { id: "arc", label: "Arc", spots: [[S(0.5, 0.48, 0.82)], [S(0.36, 0.54, 0.74), S(0.64, 0.46, 0.74)], [S(0.24, 0.6, 0.62), S(0.5, 0.46, 0.76), S(0.76, 0.6, 0.62)]] },
-  { id: "cascade", label: "Cascade", spots: [[S(0.5, 0.5, 0.82)], [S(0.38, 0.44, 0.76), S(0.62, 0.58, 0.76)], [S(0.28, 0.4, 0.66), S(0.5, 0.52, 0.66), S(0.72, 0.64, 0.66)]] },
-  { id: "bleed", label: "Bleed from bottom", spots: [[S(0.5, 0.82, 1.25)], [S(0.34, 0.84, 1.1), S(0.66, 0.84, 1.1)]] },
-  { id: "text-left", label: "Text on the left", spots: [[S(0.68, 0.52, 0.86)], [S(0.6, 0.52, 0.78), S(0.82, 0.55, 0.7)]] },
-  { id: "text-right", label: "Text on the right", spots: [[S(0.32, 0.52, 0.86)], [S(0.4, 0.52, 0.78), S(0.18, 0.55, 0.7)]] },
+  { id: "small", label: "Breathing room", spots: [[S(0.5, 0.5, 0.5)], [S(0.39, 0.5, 0.46), S(0.61, 0.5, 0.46)], [S(0.3, 0.5, 0.4), S(0.5, 0.5, 0.44), S(0.7, 0.5, 0.4)]] },
+  { id: "text-left", label: "Text on the left", spots: [[S(0.7, 0.52, 0.86)], [S(0.6, 0.52, 0.78), S(0.82, 0.55, 0.7)], [S(0.55, 0.54, 0.6), S(0.72, 0.5, 0.66), S(0.88, 0.54, 0.6)]] },
+  { id: "text-right", label: "Text on the right", spots: [[S(0.3, 0.52, 0.86)], [S(0.4, 0.52, 0.78), S(0.18, 0.55, 0.7)], [S(0.45, 0.54, 0.6), S(0.28, 0.5, 0.66), S(0.12, 0.54, 0.6)]] },
+  { id: "text-above", label: "Text above", spots: [[S(0.5, 0.66, 0.66)], [S(0.38, 0.67, 0.6), S(0.62, 0.67, 0.6)], [S(0.28, 0.69, 0.5), S(0.5, 0.67, 0.56), S(0.72, 0.69, 0.5)]] },
+  { id: "text-below", label: "Text below", spots: [[S(0.5, 0.34, 0.66)], [S(0.38, 0.33, 0.6), S(0.62, 0.33, 0.6)], [S(0.28, 0.31, 0.5), S(0.5, 0.33, 0.56), S(0.72, 0.31, 0.5)]] },
+  { id: "bleed", label: "Rising from below", spots: [[S(0.5, 0.84, 1.3)], [S(0.34, 0.86, 1.1), S(0.66, 0.86, 1.1)], [S(0.24, 0.88, 0.9), S(0.5, 0.82, 1.05), S(0.76, 0.88, 0.9)]] },
+  { id: "bleed-top", label: "Hanging from above", spots: [[S(0.5, 0.16, 1.3)], [S(0.34, 0.14, 1.1), S(0.66, 0.14, 1.1)], [S(0.24, 0.12, 0.9), S(0.5, 0.18, 1.05), S(0.76, 0.12, 0.9)]] },
+  { id: "overlap", label: "Overlap", min: 2, spots: [[S(0.43, 0.47, 0.8), S(0.58, 0.55, 0.8)], [S(0.36, 0.44, 0.72), S(0.5, 0.5, 0.76), S(0.64, 0.56, 0.72)]] },
+  { id: "arc", label: "Arc", min: 3, spots: [[S(0.24, 0.6, 0.62), S(0.5, 0.44, 0.76), S(0.76, 0.6, 0.62)]] },
+  { id: "cascade", label: "Cascade", min: 2, spots: [[S(0.36, 0.42, 0.74), S(0.64, 0.6, 0.74)], [S(0.26, 0.36, 0.62), S(0.5, 0.5, 0.62), S(0.74, 0.64, 0.62)]] },
 ];
 
 export function applyLayout(items: Item[], layout: Layout): Item[] {
