@@ -1,6 +1,5 @@
 import * as Comlink from "comlink";
 import {
-  Sparkles,
   Check,
   ClipboardCopy,
   Crop,
@@ -41,6 +40,7 @@ import { editFor, useImageStudio, type ExportFormat, type StudioImage, type Stud
 import Select from "../ui/Select";
 import { Slider } from "../pdf/panels/ui";
 import StudioDropZone from "../StudioDropZone";
+import { CloseButton, EditedDot, QuickStart } from "../StudioBits";
 import CropOverlay from "./CropOverlay";
 import DrawOverlay from "./DrawOverlay";
 import { DevelopPanel } from "./DevelopPanel";
@@ -109,6 +109,28 @@ const RAIL: RailItem[][] = [
 const RAIL_FLAT = RAIL.flat();
 /** the tools people open the editor for most, offered before there is a picture */
 const QUICK: StudioTool[] = ["crop", "resize", "adjust", "background", "text", "retouch"];
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** The tools that hold a change to this picture, so the rail can mark them. */
+function editedTools(e: ImageEdit): Set<StudioTool> {
+  const d = DEFAULT_EDIT;
+  const on = new Set<StudioTool>();
+  if (e.rotate || e.flipH || e.flipV || e.straighten || e.crop) on.add("crop");
+  if (e.resize.mode !== "none") on.add("resize");
+  if (!same(e.adjust, d.adjust)) on.add("adjust");
+  if (!same(e.develop, d.develop)) on.add("develop");
+  if (e.filter !== "none") on.add("filters");
+  if (e.retouch.length) on.add("retouch");
+  if (e.selects.length) on.add("wand");
+  if (e.layers.length) on.add("layers");
+  if (e.texts.length) on.add("text");
+  if (e.strokes.length) on.add("draw");
+  if (e.watermark.enabled) on.add("watermark");
+  if (e.frame.padding || e.frame.radius || e.frame.shadow) on.add("frame");
+  if (e.background.mode !== "keep") on.add("background");
+  if (e.regions.length) on.add("privacy");
+  return on;
+}
 
 /** a small made-up landscape, so the editor can be tried without a photo at hand */
 async function sampleImage(): Promise<File> {
@@ -757,28 +779,16 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
       <>
         {pickFiles}
         <StudioDropZone icon={tool === "adjust" ? Images : railItem.icon} title="Drop images here" dragging={dragging} onPick={() => fileInput.current?.click()}>
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5" aria-label="Start with a tool">
-            <span className="mr-1 text-[0.78rem] text-faint">Start with</span>
-            {QUICK.map((q) => {
+          <QuickStart
+            items={QUICK.map((q) => {
               const r = RAIL_FLAT.find((x) => x.id === q)!;
-              return (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => (setTool(q), fileInput.current?.click())}
-                  title={r.hint}
-                  className={`press inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[0.8rem] font-medium transition-colors ${tool === q ? "border-accent bg-accent-soft text-accent" : "border-line text-ink-2 hover:bg-sunken hover:text-ink"}`}
-                >
-                  <r.icon className="h-3.5 w-3.5" /> {r.label}
-                </button>
-              );
+              return { id: q, label: r.label, hint: r.hint, icon: r.icon };
             })}
-          </div>
-          <div className="mt-2 flex justify-center">
-            <button type="button" onClick={() => void sampleImage().then((f) => add([f]))} className="press inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[0.8rem] font-medium text-accent hover:bg-accent-soft">
-              <Sparkles className="h-3.5 w-3.5" /> Try a sample photo
-            </button>
-          </div>
+            active={tool}
+            onPick={(q) => (setTool(q), fileInput.current?.click())}
+            sample="Try a sample photo"
+            onSample={() => void sampleImage().then((f) => add([f]))}
+          />
         </StudioDropZone>
       </>
     );
@@ -787,6 +797,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   const [gw, gh] = preview ? orientedSize(preview.fullW, preview.fullH, edit) : [1, 1];
   const ratioNorm = ratio === "free" ? null : ratio === "original" ? 1 : ratio * (gh / gw);
   const wide = "min(100rem, calc(100vw - 2rem))";
+  const edited = edit ? editedTools(edit) : new Set<StudioTool>();
   const overlays = !comparing && id && !showSaved;
 
   return (
@@ -856,9 +867,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={() => fileInput.current?.click()} className={`${barBtn} px-2.5`}>
             <Plus className="h-3.5 w-3.5" /> Add
           </button>
-          <button type="button" onClick={() => (clear(), setResult(null), setError(null))} className={`${barBtn} ml-auto px-2.5 text-mute`}>
-            Close
-          </button>
+          <CloseButton dirty={canUndo} onClose={() => (clear(), setResult(null), setError(null))} className={`${barBtn} ml-auto px-2.5`} />
         </div>
       </header>
 
@@ -868,17 +877,19 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             <div key={g} className={`flex gap-1 lg:flex-col ${g ? "border-l border-line pl-1 lg:mt-1 lg:border-t lg:border-l-0 lg:pt-1.5 lg:pl-0" : ""}`}>
               {group.map((r) => {
                 const on = r.id === tool;
+                const changed = edited.has(r.id);
                 return (
                   <button
                     key={r.id}
                     type="button"
                     onClick={() => setTool(r.id)}
                     aria-pressed={on}
-                    title={`${r.hint} (${r.key.toUpperCase()})`}
-                    className={`press flex w-[3.75rem] shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-[0.66rem] lg:py-1.5 font-medium transition-colors ${on ? "bg-accent-soft text-accent" : "text-mute hover:bg-sunken hover:text-ink"}`}
+                    title={`${r.hint} (${r.key.toUpperCase()})${changed ? ", changed" : ""}`}
+                    className={`press relative flex w-[3.75rem] shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-[0.66rem] lg:py-1.5 font-medium transition-colors ${on ? "bg-accent-soft text-accent" : "text-mute hover:bg-sunken hover:text-ink"}`}
                   >
                     <r.icon className="h-[18px] w-[18px]" strokeWidth={on ? 2.1 : 1.8} />
                     {r.label}
+                    <EditedDot on={changed} />
                   </button>
                 );
               })}

@@ -39,7 +39,9 @@ import { isFlatEq } from "@/engine/audioFx";
 import { ensureFonts } from "@/engine/fonts";
 import type { EditPlan } from "@/engine/workers/media.worker";
 import { bytes, download } from "@/lib/format";
-import { AUDIO_FORMATS, VIDEO_FORMATS, isEditableMedia, segId, spanOf, useVideoStudio, type VideoTool } from "@/state/videoStudio";
+import { AUDIO_FORMATS, VIDEO_FORMATS, isEditableMedia, segId, spanOf, useVideoStudio, type VideoSettings, type VideoTool } from "@/state/videoStudio";
+import { NO_STYLE } from "@/engine/videoSmart";
+import { CloseButton, EditedDot, QuickStart } from "../StudioBits";
 import Segmented from "../ui/Segmented";
 import Select from "../ui/Select";
 import CropOverlay from "../image/CropOverlay";
@@ -65,20 +67,53 @@ interface RailItem {
   video: boolean;
 }
 
-const RAIL: RailItem[] = [
-  { id: "cut", label: "Cut", title: "Cut and trim", icon: Scissors, video: false },
-  { id: "zoom", label: "Zoom", title: "Auto zoom and highlight", icon: Focus, video: true },
-  { id: "style", label: "Style", title: "Background and card", icon: Palette, video: true },
-  { id: "frame", label: "Frame", title: "Crop, rotate and shape", icon: Crop, video: true },
-  { id: "resize", label: "Resize", title: "Resolution and frame rate", icon: Scaling, video: true },
-  { id: "colour", label: "Colour", title: "Looks and colour", icon: SunMedium, video: true },
-  { id: "fx", label: "Effects", title: "Effects on a stretch", icon: Sparkles, video: true },
-  { id: "text", label: "Text", title: "Titles and captions", icon: Type, video: true },
-  { id: "layers", label: "Overlay", title: "Logos, shapes and overlays", icon: LayersIcon, video: true },
-  { id: "motion", label: "Motion", title: "Camera move and transitions", icon: Move3d, video: true },
-  { id: "speed", label: "Speed", title: "Speed", icon: Gauge, video: false },
-  { id: "audio", label: "Sound", title: "Sound", icon: Volume2, video: false },
+/** grouped the way the work goes: the timing and the sound, the screen-recording polish, the shape of the frame, its look, then what goes on it */
+const RAIL: RailItem[][] = [
+  [
+    { id: "cut", label: "Cut", title: "Cut and trim", icon: Scissors, video: false },
+    { id: "speed", label: "Speed", title: "Speed", icon: Gauge, video: false },
+    { id: "audio", label: "Sound", title: "Sound", icon: Volume2, video: false },
+  ],
+  [
+    { id: "zoom", label: "Zoom", title: "Auto zoom and highlight", icon: Focus, video: true },
+    { id: "style", label: "Style", title: "Background and card", icon: Palette, video: true },
+  ],
+  [
+    { id: "frame", label: "Frame", title: "Crop, rotate and shape", icon: Crop, video: true },
+    { id: "resize", label: "Resize", title: "Resolution and frame rate", icon: Scaling, video: true },
+  ],
+  [
+    { id: "colour", label: "Colour", title: "Looks and colour", icon: SunMedium, video: true },
+    { id: "fx", label: "Effects", title: "Effects on a stretch", icon: Sparkles, video: true },
+  ],
+  [
+    { id: "text", label: "Text", title: "Titles and captions", icon: Type, video: true },
+    { id: "layers", label: "Overlay", title: "Logos, shapes and overlays", icon: LayersIcon, video: true },
+    { id: "motion", label: "Motion", title: "Camera move and transitions", icon: Move3d, video: true },
+  ],
 ];
+const RAIL_FLAT = RAIL.flat();
+/** the tools people open the editor for most, offered before there is a video */
+const QUICK: VideoTool[] = ["cut", "zoom", "text", "frame", "speed", "audio"];
+
+/** The tools that hold a change, so the rail can mark them. */
+function editedTools(s: VideoSettings, duration: number): Set<VideoTool> {
+  const on = new Set<VideoTool>();
+  const g = [...s.segments].sort((a, b) => a.start - b.start);
+  if (g.length > 1 || (g[0] && (g[0].start > 0.05 || g[0].end < duration - 0.05))) on.add("cut");
+  if (s.speed !== 1 || s.segments.some((x) => x.speed && x.speed !== 1)) on.add("speed");
+  if (s.mute || s.volume || s.fadeIn || s.fadeOut || s.denoise || !isFlatEq(s.eq)) on.add("audio");
+  if (s.zooms.length || s.highlight.kind !== "none") on.add("zoom");
+  if (JSON.stringify(s.style) !== JSON.stringify(NO_STYLE)) on.add("style");
+  if (s.rotate || s.flipH || s.flipV || s.crop || s.aspect) on.add("frame");
+  if (s.height !== null || s.fps !== null) on.add("resize");
+  if (!isNeutralLook(s.look) || s.key.enabled) on.add("colour");
+  if (s.effects.length) on.add("fx");
+  if (s.texts.length) on.add("text");
+  if (s.layers.length) on.add("layers");
+  if (!isNoMotion(s.motion) || s.dip.kind !== "none" || s.vfadeIn || s.vfadeOut) on.add("motion");
+  return on;
+}
 
 const PREVIEW_SIDE = 1280;
 const barBtn = "press flex h-8 items-center justify-center gap-1.5 rounded-lg text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
@@ -310,6 +345,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const [progress, setProgress] = useState(0);
   const [out, setOut] = useState<Output | null>(null);
   const [keys, setKeys] = useState(false);
+  const [making, setMaking] = useState(false);
   const playhead = useMemo(createClock, []);
   const assets = useVideoStudio((st) => st.assets);
   const [assetBitmaps, setAssetBitmaps] = useState<Record<string, ImageBitmap>>({});
@@ -806,16 +842,36 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
         {pickFiles}
         {recorder}
         <StudioDropZone icon={Film} title="Drop a video or a recording" note="Everything stays on your device. Long videos are fine." dragging={dragging} onPick={() => fileInput.current?.click()}>
-          <div className="mt-3 flex justify-center">
-            <button type="button" onClick={() => setRecording(true)} className="press flex h-10 items-center gap-2 rounded-xl bg-sunken px-4 text-[0.84rem] font-medium text-ink-2 hover:text-ink">
-              <Video className="h-4 w-4" /> Record with your camera
+          <QuickStart
+            items={QUICK.map((q) => {
+              const r = RAIL_FLAT.find((x) => x.id === q)!;
+              return { id: q, label: r.label, hint: r.title, icon: r.icon };
+            })}
+            active={tool}
+            onPick={(q) => (setTool(q), fileInput.current?.click())}
+            sample="Try a sample screen recording"
+            making={making}
+            onSample={() => {
+              setMaking(true);
+              void import("./sample")
+                .then((m) => m.sampleVideo())
+                .then(load, (e: Error) => setError(e.message))
+                .finally(() => setMaking(false));
+            }}
+          />
+          <div className="mt-1 flex justify-center">
+            <button type="button" onClick={() => setRecording(true)} className="press inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink">
+              <Video className="h-3.5 w-3.5" /> Record with your camera
             </button>
           </div>
+          {error && <p className="mt-2 text-center text-[0.8rem] text-bad" role="alert">{error}</p>}
         </StudioDropZone>
       </>
     );
 
-  const rail = RAIL.filter((r) => isVideo || !r.video);
+  const groups = RAIL.map((g) => g.filter((r) => isVideo || !r.video)).filter((g) => g.length);
+  const rail = groups.flat();
+  const edited = info ? editedTools(s, info.duration) : new Set<VideoTool>();
   const railItem = rail.find((r) => r.id === tool) ?? rail[0]!;
   const audioOut = AUDIO_FORMATS.includes(s.format);
   const final = layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, s.height);
@@ -839,7 +895,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       {joinPicker}
       {recorder}
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2 sm:px-4">
-        <p className="min-w-0 flex-1 truncate text-[0.82rem] font-medium text-ink">
+        <p className="min-w-0 flex-1 truncate text-[0.82rem] font-medium text-ink max-sm:basis-full">
           {file.name}
           {info && (
             <span className="tabular ml-2 font-normal text-faint">
@@ -848,7 +904,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
             </span>
           )}
         </p>
-        <div className="flex items-center">
+        <div className="flex items-center max-sm:w-full">
           <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
             <Undo2 className="h-4 w-4" />
           </button>
@@ -862,31 +918,35 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={() => fileInput.current?.click()} className={`${barBtn} px-2.5`}>
             Replace
           </button>
-          <button type="button" onClick={clear} className={`${barBtn} px-2.5 text-mute`}>
-            Close
-          </button>
+          <CloseButton dirty={canUndo} onClose={clear} className={`${barBtn} px-2.5 max-sm:ml-auto`} />
         </div>
       </header>
 
       <div className="grid min-h-0 flex-1 lg:grid-cols-[4.75rem_minmax(0,1fr)_21rem]">
         <nav aria-label="Tools" className="scrollbar-none flex gap-1 overflow-x-auto border-b border-line p-2 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-b-0">
-          {rail.map((r, i) => {
-            const on = r.id === railItem.id;
-            return (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setTool(r.id)}
-                aria-pressed={on}
-                title={`${r.title} (${i + 1})`}
-                disabled={!info}
-                className={`press flex w-[3.75rem] shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-[0.66rem] font-medium transition-colors disabled:opacity-40 ${on ? "bg-accent-soft text-accent" : "text-mute hover:bg-sunken hover:text-ink"}`}
-              >
-                <r.icon className="h-[18px] w-[18px]" strokeWidth={on ? 2.1 : 1.8} />
-                {r.label}
-              </button>
-            );
-          })}
+          {groups.map((group, gi) => (
+            <div key={gi} className={`flex gap-1 lg:flex-col ${gi ? "border-l border-line pl-1 lg:mt-1 lg:border-t lg:border-l-0 lg:pt-1.5 lg:pl-0" : ""}`}>
+              {group.map((r) => {
+                const on = r.id === railItem.id;
+                const n = rail.indexOf(r) + 1;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setTool(r.id)}
+                    aria-pressed={on}
+                    title={`${r.title}${n <= 10 ? ` (${n % 10})` : ""}${edited.has(r.id) ? ", changed" : ""}`}
+                    disabled={!info}
+                    className={`press relative flex w-[3.75rem] shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-[0.66rem] font-medium transition-colors disabled:opacity-40 lg:py-1.5 ${on ? "bg-accent-soft text-accent" : "text-mute hover:bg-sunken hover:text-ink"}`}
+                  >
+                    <r.icon className="h-[18px] w-[18px]" strokeWidth={on ? 2.1 : 1.8} />
+                    {r.label}
+                    <EditedDot on={edited.has(r.id)} />
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="flex min-h-0 min-w-0 flex-col">
