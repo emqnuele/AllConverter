@@ -86,6 +86,7 @@ export type Route =
   | { kind: "video"; page: VideoPage | null }
   | { kind: "mockup" }
   | { kind: "tools" }
+  | { kind: "credits" }
   | { kind: "notfound" };
 
 export function parseRoute(path: string): Route {
@@ -98,6 +99,7 @@ export function parseRoute(path: string): Route {
     return tool ? { kind: "pdf", tool } : { kind: "notfound" };
   }
   if (clean === "/tools") return { kind: "tools" };
+  if (clean === "/credits") return { kind: "credits" };
   if (clean === "/mockup") return { kind: "mockup" };
   if (clean === "/image") return { kind: "image", page: null };
   const im = /^\/image\/([a-z0-9-]+)$/.exec(clean);
@@ -135,6 +137,7 @@ export function routePath(r: Route): string {
   if (r.kind === "image") return imagePath(r.page);
   if (r.kind === "video") return videoPath(r.page);
   if (r.kind === "tools") return "/tools";
+  if (r.kind === "credits") return "/credits";
   if (r.kind === "mockup") return "/mockup";
   return r.kind === "home" ? "/" : r.kind === "pair" ? pairPath(r.pair) : "/404";
 }
@@ -372,7 +375,7 @@ export const MOCKUP_FAQ: Faq[] = [
   },
   {
     q: "Which devices are there?",
-    a: "3D models of the iPhone 17 Pro Max, iPhone 15 Pro Max, iPhone 13 Pro Max, iPad mini, MacBook Pro 14 and 16, MacBook Air and Apple Watch, plus browser, desktop window and plain screenshot frames that follow the shape of your picture.",
+    a: "3D models of the iPhone 17 Pro Max, iPhone 15 Pro Max, iPhone 13 Pro Max, iPad mini, MacBook Pro 14 and 16, MacBook Air, Pro Display XDR and Apple Watch, plus browser, desktop window and plain screenshot frames that follow the shape of your picture.",
   },
   {
     q: "Can I make a video mockup?",
@@ -562,7 +565,7 @@ export function metaFor(r: Route): PageMeta {
       return {
         title: "Free mockup generator: iPhone, MacBook, iPad and browser mockups | AllConverter",
         description:
-          "Put screenshots and videos into 3D iPhone, iPad, MacBook and Apple Watch models or browser frames, on studio and animated backgrounds. Tilt, light, add text, animate the camera and export PNG, 4K images, MP4 or GIF. Free, no watermark, nothing uploaded.",
+          "Put screenshots and videos into 3D iPhone, iPad, MacBook, Pro Display XDR and Apple Watch models or browser frames, on studio and animated backgrounds. Tilt, light, add text, animate the camera and export PNG, 4K images, MP4 or GIF. Free, no watermark, nothing uploaded.",
         path: "/mockup",
         h1: "Mockup generator",
         lede: "Drop a screenshot or a screen recording and it lands in a real 3D device, ready to tilt, light and animate. Everything runs on your device.",
@@ -577,6 +580,16 @@ export function metaFor(r: Route): PageMeta {
         h1: "Every tool",
         lede: "Convert, compress and edit PDFs, images, video and audio. Almost everything runs on your device.",
         faq: HOME_FAQ.slice(0, 3),
+      };
+    case "credits":
+      return {
+        title: "Credits: 3D models, AI models, libraries and fonts | AllConverter",
+        description:
+          "The people and projects behind AllConverter: the artists who made the 3D device models on Sketchfab, the open source AI models, and the libraries and fonts used, with licences and changes.",
+        path: "/credits",
+        h1: "Credits",
+        lede: "The 3D models, AI models, libraries and fonts AllConverter is built with, and the people who made them.",
+        faq: [],
       };
     case "pair": {
       const p = r.pair;
@@ -694,7 +707,7 @@ export function jsonLd(r: Route): object[] {
   ];
   if (r.kind === "notfound") return [{ "@context": "https://schema.org", "@graph": graph }];
 
-  const isTool = r.kind !== "tools";
+  const isTool = r.kind !== "tools" && r.kind !== "credits";
   const page: Record<string, unknown> = {
     "@type": r.kind === "tools" ? "CollectionPage" : "WebPage",
     "@id": pageId,
@@ -764,7 +777,7 @@ export function jsonLd(r: Route): object[] {
     }
     if (r.kind === "mockup") {
       app.featureList = [
-        "3D iPhone, iPad, MacBook and Apple Watch models with real lighting",
+        "3D iPhone, iPad, MacBook, Pro Display XDR and Apple Watch models with real lighting",
         "Browser, desktop window and screenshot frames",
         "Studio, gradient and over 80 animated shader backgrounds",
         "Tilt, rotate and arrange several devices with ready layouts",
@@ -876,4 +889,5 @@ export const ALL_ROUTES: Route[] = [
   ...VIDEO_PAGES.map((page) => ({ kind: "video" as const, page })),
   { kind: "mockup" },
   { kind: "tools" },
+  { kind: "credits" },
   ...PAIRS.map((pair) => ({ kind: "pair" as const, pair }))];

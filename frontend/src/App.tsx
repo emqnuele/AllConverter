@@ -29,6 +29,7 @@ import PdfDropZone from "./components/pdf/PdfDropZone";
 import { PdfDirectory, RelatedPdfTools } from "./components/pdf/PdfLinks";
 import Breadcrumbs from "./components/Breadcrumbs";
 import Converter from "./components/Converter";
+import CreditsPage from "./components/CreditsPage";
 import Faq from "./components/Faq";
 import Footer from "./components/Footer";
 import Formats from "./components/Formats";
@@ -73,7 +74,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const route = useMemo(() => parseRoute(path), [path]);
   const meta = metaFor(route);
   const mode =
-    route.kind === "pdf" || route.kind === "compress" || route.kind === "ai" || route.kind === "image" || route.kind === "video" || route.kind === "mockup" || route.kind === "tools" ? route.kind : "convert";
+    route.kind === "pdf" || route.kind === "compress" || route.kind === "ai" || route.kind === "image" || route.kind === "video" || route.kind === "mockup" || route.kind === "tools" || route.kind === "credits" ? route.kind : "convert";
   // studios that take the full width keep the reading content below them at all times
   const studio = mode === "pdf" || mode === "image" || mode === "video" || mode === "mockup";
   const hydrated = useHydrated();
@@ -139,8 +140,10 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const studioPlaceholder = <PdfDropZone tool={route.kind === "pdf" ? (route.tool?.id ?? null) : null} dragging={dragging} />;
   // the reading content steps aside once files arrive, so the list stays the focus
   const showContent = studio || mode === "tools" || !hasItems;
+  // an open studio is the whole page; the prerender keeps the reading content for search engines
+  const bare = working && hydrated;
   // the home page lists every family already; the other pages point to the families they are not
-  const moreFrom = route.kind === "pair" ? "convert" : mode === "mockup" ? "image" : mode !== "convert" && mode !== "tools" ? mode : null;
+  const moreFrom = route.kind === "pair" ? "convert" : mode === "mockup" ? "image" : mode !== "convert" && mode !== "tools" && mode !== "credits" ? mode : null;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -175,6 +178,8 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
             </div>
           ) : mode === "tools" ? (
             <ToolsGrid />
+          ) : mode === "credits" ? (
+            <CreditsPage />
           ) : mode === "image" ? (
             hydrated ? (
               <Suspense fallback={<StudioDropZone icon={Images} title="Drop images here" dragging={dragging} />}>
@@ -210,7 +215,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
             )
           )}
 
-          {showContent && (
+          {showContent && !bare && (
             <>
               {route.kind === "pair" && <RelatedConversions pairs={relatedPairs(route.pair)} />}
               {route.kind === "pair" && <RelatedAi title="Clean it up with AI" pages={aiFor(categoryOf(route.pair.from))} />}
@@ -252,7 +257,7 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
             </>
           )}
         </main>
-        <Footer />
+        {!bare && <Footer />}
       </div>
       </LazyMotion>
     </MotionConfig>

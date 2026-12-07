@@ -26,6 +26,9 @@ export default function Footer() {
           <Link href="/tools" className={link}>
             All tools
           </Link>
+          <Link href="/credits" className={link}>
+            Credits
+          </Link>
           <span>
             Made by{" "}
             <a href="https://emanuelefaraci.com" target="_blank" rel="noopener" className={link}>

@@ -9,7 +9,7 @@ import Toggle from "./ui/Toggle";
 
 const CommandPalette = lazy(() => import("./CommandPalette"));
 
-export type Mode = "convert" | "compress" | "pdf" | "image" | "video" | "mockup" | "ai" | "tools";
+export type Mode = "convert" | "compress" | "pdf" | "image" | "video" | "mockup" | "ai" | "tools" | "credits";
 
 function LogoMark() {
   return (
@@ -146,7 +146,7 @@ const ITEM = {
 export default function Header({ mode, onToggleTheme, onHome }: { mode: Mode; onToggleTheme(): void; onHome(): void }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const current = MODES.find((x) => x.id === mode) ?? MODES[0];
+  const current = MODES.find((x) => x.id === mode);
   const [paletteOpen, setPaletteOpen] = useState(false);
   // the palette's code loads on first use, but the shortcut works from the first paint
   const [paletteLoaded, setPaletteLoaded] = useState(false);
@@ -203,12 +203,12 @@ export default function Header({ mode, onToggleTheme, onHome }: { mode: Mode; on
           onClick={() => setMenuOpen((v) => !v)}
           aria-expanded={menuOpen}
           aria-controls="site-menu"
-          aria-label={`${current.label}, switch section`}
+          aria-label={`${current?.label ?? "Sections"}, switch section`}
           className={`press flex h-9 min-w-0 items-center gap-1.5 rounded-xl px-2.5 text-[0.9rem] font-semibold tracking-[-0.01em] text-ink transition-colors duration-200 md:hidden ${menuOpen ? "bg-sunken" : "hover:bg-sunken"}`}
         >
           <AnimatePresence mode="popLayout" initial={false}>
-            <m.span key={current.id} className="truncate" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={SPRING}>
-              {current.label}
+            <m.span key={current?.id ?? "sections"} className="truncate" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={SPRING}>
+              {current?.label ?? "Sections"}
             </m.span>
           </AnimatePresence>
           <m.span className="flex shrink-0 text-mute" animate={{ rotate: menuOpen ? 180 : 0 }} transition={SPRING}>

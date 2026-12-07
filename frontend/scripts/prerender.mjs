@@ -80,6 +80,7 @@ const ai = metaFor({ kind: "ai", page: null });
 const image = metaFor({ kind: "image", page: null });
 const video = metaFor({ kind: "video", page: null });
 const tools = metaFor({ kind: "tools" });
+const credits = metaFor({ kind: "credits" });
 await writeFile(
   join(dist, "llms.txt"),
   `# AllConverter
@@ -108,6 +109,7 @@ AllConverter is a free web app that converts and compresses files. Most conversi
 - [Image editor](${SITE_URL}/image.md): ${image.lede}
 - [Video and audio editor](${SITE_URL}/video.md): ${video.lede}
 - [All tools](${SITE_URL}/tools.md): ${tools.lede}
+- [Credits](${SITE_URL}/credits.md): ${credits.lede}
 
 ## Conversions
 
@@ -150,7 +152,7 @@ await writeFile(join(dist, "llms-full.txt"), `# AllConverter, every page\n\n> ${
   )
   .join("\n---\n\n")}`);
 
-const CATEGORY = { home: "Converter", pair: "Conversion", compress: "Compression", pdf: "PDF", ai: "AI", image: "Image editing", video: "Video and audio editing", tools: "Directory" };
+const CATEGORY = { home: "Converter", pair: "Conversion", compress: "Compression", pdf: "PDF", ai: "AI", image: "Image editing", video: "Video and audio editing", tools: "Directory", credits: "Credits" };
 await writeFile(
   join(dist, "tools.json"),
   JSON.stringify(
@@ -160,7 +162,7 @@ await writeFile(
       description: home.description,
       generated: new Date().toISOString().slice(0, 10),
       tools: docs
-        .filter((d) => d.route.kind !== "tools")
+        .filter((d) => d.route.kind !== "tools" && d.route.kind !== "credits")
         .map((d) => {
           const m = metaFor(d.route);
           return { name: m.h1, title: m.title, category: CATEGORY[d.route.kind], description: m.description, url: SITE_URL + (d.path === "/" ? "/" : d.path), markdown: SITE_URL + markdownPath(d.path), how: m.how ?? null };
