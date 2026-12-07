@@ -66,11 +66,11 @@ export default function MockupStart({ page, dragging }: { page: MockupPage | nul
                   aria-current={current || undefined}
                   // on a use page the device changes and the rest of the set-up stays
                   onClick={() => launch(page?.group === "Uses" ? { ...page.preset, devices: device.devices, pose: device.pose ?? page.preset.pose, ratio: page.preset.ratioFor?.[device.devices[0]!] ?? page.preset.ratio } : device)}
-                  className={`press group flex w-full flex-col items-center gap-2 rounded-2xl border px-2 pt-4 pb-3 text-[0.78rem] font-medium transition-[border-color,background-color,color] duration-200 ${
-                    current ? "border-accent bg-accent-soft text-ink" : "border-line bg-surface text-ink-2 hover:border-faint hover:text-ink"
+                  className={`press group flex w-full flex-col items-center gap-2 rounded-2xl border px-2 pt-4 pb-3 text-[0.78rem] font-medium transition-[transform,box-shadow,background-color,color] duration-200 ease-out ${
+                    current ? "border-accent bg-accent-soft text-ink" : "border-line bg-surface text-ink-2 hover:text-ink hover:shadow-[0_8px_20px_-12px_rgb(16_24_40/0.28)]"
                   }`}
                 >
-                  <Icon className={`h-5 w-5 transition-[color,transform] duration-300 group-hover:-translate-y-0.5 ${current ? "text-accent" : "text-mute group-hover:text-accent"}`} strokeWidth={1.75} />
+                  <Icon className={`h-5 w-5 transition-colors duration-200 ${current ? "text-accent" : "text-mute group-hover:text-accent"}`} strokeWidth={1.75} />
                   {s.label}
                 </button>
               </li>
