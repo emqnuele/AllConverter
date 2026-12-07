@@ -1,0 +1,76 @@
+name: After deploy
+
+# dokploy builds and deploys every push to main on its own; this waits for that build to go live,
+# checks the main pages, clears the cached html for this host only and tells search engines.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "tests/**"
+      - "frontend/e2e/**"
+      - ".github/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: after-deploy
+  cancel-in-progress: true
+
+env:
+  SITE: https://allconverter.emqnuele.dev
+  HOST: allconverter.emqnuele.dev
+  INDEXNOW_KEY: 77c2cab416b1630fef34d29ba7a97145
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Wait for this build to go live
+        run: |
+          pushed=$(git log -1 --format=%ct)
+          for i in $(seq 1 120); do
+            health=$(curl -fsS "$SITE/health" || true)
+            commit=$(echo "$health" | jq -r '.commit // empty' 2>/dev/null || true)
+            built=$(echo "$health" | jq -r '.built // empty' 2>/dev/null || true)
+            if [ "$commit" = "$GITHUB_SHA" ]; then echo "live: $health"; exit 0; fi
+            if [ -n "$built" ] && [ "$(date -d "$built" +%s)" -ge "$pushed" ]; then echo "live: $health"; exit 0; fi
+            sleep 20
+          done
+          echo "::error::the site still serves an older build after 40 minutes: $health"
+          exit 1
+      - name: Report engines the server is missing
+        run: |
+          curl -fsS "$SITE/health" | jq -e '.status == "ok"' > /dev/null \
+            || echo "::warning::degraded: $(curl -fsS "$SITE/health" | jq -c .engines)"
+      - name: Clear cached pages of this host
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ZONE_ID != ''
+        run: |
+          # purge by host: the zone serves other sites that must keep their cache
+          curl -fsS -X POST "https://api.cloudflare.com/client/v4/zones/$CLOUDFLARE_ZONE_ID/purge_cache" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
+            --data "{\"hosts\":[\"$HOST\"]}" | jq -e '.success'
+      - name: Check the main pages
+        run: |
+          for path in / /pdf /compress /image /video /mockup /ai /tools /changelog /convert/heic-to-jpg /sitemap.xml /llms.txt "/$INDEXNOW_KEY.txt"; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE$path")
+            echo "$code $path"
+            [ "$code" = 200 ] || { echo "::error::$path answered $code"; exit 1; }
+          done
+      - name: Tell search engines through IndexNow
+        run: |
+          urls=$(curl -fsS "$SITE/sitemap.xml" | grep -o '<loc>[^<]*</loc>' | sed -e 's/<loc>//' -e 's#</loc>##' | jq -R . | jq -s .)
+          jq -n --arg host "$HOST" --arg key "$INDEXNOW_KEY" --arg loc "$SITE/$INDEXNOW_KEY.txt" --argjson urls "$urls" \
+            '{host: $host, key: $key, keyLocation: $loc, urlList: $urls}' > indexnow.json
+          echo "submitting $(jq '.urlList | length' indexnow.json) urls"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST https://api.indexnow.org/indexnow \
+            -H "Content-Type: application/json; charset=utf-8" --data @indexnow.json)
+          echo "indexnow answered $code"
+          [ "$code" = 200 ] || [ "$code" = 202 ]

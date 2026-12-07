@@ -161,6 +161,8 @@ The app works behind Cloudflare's proxy. Uploads over 64 MiB are sent in pieces 
 - Accept traffic on ports 80 and 443 only from [Cloudflare's addresses](https://www.cloudflare.com/ips/), or use Cloudflare Tunnel, otherwise the server can still be reached directly by its IP.
 - An IP that was ever published in a DNS-only record stays in DNS history services; move to a new one if hiding it matters.
 
+After every push, `.github/workflows/deploy.yml` waits until `/health` reports the new build, checks the main pages, and submits the sitemap to IndexNow (Bing, Yandex and others) with the key in `frontend/public/<key>.txt`. When the repository has the secrets `CLOUDFLARE_API_TOKEN` (permission *Zone → Cache Purge*) and `CLOUDFLARE_ZONE_ID`, it also clears Cloudflare's cache for this host only, which the edge cache of the html pages needs.
+
 If you deploy on another domain, change `SITE_URL` in `frontend/src/seo/catalog.ts` so canonical links and the sitemap point to it.
 
 ## Configuration
