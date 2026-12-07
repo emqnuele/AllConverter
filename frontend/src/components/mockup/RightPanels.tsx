@@ -98,7 +98,7 @@ export function AngleTab() {
           <Grid cols={3}>
             {saved.map((p) => (
               <div key={p.id} className="group/s relative">
-                <Tile aspect="1/1" on={samePose(item, p)} onClick={() => turnTo(p)} label={p.label}>
+                <Tile aspect="1/1" on={samePose(item, p)} onClick={() => turnTo(p)} label={p.label} className="w-full">
                   <Thumb slide={card(p)} height={84} />
                 </Tile>
                 <button type="button" onClick={() => forget(p.id)} aria-label={`Forget ${p.label}`} className="press absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-ink text-canvas opacity-0 shadow transition-opacity group-hover/s:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100">

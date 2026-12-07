@@ -174,8 +174,11 @@ export function LiveThumb({ slide, height = 90, play, at = 0.5 }: { slide: Slide
     queue.delete(c);
     const s = moving(slide, prefix);
     const { w, h } = size();
-    c.width = w;
-    c.height = h;
+    // resizing clears the canvas, so it only happens when the size really changes
+    if (c.width !== w || c.height !== h) {
+      c.width = w;
+      c.height = h;
+    }
     const ctx = c.getContext("2d")!;
     const t0 = performance.now();
     let raf = 0;
