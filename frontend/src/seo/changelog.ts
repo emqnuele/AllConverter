@@ -15,6 +15,7 @@ export const CHANGELOG: Release[] = [
       "Mockup generator: put screenshots and screen recordings on 3D iPhone, iPad, MacBook, Pro Display and Apple Watch models, tilt them, pick a backdrop and save an image or a video.",
       "65 new conversion pages, among them GIF to MP4, WebP to GIF, HEIC to PDF, EPUB to PDF, MOV to MP3, JSON to YAML and SRT to VTT.",
       "New formats: YAML, SRT and WebVTT subtitles on your device, and HEIC, JPEG 2000, TGA and QOI images on the server. GIFs can now become MP4 and WebM videos.",
+      "The image editor, the video editor and the mockup studio keep your project in your browser, so a reload or a closed tab no longer loses your work.",
       "Cancelling a file that is converting on the server now stops it right away instead of letting it finish.",
       "The server shares its work fairly: a visitor can run a few conversions at once, and a busy or full server asks your browser to wait and try again instead of failing.",
       "Privacy policy, terms of use and a credits page for the 3D models, AI models and libraries the site is built on.",

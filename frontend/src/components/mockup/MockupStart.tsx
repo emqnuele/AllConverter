@@ -2,6 +2,7 @@ import { AppWindow, Frame, Laptop, Monitor, Smartphone, Tablet, Watch, type Luci
 import { useEffect, useRef } from "react";
 import { findMockupPage, type MockupPage } from "@/seo/mockup";
 import { useMockupLaunch } from "@/state/mockupLaunch";
+import { hasProject } from "@/engine/projects";
 import StudioDropZone from "../StudioDropZone";
 
 const STARTS: { slug: string; label: string; icon: LucideIcon }[] = [
@@ -21,6 +22,11 @@ export default function MockupStart({ page, dragging }: { page: MockupPage | nul
   const input = useRef<HTMLInputElement>(null);
   const launch = useMockupLaunch((s) => s.launch);
   const preset = page?.preset ?? null;
+
+  // work saved before the last reload opens again instead of the empty start
+  useEffect(() => {
+    void hasProject("mockup").then((has) => has && useMockupLaunch.getState().reopen());
+  }, []);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {

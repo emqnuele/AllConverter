@@ -37,7 +37,7 @@ import { bytes, download } from "@/lib/format";
 import { navigate } from "@/lib/router";
 import { zipBlobs } from "@/lib/zip";
 import { useMockupLaunch } from "@/state/mockupLaunch";
-import { activeSlide, useMockup, type MockupTool } from "@/state/mockupStudio";
+import { activeSlide, restoreMockup, useMockup, type MockupTool } from "@/state/mockupStudio";
 import { useVideoStudio } from "@/state/videoStudio";
 import NextSteps from "../NextSteps";
 import { AngleStrip } from "./AngleStrip";
@@ -341,7 +341,11 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   );
 
   // the landing, or another tool, hands over a set-up and files before this code has loaded
-  useEffect(() => useMockup.getState().applyPreset(useMockupLaunch.getState().preset), []);
+  useEffect(() => {
+    const { resume, preset } = useMockupLaunch.getState();
+    if (!resume) return useMockup.getState().applyPreset(preset);
+    void restoreMockup().then((ok) => ok || useMockup.getState().applyPreset(preset));
+  }, []);
   const launched = useMockupLaunch((s) => s.files);
   useEffect(() => {
     if (launched.length) void importFiles(useMockupLaunch.getState().take());

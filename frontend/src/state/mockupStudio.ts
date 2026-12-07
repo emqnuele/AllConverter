@@ -3,6 +3,8 @@ import { LAYOUTS, applyLayout, newItem, newSlide, newText, ratioOf, uid, type La
 import { recipe } from "@/engine/mockup/recipes";
 import type { MockupPreset } from "@/seo/mockup";
 import type { Item, Shape, Slide, TextItem } from "@/engine/mockup/types";
+import { addMedia, allMedia } from "@/engine/mockup/media";
+import { autosave, loadProject } from "@/engine/projects";
 
 export type MockupTool = "device" | "angle" | "layout" | "backdrop" | "scene" | "text" | "motion";
 
@@ -256,3 +258,36 @@ export const useMockup = create<State>()((set, get) => {
     },
   };
 });
+
+/** what a reload brings back: the slides and the pictures on them, not the undo history */
+interface SavedMockup {
+  slides: Slide[];
+  active: string;
+  media: { id: string; file: File | null }[];
+}
+
+/** Brings back the saved project; false when there is none to bring back. */
+export async function restoreMockup(): Promise<boolean> {
+  const saved = await loadProject<SavedMockup>("mockup");
+  if (!saved?.state.slides.length || useMockup.getState().started) return false;
+  const p = saved.state;
+  // a picture that fails to open leaves its screen empty rather than losing the whole project
+  await Promise.all(p.media.map((m) => (m.file ? addMedia(m.file, m.id).catch(() => null) : null)));
+  const active = p.slides.some((x) => x.id === p.active) ? p.active : p.slides[0]!.id;
+  useMockup.setState({ slides: p.slides, active, selected: p.slides.find((x) => x.id === active)?.items[0]?.id ?? null, past: [], future: [], time: 0, playing: false, show: false, started: true });
+  return true;
+}
+
+if (typeof window !== "undefined") {
+  autosave(
+    "mockup",
+    useMockup.subscribe,
+    // a device with nothing on it is not worth bringing back, and starting over removes the saved project
+    (): SavedMockup | null => {
+      const s = useMockup.getState();
+      const work = s.slides.length > 1 || s.slides.some((x) => x.texts.length || x.items.some((i) => i.media) || (x.bg.kind === "image" && x.bg.image));
+      return s.started && work ? { slides: s.slides, active: s.active, media: allMedia().map((m) => ({ id: m.id, file: m.file })) } : null;
+    },
+    (s, prev) => s.slides !== prev.slides || s.active !== prev.active || s.started !== prev.started,
+  );
+}

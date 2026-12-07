@@ -7,6 +7,7 @@ import { NO_DIP, NO_KEY, NO_LOOK, NO_MOTION, timeMap, type CanvasFill, type Chro
 import { NO_HIGHLIGHT, NO_STYLE, type FrameStyle, type Highlight, type Levels, type Track, type Zoom } from "@/engine/videoSmart";
 import type { VideoPreset, VideoToolId } from "@/seo/video";
 import type { DenoiseStrength } from "@/engine/types";
+import { autosave, highestId, loadProject } from "@/engine/projects";
 
 export interface MediaInfo {
   duration: number;
@@ -294,6 +295,8 @@ export const useVideoStudio = create<State>((set, get) => {
     },
     setInfo(info) {
       const { ext, preset, s } = get();
+      // a project brought back after a reload already has its cuts; only the facts about the file are new
+      if (s.segments.length) return set({ info, s: s.format ? s : { ...s, format: defaultFormat(ext, info, preset) } });
       const fade = preset?.fade ? Math.min(2, info.duration / 4) : 0;
       set({
         info,
@@ -350,6 +353,34 @@ export const useVideoStudio = create<State>((set, get) => {
     },
   };
 });
+
+/** what a reload brings back: the file and the edit, not the undo history or the analysis */
+interface SavedVideo {
+  file: File;
+  ext: string;
+  stem: string;
+  s: VideoSettings;
+  assets: Record<string, Blob>;
+}
+
+function snapshot(): SavedVideo | null {
+  const { file, ext, stem, s, assets } = useVideoStudio.getState();
+  return file ? { file, ext, stem, s, assets } : null;
+}
+
+async function restore() {
+  const saved = await loadProject<SavedVideo>("video");
+  if (!saved?.state.file || useVideoStudio.getState().file) return;
+  const p = saved.state;
+  seq = Math.max(seq, highestId(p));
+  lastKey = null;
+  // settings added in a later version start from their defaults
+  useVideoStudio.setState({ file: p.file, ext: p.ext, stem: p.stem, s: { ...DEFAULTS, ...p.s }, assets: Object.fromEntries(Object.entries(p.assets).filter(([, b]) => b)), info: null, error: null, selected: null, past: [], future: [] });
+}
+
+if (typeof window !== "undefined") {
+  void restore().finally(() => autosave("video", useVideoStudio.subscribe, snapshot, (st, prev) => st.file !== prev.file || st.s !== prev.s || st.assets !== prev.assets));
+}
 
 // lets the browser console and end-to-end tests read the editor's state during development
 if (import.meta.env.DEV && typeof window !== "undefined") (window as unknown as { __videoStudio: typeof useVideoStudio }).__videoStudio = useVideoStudio;

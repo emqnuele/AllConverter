@@ -24,8 +24,8 @@ export function onMedia(f: () => void) {
 const isVideo = (f: File) => f.type.startsWith("video/") || /\.(mp4|mov|webm|m4v|mkv)$/i.test(f.name);
 export const acceptsMedia = (f: File) => isVideo(f) || f.type.startsWith("image/") || /\.(png|jpe?g|webp|avif|gif|svg|bmp|heic|heif)$/i.test(f.name);
 
-export async function addMedia(file: File): Promise<Media> {
-  const id = `m${Date.now().toString(36)}${(seq++).toString(36)}`;
+/** `id` is given only when a saved project comes back, so its slides find their pictures again */
+export async function addMedia(file: File, id = `m${Date.now().toString(36)}${(seq++).toString(36)}`): Promise<Media> {
   let src: Blob = file;
   if (/\.(heic|heif)$/i.test(file.name) || /heic|heif/.test(file.type)) {
     // libheif lives in the image worker; importing it here too would ship a second copy
