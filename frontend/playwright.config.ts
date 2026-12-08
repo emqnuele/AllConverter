@@ -5,6 +5,8 @@ const PORT = 8123;
 
 export default defineConfig({
   testDir: "e2e",
+  // ci skips the specs that need the ai models, since fetching and quantizing them takes most of the run
+  testIgnore: process.env.E2E_SKIP_AI ? ["**/ai.spec.ts", "**/ai-tools.spec.ts"] : undefined,
   globalSetup: "./e2e/setup.ts",
   timeout: 120_000,
   expect: { timeout: 60_000 },

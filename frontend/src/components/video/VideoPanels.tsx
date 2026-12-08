@@ -135,7 +135,7 @@ export function CutPanel({ duration, hasAudio }: { duration: number; hasAudio: b
           </button>
         )}
       </Section>
-        <dl className={`${segs.length > 1 ? "mt-3" : ""} grid grid-cols-[auto_1fr] items-center gap-x-2.5 gap-y-1.5 text-[0.74rem] text-mute`}>
+        <dl className={`${segs.length > 1 ? "mt-3" : ""} grid grid-cols-[auto_1fr] items-center gap-x-2.5 pointer-coarse:hidden gap-y-1.5 text-[0.74rem] text-mute`}>
           <dt><kbd className={kbd}>S</kbd></dt><dd>Split at the playhead</dd>
           <dt><kbd className={kbd}>I</kbd> <kbd className={kbd}>O</kbd></dt><dd>Set the clip's start and end</dd>
           <dt><kbd className={kbd}>Del</kbd></dt><dd>Delete the selected clip</dd>
