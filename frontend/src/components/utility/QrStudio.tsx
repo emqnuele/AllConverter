@@ -84,7 +84,8 @@ export function payload(kind: Kind, f: Fields): string {
         f.site && `URL:${f.site.trim()}`,
         "END:VCARD",
       ];
-      return lines.filter(Boolean).join("\n");
+      // the vcard spec ends every line with crlf; some address books reject a bare lf
+      return lines.filter(Boolean).join("\r\n");
     }
   }
 }

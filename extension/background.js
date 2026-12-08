@@ -1,6 +1,8 @@
 // "Save image as JPG, PNG or WebP" on every picture's right-click menu. The picture is fetched, decoded and
 // encoded again inside the browser, then saved; nothing is sent anywhere, AllConverter's server included.
 
+import { rasterize } from "./raster.js";
+
 const SITE = "https://allconverter.emqnuele.dev";
 const FORMATS = {
   jpg: { label: "JPG", mime: "image/jpeg", quality: 0.92 },
@@ -27,17 +29,17 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
   const fmt = String(info.menuItemId).replace("save-as-", "");
   if (!FORMATS[fmt] || !info.srcUrl) return;
   try {
-    const blob = await fetchPicture(info.srcUrl, tab);
+    const blob = await fetchPicture(info.srcUrl, tab, info.frameId ?? 0);
     const out = await convert(blob, fmt);
     await save(out, fileName(info.srcUrl, fmt));
   } catch (e) {
     console.error("[allconverter]", e);
-    await notify(tab, `This picture could not be saved as ${FORMATS[fmt].label}: ${e?.message ?? e}`);
+    await notify(tab, info.frameId ?? 0, `This picture could not be saved as ${FORMATS[fmt].label}: ${e?.message ?? e}`);
   }
 });
 
 /** The picture's bytes; blob urls and pictures behind the page's own login are read from inside the page. */
-async function fetchPicture(url, tab) {
+async function fetchPicture(url, tab, frameId = 0) {
   if (!url.startsWith("blob:")) {
     try {
       const res = await fetch(url, { credentials: "include" });
@@ -47,8 +49,9 @@ async function fetchPicture(url, tab) {
     }
   }
   if (!tab?.id) throw new Error("the picture could not be downloaded");
+  // the frame the picture is in: a blob url only resolves inside the document that made it
   const [result] = await api.scripting.executeScript({
-    target: { tabId: tab.id, frameIds: [0] },
+    target: { tabId: tab.id, frameIds: [frameId] },
     func: async (src) => {
       const res = await fetch(src);
       const b = await res.blob();
@@ -88,7 +91,13 @@ export async function convert(blob, fmt) {
 }
 
 async function rasterizeOffscreen(blob) {
-  if (!api.offscreen) throw new Error("this kind of picture cannot be opened here");
+  if (!api.offscreen) {
+    // firefox has no offscreen pages, but its background page has a document to draw in
+    if (typeof document === "undefined") throw new Error("this kind of picture cannot be opened here");
+    const png = await rasterize(await toDataUrl(blob));
+    if (!png) throw new Error("this picture could not be drawn");
+    return createImageBitmap(await (await fetch(png)).blob());
+  }
   const url = api.runtime.getURL("offscreen.html");
   const open = await api.runtime.getContexts?.({ contextTypes: ["OFFSCREEN_DOCUMENT"], documentUrls: [url] });
   if (!open?.length) await api.offscreen.createDocument({ url, reasons: ["DOM_PARSER"], justification: "Draw SVG pictures so they can be saved as JPG, PNG or WebP." });
@@ -129,10 +138,10 @@ async function save(blob, filename) {
   await api.downloads.download({ url, filename, saveAs: false, conflictAction: "uniquify" });
 }
 
-async function notify(tab, message) {
+async function notify(tab, frameId, message) {
   if (!tab?.id) return;
   try {
-    await api.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, func: (m) => alert(m), args: [message] });
+    await api.scripting.executeScript({ target: { tabId: tab.id, frameIds: [frameId] }, func: (m) => alert(m), args: [message] });
   } catch {
     // pages the extension may not touch, such as the browser's own, get no message
   }

@@ -9,6 +9,14 @@ const MIN_CHARS = 32;
 const DPI = 300;
 const MAX_SIDE = 4200;
 
+/** A document this tool won't read as it is; the server would refuse it the same way, so there is no retry. */
+export class OcrRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "OcrRefused";
+  }
+}
+
 export interface OcrOutcome {
   blob: Blob;
   read: number;
@@ -32,11 +40,15 @@ export async function ocrPdf(file: Blob, langs: string[], progress: (p: number, 
       if (chars < MIN_CHARS) todo.push(n);
       page.cleanup();
     }
-    if (!todo.length) throw new Error("Every page already has text that can be searched and copied, so there is nothing to read.");
-    if (todo.length > 500) throw new Error("Text recognition is limited to 500 pages at a time.");
+    if (!todo.length) throw new OcrRefused("Every page already has text that can be searched and copied, so there is nothing to read.");
+    if (todo.length > 500) throw new OcrRefused("Text recognition is limited to 500 pages at a time.");
 
     const { PDFDocument, degrees } = await import("pdf-lib");
-    const out = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+    // pdf-lib cannot decrypt: saving an encrypted file would leave its /Encrypt entry over an unencrypted text layer
+    const out = await PDFDocument.load(bytes, { updateMetadata: false }).catch((e: unknown) => {
+      if (String(e).includes("encrypted")) throw new OcrRefused("This PDF is encrypted. Unlock it first.");
+      throw e;
+    });
     let words = 0;
     for (const [i, n] of todo.entries()) {
       const share = (p: number) => (i + p) / todo.length;

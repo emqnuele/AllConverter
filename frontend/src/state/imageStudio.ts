@@ -130,6 +130,8 @@ export const EMPTY_PER: PerImage = { crop: null, regions: [], texts: [], strokes
 const HISTORY = 100;
 let lastKey: string | null = null;
 let lastAt = 0;
+/** psd files already checked to open, so adding them again doesn't check twice */
+const probed = new WeakSet<File>();
 
 export const isStudioImage = (name: string) => {
   const ext = canonical(extOf(name));
@@ -212,8 +214,32 @@ export const useImageStudio = create<State>((set, get) => {
     pen: { kind: "arrow", color: "#ef4444", width: 0.008, fill: false },
 
     add(files) {
-      const fresh: StudioImage[] = files
-        .filter((f) => isStudioImage(f.name))
+      const usable = files.filter((f) => isStudioImage(f.name));
+      // a psd joins once it is known to open: some only do after the server flattens them
+      const psds = usable.filter((f) => canonical(extOf(f.name)) === "psd" && !probed.has(f));
+      if (psds.length) {
+        void Promise.all([import("@/engine/psdOpen"), import("./store")]).then(([{ openablePsd }, { useStore }]) =>
+          Promise.all(
+            psds.map((f) =>
+              openablePsd(f, useStore.getState().allowServer).then(
+                (file) => {
+                  probed.add(file);
+                  get().add([file]);
+                },
+                (e: unknown) => {
+                  const id = `img${++seq}`;
+                  set((s) => ({
+                    images: [...s.images, { id, file: f, name: f.name, stem: stemOf(f.name), ext: "psd", error: (e as Error).message || "This image could not be opened." }],
+                    activeId: s.activeId ?? id,
+                  }));
+                },
+              ),
+            ),
+          ),
+        );
+      }
+      const fresh: StudioImage[] = usable
+        .filter((f) => !psds.includes(f))
         .map((file) => ({ id: `img${++seq}`, file, name: file.name, stem: stemOf(file.name), ext: canonical(extOf(file.name)) }));
       if (!fresh.length) return;
       set((s) => ({ images: [...s.images, ...fresh], activeId: s.activeId ?? fresh[0]!.id }));

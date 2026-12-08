@@ -17,10 +17,10 @@ Right-click any picture on any page and choose **Save image as → JPG, PNG or W
 node frontend/scripts/pack-extension.mjs
 ```
 
-writes `extension.zip` at the repository root, ready for the Chrome Web Store and Firefox Add-ons.
+writes `extension-chrome.zip` (Chrome Web Store, also for Edge) and `extension-firefox.zip` (Firefox Add-ons) at the repository root, each with only the background and permissions that browser accepts.
 
 ## Permissions
 
 - `contextMenus` for the menu, `downloads` to save the file.
 - `<all_urls>`, `scripting` and `activeTab` to read the picture you clicked, wherever it is.
-- `offscreen` (Chrome) to draw SVG pictures, which a service worker cannot decode.
+- `offscreen` (Chrome) to draw SVG pictures, which a service worker cannot decode. Firefox draws them in its background page and its package leaves this permission out.

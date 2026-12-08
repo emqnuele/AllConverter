@@ -180,6 +180,14 @@ const api = {
 
   compressPackage,
 
+  /** Whether the picture decodes here; throws what decoding throws, LocalUnsupported included. */
+  async probe(input: Blob, src: string): Promise<{ width: number; height: number }> {
+    const bitmap = await decode(input, src);
+    const size = { width: bitmap.width, height: bitmap.height };
+    bitmap.close();
+    return size;
+  },
+
   /** A full-size, losslessly encoded copy of a format the page cannot display, for the before and after view. */
   async preview(input: Blob, src: string): Promise<Blob> {
     const bitmap = await decode(input, src);

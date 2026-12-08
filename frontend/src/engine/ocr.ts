@@ -71,6 +71,14 @@ export interface OcrResult {
 
 let current: { key: string; worker: Promise<TessWorker> } | null = null;
 let progressSink: ((p: number, stage: string) => void) | null = null;
+let queue: Promise<unknown> = Promise.resolve();
+
+/** one job at a time: a second would steal the shared progress sink, or terminate the worker under the first */
+function exclusive<T>(job: () => Promise<T>): Promise<T> {
+  const run = queue.then(job, job);
+  queue = run.catch(() => undefined);
+  return run;
+}
 
 async function workerFor(langs: string[]): Promise<TessWorker> {
   const key = langs.join("+");
@@ -101,18 +109,27 @@ async function workerFor(langs: string[]): Promise<TessWorker> {
 
 /** Reads the text in a picture, line by line with the place of every word. */
 export async function recognize(image: ImageBitmap | HTMLCanvasElement | OffscreenCanvas | Blob, langs: string[], progress?: (p: number, stage: string) => void): Promise<OcrResult> {
+  // the bitmap is read now: the caller may close it while the job still waits its turn
+  const input = await ocrInput(image);
+  return exclusive(() => recognizeNow(input, langs, progress));
+}
+
+async function ocrInput(image: ImageBitmap | HTMLCanvasElement | OffscreenCanvas | Blob): Promise<HTMLCanvasElement | Blob> {
+  // the worker takes canvases and files; a bitmap or an offscreen canvas goes through a png
+  if (image instanceof ImageBitmap) {
+    const c = new OffscreenCanvas(image.width, image.height);
+    c.getContext("2d")!.drawImage(image, 0, 0);
+    return c.convertToBlob({ type: "image/png" });
+  }
+  if (image instanceof OffscreenCanvas) return image.convertToBlob({ type: "image/png" });
+  return image;
+}
+
+async function recognizeNow(input: HTMLCanvasElement | Blob, langs: string[], progress?: (p: number, stage: string) => void): Promise<OcrResult> {
   const use = langs.length ? langs : ["eng"];
   progressSink = progress ?? null;
   try {
     const worker = await workerFor(use);
-    let input: HTMLCanvasElement | Blob;
-    // the worker takes canvases and files; a bitmap or an offscreen canvas goes through a png
-    if (image instanceof ImageBitmap) {
-      const c = new OffscreenCanvas(image.width, image.height);
-      c.getContext("2d")!.drawImage(image, 0, 0);
-      input = await c.convertToBlob({ type: "image/png" });
-    } else if (image instanceof OffscreenCanvas) input = await image.convertToBlob({ type: "image/png" });
-    else input = image;
     const { data } = await worker.recognize(input, {}, { text: true, blocks: true });
     const lines: OcrLine[] = [];
     for (const block of data.blocks ?? [])
@@ -134,10 +151,14 @@ export async function recognize(image: ImageBitmap | HTMLCanvasElement | Offscre
  * Laid over the page the picture was rendered from, it makes a scan searchable and copyable without changing a pixel.
  */
 export async function textLayerPdf(image: OffscreenCanvas | HTMLCanvasElement, langs: string[], progress?: (p: number, stage: string) => void): Promise<{ pdf: Uint8Array; words: number }> {
+  const input = await ocrInput(image);
+  return exclusive(() => textLayerNow(input, langs, progress));
+}
+
+async function textLayerNow(input: HTMLCanvasElement | Blob, langs: string[], progress?: (p: number, stage: string) => void): Promise<{ pdf: Uint8Array; words: number }> {
   progressSink = progress ?? null;
   try {
     const worker = await workerFor(langs.length ? langs : ["eng"]);
-    const input = image instanceof OffscreenCanvas ? await image.convertToBlob({ type: "image/png" }) : image;
     const { data } = await worker.recognize(input, { pdfTextOnly: true, pdfTitle: "OCR" }, { pdf: true, text: true });
     if (!data.pdf) throw new Error("The text layer could not be made.");
     return { pdf: new Uint8Array(data.pdf), words: data.text.split(/\s+/).filter(Boolean).length };
@@ -147,10 +168,12 @@ export async function textLayerPdf(image: OffscreenCanvas | HTMLCanvasElement, l
 }
 
 /** Lets go of the worker and the language files it holds in memory. */
-export async function releaseOcr() {
-  const c = current;
-  current = null;
-  if (c) (await c.worker.catch(() => null))?.terminate();
+export function releaseOcr(): Promise<void> {
+  return exclusive(async () => {
+    const c = current;
+    current = null;
+    if (c) await (await c.worker.catch(() => null))?.terminate();
+  });
 }
 
 /**

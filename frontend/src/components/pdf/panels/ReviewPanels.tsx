@@ -16,7 +16,9 @@ import {
 } from "@/engine/browserAi";
 import { canKeepLayout, translatePdfLayout } from "@/engine/pdfTranslate";
 import { pdfParagraphs } from "@/engine/pdf";
+import { convertOnServer } from "@/engine/server";
 import { download } from "@/lib/format";
+import { useStore } from "@/state/store";
 import Select from "../../ui/Select";
 import { useStudio } from "../studio";
 import { Apply, Choice, Note, Row, Stack, Switch } from "./ui";
@@ -115,6 +117,8 @@ export function OcrPanel() {
   const s = useStudio();
   const [langs, setLangs] = useState<string[]>(() => defaultOcrLangs());
   const [force, setForce] = useState(false);
+  const serverLangs = useStore((x) => x.caps?.ocr_languages);
+  const serverOcr = useStore((x) => x.caps?.operations.pdf?.includes("ocr") ?? false);
   const toggle = (l: string) => setLangs((cur) => (cur.includes(l) ? (cur.length > 1 ? cur.filter((x) => x !== l) : cur) : [...cur, l].slice(-3)));
   return (
     <>
@@ -136,12 +140,22 @@ export function OcrPanel() {
       <Switch label="Read every page" hint="Also pages that already have text, such as a scan with a poor text layer" checked={force} onChange={setForce} />
       <Apply
         onClick={() =>
-          s.run("Recognising text", async ({ progress }) => {
+          s.run("Recognising text", async ({ progress, say }) => {
             const doc = await s.assemble();
             const { ocrPdf } = await import("@/engine/pdfOcr");
-            const r = await ocrPdf(doc, langs, (p) => progress(p), force);
-            const pages = `${r.read} page${r.read === 1 ? "" : "s"}`;
-            return { kind: "pdf", blob: r.blob, note: r.words ? `Text found on ${pages} is now searchable and can be copied` : `No text was found on ${pages}` };
+            try {
+              const r = await ocrPdf(doc, langs, (p, stage) => (progress(p), say(stage.charAt(0).toUpperCase() + stage.slice(1))), force);
+              const pages = `${r.read} page${r.read === 1 ? "" : "s"}`;
+              return { kind: "pdf", blob: r.blob, note: r.words ? `Text found on ${pages} is now searchable and can be copied` : `No text was found on ${pages}` };
+            } catch (e) {
+              // the device could not run tesseract (an old browser, a language file that didn't load): the server gets a second try
+              const known = langs.filter((l) => serverLangs?.includes(l));
+              if ((e as Error).name === "OcrRefused" || !s.allowServer || !serverOcr || !known.length) throw e;
+              console.info("[allconverter] on-device ocr failed, retrying on server:", e);
+              say("Recognising text on the server");
+              const r = await convertOnServer(doc, `${s.baseName}.pdf`, "pdf", "ocr", { lang: known.join("+") }, progress);
+              return { kind: "pdf", blob: r.blob, note: "Text is now searchable and can be copied (read on the server, file deleted right after)" };
+            }
           })
         }
       >

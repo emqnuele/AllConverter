@@ -36,4 +36,4 @@ frontend/models-src/
 # cf cli cache, holds account details
 .cloudflare/
 frontend/public/tesseract/
-extension.zip
+extension-*.zip

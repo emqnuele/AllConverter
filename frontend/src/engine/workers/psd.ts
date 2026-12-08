@@ -94,8 +94,11 @@ class Writer {
   }
 }
 
-/** PackBits, the run length coding PSD uses for every channel row. */
-export function packBits(src: Uint8Array, out: number[]): void {
+/** The most bytes PackBits can turn n bytes into: one header byte per 128 literals. */
+const packBound = (n: number) => n + Math.ceil(n / 128);
+
+/** PackBits, the run length coding PSD uses for every channel row; writes at `at` and returns where it stopped. */
+export function packBits(src: Uint8Array, out: Uint8Array, at: number): number {
   const n = src.length;
   let i = 0;
   while (i < n) {
@@ -103,7 +106,8 @@ export function packBits(src: Uint8Array, out: number[]): void {
     let run = 1;
     while (i + run < n && run < 128 && src[i + run] === src[i]) run++;
     if (run >= 3) {
-      out.push(257 - run, src[i]!);
+      out[at++] = 257 - run;
+      out[at++] = src[i]!;
       i += run;
       continue;
     }
@@ -114,25 +118,34 @@ export function packBits(src: Uint8Array, out: number[]): void {
       i++;
       lit++;
     }
-    out.push(lit - 1);
-    for (let k = start; k < start + lit; k++) out.push(src[k]!);
+    out[at++] = lit - 1;
+    out.set(src.subarray(start, start + lit), at);
+    at += lit;
   }
+  return at;
 }
 
 /** One channel of a picture, RLE compressed row by row: the row byte counts, then the rows. */
-function channelRle(img: ImageData, channel: number): { counts: number[]; data: Uint8Array } {
+function channelRle(img: ImageData, channel: number): { counts: Uint16Array; data: Uint8Array } {
   const { width: w, height: h, data } = img;
   const row = new Uint8Array(w);
-  const counts: number[] = [];
-  const bytes: number[] = [];
+  const counts = new Uint16Array(h);
+  // a typed buffer that doubles when full: a plain array of numbers takes gigabytes on a large photo
+  let out = new Uint8Array(Math.max(1024, packBound(w) * Math.min(h, 64)));
+  let at = 0;
   for (let y = 0; y < h; y++) {
     const base = y * w * 4 + channel;
     for (let x = 0; x < w; x++) row[x] = data[base + x * 4]!;
-    const before = bytes.length;
-    packBits(row, bytes);
-    counts.push(bytes.length - before);
+    if (at + packBound(w) > out.length) {
+      const next = new Uint8Array(Math.max(out.length * 2, at + packBound(w)));
+      next.set(out.subarray(0, at));
+      out = next;
+    }
+    const end = packBits(row, out, at);
+    counts[y] = end - at;
+    at = end;
   }
-  return { counts, data: Uint8Array.from(bytes) };
+  return { counts, data: out.slice(0, at) };
 }
 
 function pascalName(w: Writer, name: string) {
@@ -229,10 +242,27 @@ export function encodePsd(doc: PsdDocument): Uint8Array {
 
   // the merged picture, channels one after the other
   w.u16(1);
-  const merged = [0, 1, 2, 3].map((c) => channelRle(doc.composite, c));
+  const matted = onWhite(doc.composite);
+  const merged = [0, 1, 2, 3].map((c) => channelRle(matted, c));
   for (const ch of merged) for (const c of ch.counts) w.u16(c);
   for (const ch of merged) w.bytes(ch.data);
   return w.done();
+}
+
+/** The merged picture as photoshop stores it, flattened on white with the transparency kept alongside. */
+function onWhite(img: ImageData): ImageData {
+  const out = new ImageData(img.width, img.height);
+  const s = img.data;
+  const d = out.data;
+  for (let o = 0; o < s.length; o += 4) {
+    const a = s[o + 3]! / 255;
+    const white = 255 * (1 - a);
+    d[o] = s[o]! * a + white;
+    d[o + 1] = s[o + 1]! * a + white;
+    d[o + 2] = s[o + 2]! * a + white;
+    d[o + 3] = s[o + 3]!;
+  }
+  return out;
 }
 
 /** The part of a layer that has any pixels, so empty margins aren't stored. */
@@ -270,7 +300,8 @@ function unpackBits(src: Uint8Array, at: number, out: Uint8Array, outAt: number,
     const n = src[at++]!;
     if (n < 128) {
       const len = n + 1;
-      out.set(src.subarray(at, at + len), o);
+      // a damaged file must not write past the row's place in the plane
+      out.set(src.subarray(at, at + Math.min(len, end - o)), o);
       at += len;
       o += len;
     } else if (n > 128) {
@@ -280,6 +311,24 @@ function unpackBits(src: Uint8Array, at: number, out: Uint8Array, outAt: number,
     }
   }
   return at;
+}
+
+/** false when photoshop saved without "maximize compatibility", which leaves the merged picture blank */
+function hasMergedPicture(v: DataView, from: number, end: number): boolean {
+  let at = from;
+  while (at + 12 <= end) {
+    at += 4; // signature, 8BIM or another vendor's
+    const id = v.getUint16(at);
+    at += 2;
+    const nameLen = v.getUint8(at);
+    at += (nameLen + 2) & ~1; // pascal name padded to an even size, length byte included
+    if (at + 4 > end) break;
+    const size = v.getUint32(at);
+    at += 4;
+    if (id === 0x0421 && size >= 5 && at + 5 <= end) return v.getUint8(at + 4) !== 0;
+    at += (size + 1) & ~1;
+  }
+  return true;
 }
 
 /** The merged picture of a PSD (or PSB) as RGBA; layered files carry one for exactly this purpose. */
@@ -301,7 +350,11 @@ export function decodePsd(buffer: ArrayBuffer): ImageData {
   const colorLen = v.getUint32(at);
   const palette = b.subarray(at + 4, at + 4 + colorLen);
   at += 4 + colorLen;
-  at += 4 + v.getUint32(at); // image resources
+  const resLen = v.getUint32(at);
+  if (!hasMergedPicture(v, at + 4, Math.min(b.length, at + 4 + resLen))) {
+    throw new LocalUnsupported("this PSD was saved without its merged picture, so it is flattened on the server");
+  }
+  at += 4 + resLen;
   // the layer section tells whether the merged picture's first extra channel is its transparency
   const lmiLen = big ? Number(v.getBigUint64(at)) : v.getUint32(at);
   const lmiStart = at + (big ? 8 : 4);
@@ -360,7 +413,13 @@ export function decodePsd(buffer: ArrayBuffer): ImageData {
     } else {
       d[o] = d[o + 1] = d[o + 2] = px(0, i);
     }
-    d[o + 3] = alpha && used > colorChannels ? px(colorChannels, i) : 255;
+    const a = alpha && used > colorChannels ? px(colorChannels, i) : 255;
+    d[o + 3] = a;
+    // photoshop stores the merged picture flattened on white; the white is taken back out of see-through pixels
+    if (a < 255 && a > 0 && mode !== 4) {
+      const white = 255 * (1 - a / 255);
+      for (let c = 0; c < 3; c++) d[o + c] = ((d[o + c]! - white) * 255) / a;
+    }
   }
   return out;
 }
