@@ -1,40 +1,27 @@
-import { Sparkles, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const chip = "press inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[0.8rem] font-medium transition-colors";
 
-/** The tools people open an editor for most, offered before there is a file, and a made-up file to try it with. */
+/** The tools people open an editor for most, offered before there is a file. */
 export function QuickStart<T extends string>({
   items,
   active,
   onPick,
-  sample,
-  onSample,
-  making = false,
 }: {
   items: { id: T; label: string; hint: string; icon: LucideIcon }[];
   active: T;
   onPick(id: T): void;
-  sample: string;
-  onSample(): void;
-  making?: boolean;
 }) {
   return (
-    <>
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5" aria-label="Start with a tool">
-        <span className="mr-1 text-[0.78rem] text-faint">Start with</span>
-        {items.map((r) => (
-          <button key={r.id} type="button" onClick={() => onPick(r.id)} title={r.hint} className={`${chip} ${active === r.id ? "border-accent bg-accent-soft text-accent" : "border-line text-ink-2 hover:bg-sunken hover:text-ink"}`}>
-            <r.icon className="h-3.5 w-3.5" /> {r.label}
-          </button>
-        ))}
-      </div>
-      <div className="mt-2 flex justify-center">
-        <button type="button" onClick={onSample} disabled={making} aria-busy={making} className="press inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[0.8rem] font-medium text-accent hover:bg-accent-soft disabled:opacity-60">
-          <Sparkles className={`h-3.5 w-3.5 ${making ? "animate-spin" : ""}`} /> {making ? "Making the sample…" : sample}
+    <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5" aria-label="Start with a tool">
+      <span className="mr-1 text-[0.78rem] text-faint">Start with</span>
+      {items.map((r) => (
+        <button key={r.id} type="button" onClick={() => onPick(r.id)} title={r.hint} className={`${chip} ${active === r.id ? "border-accent bg-accent-soft text-accent" : "border-line text-ink-2 hover:bg-sunken hover:text-ink"}`}>
+          <r.icon className="h-3.5 w-3.5" /> {r.label}
         </button>
-      </div>
-    </>
+      ))}
+    </div>
   );
 }
 

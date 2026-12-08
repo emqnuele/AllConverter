@@ -197,34 +197,32 @@ test("a converted photo opens in the image editor, and its landing pages open th
   for (const path of ["/image/remove-objects", "/image/curves", "/video/zoom-screen-recording", "/video/remove-silence"]) expect(sitemap).toContain(`${path}</loc>`);
 });
 
-test("the video editor makes a sample recording whose pauses are found, marks the cut tool and asks before throwing the edit away", async ({ page }) => {
+test("the video editor marks the tool that holds a change and asks before throwing the edit away", async ({ page }) => {
   await page.goto("/video");
-  await page.getByRole("button", { name: "Try a sample screen recording" }).click();
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
   await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
-  await expect(page.getByText("sample-screen-recording")).toBeVisible();
-  const cut = page.getByRole("button", { name: "Cut", exact: true });
-  await expect(cut).toHaveAttribute("title", /^Cut and trim \(1\)$/);
-  await page.getByRole("button", { name: "Find the pauses" }).click();
-  await page.getByRole("button", { name: "Cut them" }).click();
-  // the sample speaks three times with gaps between, so the cut leaves three clips
-  await expect(page.getByText(/3 clips/)).toBeVisible();
-  await expect(cut).toHaveAttribute("title", /changed/);
+  const zoom = page.getByRole("button", { name: "Zoom", exact: true });
+  await expect(zoom).not.toHaveAttribute("title", /changed/);
+  await zoom.click();
+  await page.keyboard.press("z");
+  await expect(zoom).toHaveAttribute("title", /changed/);
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
   await page.getByRole("button", { name: "Discard edits?" }).click();
-  await expect(page.getByRole("button", { name: "Try a sample screen recording" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Record with your camera" })).toBeVisible();
 });
 
 test("the image editor marks the tools that hold a change and asks before closing an edited picture", async ({ page }) => {
+  const photo = page.locator("input[type=file]:not([webkitdirectory])").first();
   await page.goto("/image");
-  await page.getByRole("button", { name: "Try a sample photo" }).click();
+  await photo.setInputFiles(join(FIXTURES, "astronaut.jpg"));
   await expect(page.getByRole("img", { name: /Preview of/ })).toBeVisible();
   const filters = page.getByRole("button", { name: "Filters", exact: true });
   await expect(filters).not.toHaveAttribute("title", /changed/);
   // nothing edited yet: one click closes
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Try a sample photo" })).toBeVisible();
-  await page.getByRole("button", { name: "Try a sample photo" }).click();
+  await expect(page.getByText("Drop images here")).toBeVisible();
+  await photo.setInputFiles(join(FIXTURES, "astronaut.jpg"));
   await page.getByRole("button", { name: "Crop", exact: true }).click();
   await page.getByRole("button", { name: /Rotate right|Rotate 90/ }).first().click();
   await expect(page.getByRole("button", { name: "Crop", exact: true })).toHaveAttribute("title", /changed/);

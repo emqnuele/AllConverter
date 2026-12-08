@@ -345,7 +345,6 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const [progress, setProgress] = useState(0);
   const [out, setOut] = useState<Output | null>(null);
   const [keys, setKeys] = useState(false);
-  const [making, setMaking] = useState(false);
   const playhead = useMemo(createClock, []);
   const assets = useVideoStudio((st) => st.assets);
   const [assetBitmaps, setAssetBitmaps] = useState<Record<string, ImageBitmap>>({});
@@ -849,15 +848,6 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
             })}
             active={tool}
             onPick={(q) => (setTool(q), fileInput.current?.click())}
-            sample="Try a sample screen recording"
-            making={making}
-            onSample={() => {
-              setMaking(true);
-              void import("./sample")
-                .then((m) => m.sampleVideo())
-                .then(load, (e: Error) => setError(e.message))
-                .finally(() => setMaking(false));
-            }}
           />
           <div className="mt-1 flex justify-center">
             <button type="button" onClick={() => setRecording(true)} className="press inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink">

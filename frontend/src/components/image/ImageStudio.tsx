@@ -132,42 +132,6 @@ function editedTools(e: ImageEdit): Set<StudioTool> {
   return on;
 }
 
-/** a small made-up landscape, so the editor can be tried without a photo at hand */
-async function sampleImage(): Promise<File> {
-  const w = 1600, h = 1067;
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  const x = c.getContext("2d")!;
-  const sky = x.createLinearGradient(0, 0, 0, h * 0.62);
-  sky.addColorStop(0, "#2b5d8c");
-  sky.addColorStop(0.55, "#f1a467");
-  sky.addColorStop(1, "#f7d29a");
-  x.fillStyle = sky;
-  x.fillRect(0, 0, w, h);
-  x.fillStyle = "#fff3d6";
-  x.beginPath();
-  x.arc(w * 0.68, h * 0.5, 70, 0, Math.PI * 2);
-  x.fill();
-  const hills: [string, number, number][] = [["#6b4e71", 0.52, 90], ["#3f3b5c", 0.62, 70], ["#232a3f", 0.74, 55]];
-  for (const [color, base, amp] of hills) {
-    x.fillStyle = color;
-    x.beginPath();
-    x.moveTo(0, h);
-    for (let i = 0; i <= w; i += 20) x.lineTo(i, h * base - Math.sin(i / 180 + base * 9) * amp - Math.sin(i / 67) * amp * 0.25);
-    x.lineTo(w, h);
-    x.fill();
-  }
-  const sea = x.createLinearGradient(0, h * 0.82, 0, h);
-  sea.addColorStop(0, "#2d4a6b");
-  sea.addColorStop(1, "#14223a");
-  x.fillStyle = sea;
-  x.fillRect(0, h * 0.82, w, h * 0.18);
-  x.fillStyle = "rgb(255 233 190 / 0.5)";
-  for (let i = 0; i < 14; i++) x.fillRect(w * 0.68 - 60 + Math.sin(i * 2.3) * 30, h * 0.83 + i * 12, 120 - i * 6, 3);
-  const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/jpeg", 0.92));
-  return new File([blob], "sample-sunset.jpg", { type: "image/jpeg" });
-}
 const TITLE: Record<StudioTool, string> = {
   crop: "Crop and rotate",
   resize: "Resize",
@@ -342,7 +306,8 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   // the active image's screen copy; its full size goes to the store for the size readouts
   useEffect(() => {
     setZoom(1);
-    if (!img) return setPreview(null);
+    // an image that already failed to open keeps the reason it gave
+    if (!img || img.error) return setPreview(null);
     let live = true;
     previewOf(img).then(
       (p) => {
@@ -786,8 +751,6 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             })}
             active={tool}
             onPick={(q) => (setTool(q), fileInput.current?.click())}
-            sample="Try a sample photo"
-            onSample={() => void sampleImage().then((f) => add([f]))}
           />
         </StudioDropZone>
       </>
