@@ -1,4 +1,4 @@
-import { Cloud, CloudAlert, CloudCheck, CloudUpload, Minus, Plus, type LucideIcon } from "lucide-react";
+import { Cloud, CloudAlert, CloudCheck, CloudUpload, Minus, Plus, X, type LucideIcon } from "lucide-react";
 import { onSaveStatus, saveNow, saveStatus, type ProjectKind, type SaveStatus } from "@/engine/projects";
 import type { StageZoom } from "./useStageZoom";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -42,10 +42,12 @@ export function CloseButton({ dirty, onClose, className }: { dirty: boolean; onC
     <button
       type="button"
       onClick={() => (dirty && !asking ? setAsking(true) : (setAsking(false), onClose()))}
-      title={dirty ? "Close the file; your edits are thrown away" : "Close the file"}
-      className={`${className} ${asking ? "bg-bad-soft text-bad! hover:bg-bad-soft" : "text-mute"}`}
+      aria-label={asking ? "Discard edits?" : "Close"}
+      title={dirty ? "Close and start again; your edits are thrown away" : "Close and start again"}
+      className={`${className} px-2.5 ${asking ? "bg-bad-soft text-bad! hover:bg-bad-soft" : "text-mute"}`}
     >
-      {asking ? "Discard edits?" : "Close"}
+      {!asking && <X className="h-4 w-4" />}
+      <span className={asking ? "" : "max-sm:hidden"}>{asking ? "Discard edits?" : "Close"}</span>
     </button>
   );
 }

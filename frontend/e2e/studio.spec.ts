@@ -3,10 +3,23 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURES, WORK, mean, rgba } from "./media";
 import { execFileSync } from "node:child_process";
 
+/** the save options live behind the editor's export button */
+async function openExport(page: Page) {
+  const button = page.getByRole("button", { name: "Export", exact: true });
+  if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
+}
+
+async function pickFormat(page: Page, label: string) {
+  await openExport(page);
+  await page.getByRole("dialog").getByRole("button", { name: new RegExp(`^${label}`) }).click();
+}
+
 async function save(page: Page, button: string, to: string): Promise<string> {
+  await openExport(page);
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: button }).click()]);
   const path = join(WORK, "..", "outputs", to + "-" + download.suggestedFilename());
   await download.saveAs(path);
+  await page.keyboard.press("Escape");
   return path;
 }
 
@@ -58,7 +71,7 @@ test("the video editor adds an overlay and a transition and still saves", async 
   await page.getByRole("button", { name: "Dip to black" }).click();
   await page.getByRole("button", { name: "Overlay", exact: true }).click();
   await page.getByRole("button", { name: "Add ellipse" }).click();
-  await page.getByLabel("Format").selectOption("webm");
+  await pickFormat(page, "WEBM");
   const out = await save(page, "Save video", "studio");
   const dur = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).toString());
   expect(dur).toBeGreaterThan(1);
@@ -80,7 +93,7 @@ test("the video editor recolours a stretch with a palette, pastes it again and s
   await page.keyboard.press("s");
   await page.getByRole("button", { name: "Motion", exact: true }).click();
   await page.getByRole("button", { name: "Hitchcock" }).click();
-  await page.getByLabel("Format").selectOption("webm");
+  await pickFormat(page, "WEBM");
   const out = await save(page, "Save video", "palette");
   const dur = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).toString());
   expect(dur).toBeGreaterThan(1);
@@ -118,7 +131,7 @@ test("the video editor sets the video on a gradient card, zooms in and finds the
   await page.getByRole("button", { name: "Cut", exact: true }).click();
   await page.getByRole("button", { name: "Find the pauses" }).click();
   await expect(page.getByText(/pauses? ?,|No pauses left/).first()).toBeVisible();
-  await page.getByLabel("Format").selectOption("webm");
+  await pickFormat(page, "WEBM");
   const out = await save(page, "Save video", "card");
   const still = join(WORK, "..", "outputs", "card-frame.png");
   execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", "1", "-i", out, "-frames:v", "1", still]);
@@ -139,7 +152,7 @@ test("the video editor puts the card on a moving background that flows through t
   if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, "style-panel.png") });
   // the light mesh replaces the black of the plain canvas around the card
   await expect.poll(() => shown(page, 0, 0, 0, 0.04, 0.04)).toBeGreaterThan(20);
-  await page.getByLabel("Format").selectOption("webm");
+  await pickFormat(page, "WEBM");
   const out = await save(page, "Save video", "animated");
   const frame = (at: number) => {
     const still = join(WORK, "..", "outputs", `animated-${at}.png`);
@@ -166,7 +179,7 @@ test("auto zoom finds where the action is in a screen recording", async ({ page 
   await expect(page.getByTitle(/^Zoom [\d.]+×/).first()).toBeVisible();
   // the zoom holds the top left, where the pointer moves, so a saved frame is mostly that corner, magnified
   await page.getByRole("button", { name: /^Zoom 1/ }).click();
-  await page.getByLabel("Format").selectOption("webm");
+  await pickFormat(page, "WEBM");
   const out = await save(page, "Save video", "zoomed");
   const still = join(WORK, "..", "outputs", "zoomed-frame.png");
   execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", "3", "-i", out, "-frames:v", "1", still]);

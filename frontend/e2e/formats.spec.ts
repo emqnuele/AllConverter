@@ -186,7 +186,8 @@ test("the image editor saves a layered PSD", async ({ page }) => {
   await expect(page.getByRole("img", { name: /Preview of/ })).toBeVisible();
   await page.getByRole("button", { name: "Text", exact: true }).click();
   await page.getByRole("button", { name: "Add text" }).click();
-  await page.getByLabel("Format").selectOption("psd");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^PSD/ }).click();
   const path = await saveFrom(page, page.getByRole("button", { name: /^Save image/ }), "studio");
   const layers = psdLayers(path);
   expect(layers.length).toBe(2);

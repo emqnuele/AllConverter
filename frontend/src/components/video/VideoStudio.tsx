@@ -2,9 +2,8 @@ import * as Comlink from "comlink";
 import {
   AudioLines,
   Camera,
-  Check,
   Crop,
-  Download,
+  FolderOpen,
   Film,
   Focus,
   Gauge,
@@ -31,6 +30,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { AnimatePresence } from "motion/react";
 import { useShallow } from "zustand/react/shallow";
 import { pools } from "@/engine";
 import { tabFolder } from "@/engine/opfs";
@@ -42,9 +42,9 @@ import { bytes, download } from "@/lib/format";
 import { AUDIO_FORMATS, VIDEO_FORMATS, isEditableMedia, segId, spanOf, useVideoStudio, type VideoSettings, type VideoTool } from "@/state/videoStudio";
 import { NO_STYLE } from "@/engine/videoSmart";
 import { CloseButton, EditedDot, QuickStart, SaveButton, ZoomControls } from "../StudioBits";
+import { ChoiceTiles, ExportButton, ExportDone, ExportError, ExportHeading, ExportPrimary, ExportProgress, Popover, type Choice } from "../StudioExport";
 import { scrollArea, useStageZoom } from "../useStageZoom";
 import Segmented from "../ui/Segmented";
-import Select from "../ui/Select";
 import CropOverlay from "../image/CropOverlay";
 import TextOverlay from "../image/TextOverlay";
 import LayerOverlay from "../image/LayerOverlay";
@@ -346,6 +346,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [out, setOut] = useState<Output | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportBtn = useRef<HTMLButtonElement>(null);
   const [keys, setKeys] = useState(false);
   const playhead = useMemo(createClock, []);
   const assets = useVideoStudio((st) => st.assets);
@@ -888,17 +890,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       {pickFiles}
       {joinPicker}
       {recorder}
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2 sm:px-4">
-        <p className="min-w-0 flex-1 truncate text-[0.82rem] font-medium text-ink max-sm:basis-full">
-          {file.name}
-          {info && (
-            <span className="tabular ml-2 font-normal text-faint">
-              {clock(info.duration, false)}
-              {info.width ? `, ${info.width} × ${info.height}` : ""}, {bytes(file.size)}
-            </span>
-          )}
-        </p>
-        <div className="flex items-center max-sm:w-full">
+      <header className="grid grid-cols-[1fr_auto] items-center gap-2 border-b border-line px-3 py-2 sm:px-4 lg:grid-cols-[1fr_auto_1fr]">
+        <div className="flex min-w-0 items-center gap-1">
           <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
             <Undo2 className="h-4 w-4" />
           </button>
@@ -907,19 +900,43 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
           </button>
           {isVideo && (
             <>
-              <span className="mx-1.5 h-5 w-px bg-line max-sm:hidden" />
-              <ZoomControls zoom={stageZoom} className={barBtn} />
+              <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
+              {/* phones pinch to zoom, and the bar needs the room for close */}
+          <span className="hidden sm:contents">
+            <ZoomControls zoom={stageZoom} className={barBtn} compact />
+          </span>
             </>
           )}
-          <span className="mx-1.5 h-5 w-px bg-line" />
-          <button type="button" onClick={() => setRecording(true)} disabled={busy} title="Record a clip with your camera" className={`${barBtn} px-2.5`}>
+          <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
+          <button type="button" onClick={() => setRecording(true)} disabled={busy} aria-label="Record" title="Record a clip with your screen or camera" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
             <Video className="h-4 w-4" /> <span className="hidden sm:inline">Record</span>
           </button>
-          <button type="button" onClick={() => fileInput.current?.click()} className={`${barBtn} px-2.5`}>
-            Replace
+          <button type="button" onClick={() => fileInput.current?.click()} aria-label="Replace" title="Open another file instead of this one" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
+            <FolderOpen className="h-4 w-4" /> <span className="hidden sm:inline">Replace</span>
           </button>
-          <SaveButton kind="video" className={`${barBtn} max-sm:ml-auto`} />
-          <CloseButton dirty={canUndo} onClose={clear} className={`${barBtn} px-2.5`} />
+          <SaveButton kind="video" className={barBtn} />
+          <CloseButton dirty={canUndo} onClose={clear} className={barBtn} />
+        </div>
+
+        <p className="order-last col-span-2 min-w-0 truncate text-center text-[0.82rem] font-medium text-ink lg:order-none lg:col-span-1 lg:max-w-[28rem]">
+          {file.name}
+          {info && (
+            <span className="tabular ml-2 font-normal text-faint">
+              {clock(info.duration, false)}
+              {info.width ? `, ${info.width} × ${info.height}` : ""}, {bytes(file.size)}
+            </span>
+          )}
+        </p>
+
+        <div className="flex items-center justify-end gap-0.5 sm:gap-1.5">
+          {info && (
+            <>
+              <ExportButton ref={exportBtn} open={exportOpen} onClick={() => setExportOpen(!exportOpen)} progress={busy ? progress : null} done={Boolean(out)} />
+              <Popover open={exportOpen} onClose={() => setExportOpen(false)} anchor={exportBtn} place="below" className="w-[min(21rem,calc(100vw-1.5rem))] overflow-y-auto! p-3.5">
+                {exportBody()}
+              </Popover>
+            </>
+          )}
         </div>
       </header>
 
@@ -1075,91 +1092,71 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
             )}
           </div>
 
-          {info && (
-            <div className="border-t border-line px-4 py-3">
-              <div className="flex items-center gap-2">
-                <span className="text-[0.8rem] font-medium text-ink-2">Save as</span>
-                <Select value={s.format} onChange={(e) => set({ format: e.target.value })} aria-label="Format" className="ml-auto w-32">
-                  {isVideo && (
-                    <optgroup label="Video">
-                      {VIDEO_FORMATS.map((f) => (
-                        <option key={f} value={f}>
-                          {f.toUpperCase()}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  <optgroup label={isVideo ? "Sound only" : "Audio"}>
-                    {AUDIO_FORMATS.map((f) => (
-                      <option key={f} value={f}>
-                        {f.toUpperCase()}
-                      </option>
-                    ))}
-                  </optgroup>
-                </Select>
-              </div>
-              {s.format !== "wav" && s.format !== "flac" && s.format !== "gif" && (
-                <div className="mt-2 flex items-center gap-2">
-                  <span className="text-[0.8rem] font-medium text-ink-2">Quality</span>
-                  <span className="ml-auto">
-                    <Segmented value={s.tier} onChange={(v) => set({ tier: v as typeof s.tier })} options={[{ value: "high", label: "High" }, { value: "balanced", label: "Balanced" }, { value: "small", label: "Small" }]} />
-                  </span>
-                </div>
-              )}
-              <p className="tabular mt-2 text-[0.74rem] text-faint">
-                {clock(span.duration)}
-                {isVideo && !audioOut ? `, ${final.outW} × ${final.outH}` : ""}
-                {s.speed !== 1 ? `, ${s.speed}×` : ""}
-                {s.mute && !audioOut ? ", no sound" : ""}
-                {s.format === "gif" ? ", first 60 s, no sound" : ""}
-              </p>
-              <div className="mt-2.5 flex gap-2">
-                <button type="button" disabled={busy || !s.format} onClick={() => void save()} className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-accent text-[0.9rem] font-semibold text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-40">
-                  <Download className="h-4 w-4" /> Save {audioOut ? "audio" : s.format === "gif" ? "GIF" : "video"}
-                </button>
-                {isVideo && (
-                  <button type="button" onClick={() => void snapshot()} aria-label="Save this frame as a picture" title="Save the frame under the playhead as a PNG" className="press flex h-11 w-11 items-center justify-center rounded-xl bg-sunken text-ink-2 hover:text-ink">
-                    <Camera className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-              {busy && (
-                <div className="relative mt-2 h-10 overflow-hidden rounded-xl bg-sunken" role="status">
-                  <div className="absolute inset-y-0 left-0 bg-accent/15 transition-[width] duration-200" style={{ width: `${progress * 100}%` }} />
-                  <p className="tabular relative flex h-full items-center justify-center text-[0.82rem] font-medium text-ink-2">Encoding {Math.round(progress * 100)}%</p>
-                </div>
-              )}
-              {error && info && (
-                <p className="mt-2 rounded-lg bg-bad-soft px-3 py-2 text-[0.78rem] text-bad" role="alert">
-                  {error}
-                </p>
-              )}
-              {out && !busy && (
-                <div className="mt-2 rounded-xl border border-line bg-surface p-2.5">
-                  <div className="tabular flex items-center gap-1.5 text-[0.76rem] text-ink-2">
-                    <Check className="h-3.5 w-3.5 text-ok" strokeWidth={3} />
-                    <span className="min-w-0 flex-1 truncate">
-                      Saved, {bytes(file.size)} to {bytes(out.blob.size)}
-                    </span>
-                    <button type="button" onClick={() => download(out.blob, out.name)} className="press shrink-0 font-medium text-accent hover:underline">
-                      Again
-                    </button>
-                    <NextSteps blob={out.blob} name={out.name} from="video" />
-                  </div>
-                  {/* the saved file itself, to check it */}
-                  {out.ext === "gif" ? (
-                    <img src={out.url} alt="Preview of the GIF" className="mt-2 max-h-40 w-full rounded-lg object-contain" />
-                  ) : AUDIO_FORMATS.includes(out.ext) ? (
-                    <audio src={out.url} controls className="mt-2 w-full" />
-                  ) : (
-                    <video src={out.url} controls playsInline className="mt-2 max-h-40 w-full rounded-lg bg-black" />
-                  )}
-                </div>
-              )}
-            </div>
-          )}
         </aside>
       </div>
     </section>
   );
+
+  // called, not rendered as a component, so the panel keeps its state while the editor draws again
+  function exportBody() {
+    if (!file || !info) return null;
+    const lossless = s.format === "wav" || s.format === "flac" || s.format === "gif";
+    const VIDEO_SUB: Record<string, string> = { mp4: "Plays anywhere", webm: "For the web", mov: "Apple apps", mkv: "Keeps it all", gif: "No sound" };
+    const audio: Choice<string>[] = AUDIO_FORMATS.map((f) => ({ id: f, label: f.toUpperCase() }));
+    return (
+      <>
+        {isVideo && (
+          <>
+            <ExportHeading first>Video</ExportHeading>
+            <ChoiceTiles layoutId="video-format" options={VIDEO_FORMATS.map((f) => ({ id: f, label: f.toUpperCase(), sub: VIDEO_SUB[f] }))} value={s.format} onChange={(f) => set({ format: f })} />
+          </>
+        )}
+        <ExportHeading first={!isVideo}>{isVideo ? "Sound only" : "Format"}</ExportHeading>
+        <ChoiceTiles layoutId="video-format" options={audio} value={s.format} onChange={(f) => set({ format: f })} cols={4} small />
+        {!lossless && (
+          <div className="flex items-center gap-2 pt-3.5">
+            <span className="text-[0.76rem] font-semibold text-ink">Quality</span>
+            <span className="ml-auto">
+              <Segmented value={s.tier} onChange={(v) => set({ tier: v as typeof s.tier })} options={[{ value: "high", label: "High" }, { value: "balanced", label: "Balanced" }, { value: "small", label: "Small" }]} />
+            </span>
+          </div>
+        )}
+        <p className="tabular pt-2.5 text-[0.72rem] text-faint">
+          {clock(span.duration)}
+          {isVideo && !audioOut ? `, ${final.outW} × ${final.outH}` : ""}
+          {s.speed !== 1 ? `, ${s.speed}×` : ""}
+          {s.mute && !audioOut ? ", no sound" : ""}
+          {s.format === "gif" ? ", first 60 s, no sound" : ""}
+        </p>
+        <ExportPrimary label={`Save ${audioOut ? "audio" : s.format === "gif" ? "GIF" : "video"}`} onClick={() => void save()} disabled={busy || !s.format} />
+        {busy && <ExportProgress label="Encoding" progress={progress} />}
+        {error && <ExportError>{error}</ExportError>}
+        <AnimatePresence initial={false}>
+          {out && !busy && (
+            <ExportDone key="done" onAgain={() => download(out.blob, out.name)} extra={<NextSteps blob={out.blob} name={out.name} from="video" />}>
+              Saved, {bytes(file.size)} to {bytes(out.blob.size)}
+            </ExportDone>
+          )}
+        </AnimatePresence>
+        {out && !busy && (
+          // the saved file itself, to check it
+          out.ext === "gif" ? (
+            <img src={out.url} alt="Preview of the GIF" className="mt-2 max-h-40 w-full rounded-[11px] object-contain" />
+          ) : AUDIO_FORMATS.includes(out.ext) ? (
+            <audio src={out.url} controls className="mt-2 w-full" />
+          ) : (
+            <video src={out.url} controls playsInline className="mt-2 max-h-40 w-full rounded-[11px] bg-black" />
+          )
+        )}
+        {isVideo && (
+          <div className="mt-3.5 border-t border-line pt-3">
+            <button type="button" onClick={() => void snapshot()} className="press flex h-9 w-full items-center justify-center gap-2 rounded-[11px] bg-sunken text-[0.8rem] font-medium text-ink-2 hover:text-ink">
+              <Camera className="h-4 w-4" /> Save this frame as a picture
+            </button>
+            <p className="pt-1.5 text-center text-[0.7rem] text-faint">The frame under the playhead, as a full size PNG.</p>
+          </div>
+        )}
+      </>
+    );
+  }
 }

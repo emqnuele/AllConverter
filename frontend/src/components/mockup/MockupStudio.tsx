@@ -1,5 +1,5 @@
 import { AnimatePresence, m } from "motion/react";
-import { SaveButton, ZoomControls } from "../StudioBits";
+import { CloseButton, SaveButton, ZoomControls } from "../StudioBits";
 import { useStageZoom } from "../useStageZoom";
 import {
   ArrowDown,
@@ -24,7 +24,6 @@ import {
   Trash2,
   Type,
   Undo2,
-  RotateCcw,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ensureFonts } from "@/engine/fonts";
@@ -677,10 +676,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
           </button>
           <SaveButton kind="mockup" className={barBtn} />
           {/* a saved project reopens on every visit, so a phone needs this way out too */}
-          <button type="button" onClick={startOver} aria-label="Start over" title="Start over" className={`${barBtn} w-8 text-mute sm:w-auto sm:px-2.5`}>
-            <RotateCcw className="h-4 w-4 sm:hidden" />
-            <span className="hidden sm:inline">Start over</span>
-          </button>
+          <CloseButton dirty={canUndo} onClose={startOver} className={barBtn} />
         </div>
 
         {/* the slides sit in the middle of the bar, like pages in a document */}

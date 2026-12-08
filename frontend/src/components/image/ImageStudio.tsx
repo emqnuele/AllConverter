@@ -3,11 +3,10 @@ import {
   Check,
   ClipboardCopy,
   Crop,
-  Download,
   Eye,
-  FileImage,
   Frame,
   Images,
+  ImagePlus,
   Layers as LayersIcon,
   Aperture,
   Bandage,
@@ -36,10 +35,10 @@ import type { StudioFormat } from "@/engine/workers/imagestudio.worker";
 import { bytes, download, sizeDelta } from "@/lib/format";
 import { zipBlobs } from "@/lib/zip";
 import { editFor, useImageStudio, type ExportFormat, type StudioImage, type StudioTool } from "@/state/imageStudio";
-import Select from "../ui/Select";
 import { Slider } from "../pdf/panels/ui";
 import StudioDropZone from "../StudioDropZone";
 import { CloseButton, EditedDot, QuickStart, SaveButton, ZoomControls } from "../StudioBits";
+import { ChoiceTiles, ExportButton, ExportDone, ExportError, ExportHeading, ExportPrimary, Popover, type Choice } from "../StudioExport";
 import { scrollArea, useStageZoom } from "../useStageZoom";
 import CropOverlay from "./CropOverlay";
 import DrawOverlay from "./DrawOverlay";
@@ -253,6 +252,9 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [allImages, setAllImages] = useState(true);
+  const exportBtn = useRef<HTMLButtonElement>(null);
   // bumped when the worker gets a new logo, cut-out or layer picture, so the picture is drawn again
   const [inputs, setInputs] = useState(0);
   const renderer = previewRenderer();
@@ -582,10 +584,9 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     return { blob: r.blob, ext: out, lossless: false };
   };
 
-  const saveAll = (stripOnly: boolean) =>
-    run(stripOnly ? "Removing metadata" : images.length > 1 ? "Saving images" : "Saving", async (progress) => {
+  const saveAll = (stripOnly: boolean, usable = images.filter((i) => !i.error)) =>
+    run(stripOnly ? "Removing metadata" : usable.length > 1 ? "Saving images" : "Saving", async (progress) => {
       const state = useImageStudio.getState();
-      const usable = images.filter((i) => !i.error);
       const before = usable.reduce((n, i) => n + i.file.size, 0);
       const files: { name: string; blob: Blob }[] = new Array(usable.length);
       let lossless = 0;
@@ -613,14 +614,16 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   /** A single image whose file is already made downloads at once. */
   const save = () => {
     const usable = images.filter((i) => !i.error);
-    if (usable.length === 1 && draft && img && usable[0]!.id === img.id) {
+    const list = allImages && usable.length > 1 ? usable : img && !img.error ? [img] : [];
+    if (!list.length) return;
+    if (list.length === 1 && draft && img && list[0]!.id === img.id) {
       const r = { blob: draft.blob, name: `${img.stem}-edited.${draft.ext}`, note: "Image saved", before: img.file.size };
       download(r.blob, r.name);
       setError(null);
       setResult(r);
       return;
     }
-    void saveAll(false);
+    void saveAll(false, list);
   };
 
   /** Clipboards only take png, so anything else is made again as one. */
@@ -704,8 +707,28 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
       aria-label="Image editor"
     >
       {pickFiles}
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2 sm:px-4">
-        <p className="min-w-0 flex-1 truncate text-[0.82rem] font-medium text-ink-2 max-sm:basis-full">
+      <header className="grid grid-cols-[1fr_auto] items-center gap-2 border-b border-line px-3 py-2 sm:px-4 lg:grid-cols-[1fr_auto_1fr]">
+        <div className="flex min-w-0 items-center gap-1">
+          <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
+            <Undo2 className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" className={`${barBtn} w-8`}>
+            <Redo2 className="h-4 w-4" />
+          </button>
+          <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
+          {/* phones pinch to zoom, and the bar needs the room for close */}
+          <span className="hidden sm:contents">
+            <ZoomControls zoom={stageZoom} className={barBtn} compact />
+          </span>
+          <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
+          <button type="button" onClick={() => fileInput.current?.click()} aria-label="Add more images" title="Add more images" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
+            <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add</span>
+          </button>
+          <SaveButton kind="image" className={barBtn} />
+          <CloseButton dirty={canUndo} onClose={() => (clear(), setResult(null), setError(null))} className={barBtn} />
+        </div>
+
+        <p className="order-last col-span-2 min-w-0 truncate text-center text-[0.82rem] font-medium text-ink-2 lg:order-none lg:col-span-1 lg:max-w-[28rem]">
           {images.length > 1 && <span className="tabular mr-1.5 text-faint">{index + 1}/{images.length}</span>}
           <span className="text-ink">{img?.name}</span>
           {img?.width && (
@@ -715,16 +738,8 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             </span>
           )}
         </p>
-        <div className="scrollbar-none -mx-1 flex max-w-full items-center overflow-x-auto px-1 max-sm:w-full">
-          <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
-            <Undo2 className="h-4 w-4" />
-          </button>
-          <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" className={`${barBtn} w-8`}>
-            <Redo2 className="h-4 w-4" />
-          </button>
-          <span className="mx-1.5 h-5 w-px bg-line" />
-          <ZoomControls zoom={stageZoom} className={barBtn} />
-          <span className="mx-1.5 h-5 w-px bg-line" />
+
+        <div className="flex items-center justify-end gap-0.5 sm:gap-1.5">
           <button
             type="button"
             onPointerDown={() => setComparing(true)}
@@ -733,26 +748,14 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             onKeyDown={(e) => (e.key === " " || e.key === "Enter") && setComparing(true)}
             onKeyUp={() => setComparing(false)}
             title="Hold to see the original (or hold \)"
-            className={`${barBtn} px-2.5 ${comparing ? "bg-sunken text-ink" : ""}`}
+            className={`${barBtn} w-8 xl:w-auto xl:px-2.5 ${comparing ? "bg-sunken text-ink" : ""}`}
           >
-            <Eye className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Compare</span>
+            <Eye className="h-4 w-4" /> <span className="hidden xl:inline">Compare</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setAsSaved((v) => !v)}
-            aria-pressed={asSaved}
-            disabled={stage !== "full"}
-            title="Show the picture exactly as the saved file will look, compression included"
-            className={`${barBtn} px-2.5 ${asSaved ? "bg-accent-soft text-accent hover:bg-accent-soft hover:text-accent" : ""}`}
-          >
-            <FileImage className="h-3.5 w-3.5" /> <span className="hidden sm:inline">As saved</span>
-          </button>
-          <span className="mx-1.5 h-5 w-px bg-line" />
-          <button type="button" onClick={() => fileInput.current?.click()} className={`${barBtn} px-2.5`}>
-            <Plus className="h-3.5 w-3.5" /> Add
-          </button>
-          <SaveButton kind="image" className={`${barBtn} ml-auto`} />
-          <CloseButton dirty={canUndo} onClose={() => (clear(), setResult(null), setError(null))} className={`${barBtn} px-2.5`} />
+          <MeterExportButton ref={exportBtn} open={exportOpen} onClick={() => setExportOpen(!exportOpen)} meter={meter} busy={Boolean(busy)} done={Boolean(result)} />
+          <Popover open={exportOpen} onClose={() => setExportOpen(false)} anchor={exportBtn} place="below" className="w-[min(21rem,calc(100vw-1.5rem))] overflow-y-auto! p-3.5">
+            {exportBody()}
+          </Popover>
         </div>
       </header>
 
@@ -912,89 +915,97 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             {tool === "watermark" && <WatermarkPanel />}
             {tool === "frame" && <FramePanel />}
             {tool === "background" && <BackgroundPanel onRemove={(all, q) => void removeBackground(all, q)} busy={cutting !== null} progress={cutting ?? 0} />}
-            {tool === "privacy" && <PrivacyPanel onStrip={() => void saveAll(true)} />}
+            {tool === "privacy" && <PrivacyPanel onStrip={() => (setExportOpen(true), void saveAll(true))} />}
           </div>
 
-          <div className="border-t border-line px-4 py-3">
-            <div className="flex items-center gap-2">
-              <span className="text-[0.8rem] font-medium text-ink-2">Save as</span>
-              <Select value={format} onChange={(e) => setFormat(e.target.value as ExportFormat)} aria-label="Format" className="ml-auto w-36">
-                <option value="same">{img && format === "same" ? `Same (${fmt.toUpperCase()})` : "Same format"}</option>
-                <option value="jpg">JPG</option>
-                <option value="png">PNG</option>
-                <option value="webp">WebP</option>
-                <option value="avif">AVIF</option>
-                <option value="psd">PSD, layered</option>
-              </Select>
-            </div>
-            {fmt === "psd" && <p className="mt-1 text-[0.74rem] text-faint">Opens in Photoshop, Photopea, GIMP and Affinity with the photo, every layer, text and drawing on its own layer.</p>}
-            {fmt !== "png" && fmt !== "psd" && (
-              <div className="mt-1.5">
-                <Slider label="Quality" min={40} max={100} value={quality} onChange={setQuality} format={(v) => `${v}%`} />
-              </div>
-            )}
-            {fmt === "jpg" && wantsAlpha(edit) && <p className="mt-1 text-[0.74rem] text-bad">JPG has no transparency; the see-through parts turn black. Pick PNG or WebP.</p>}
-            {size && img && (
-              <p className="tabular mt-1.5 text-[0.74rem] text-faint" aria-live="polite">
-                {size[0]} × {size[1]} px,{" "}
-                {draft ? (
-                  <>
-                    <span className="text-ink-2">{bytes(draft.blob.size)}</span>
-                    {sizeDelta(img.file.size, draft.blob.size) && <span className={draft.blob.size < img.file.size ? "text-ok" : ""}> ({sizeDelta(img.file.size, draft.blob.size)})</span>}
-                  </>
-                ) : pending ? (
-                  <span className="animate-pulse">measuring</span>
-                ) : (
-                  "measured on save"
-                )}
-                {images.length > 1 ? " for this one" : ""}. No metadata kept.
-              </p>
-            )}
-            <div className="mt-2.5 flex gap-2">
-              <button
-                type="button"
-                disabled={Boolean(busy)}
-                onClick={save}
-                className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-accent text-[0.9rem] font-semibold text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-40"
-              >
-                <Download className="h-4 w-4" />
-                {images.length > 1 ? `Save ${images.length} images` : "Save image"}
-              </button>
-              <button
-                type="button"
-                onClick={() => void copy()}
-                disabled={!img || Boolean(img.error)}
-                aria-label="Copy to clipboard"
-                title="Copy to clipboard, to paste in a chat or a document"
-                className="press flex h-11 w-11 items-center justify-center rounded-xl bg-sunken text-ink-2 hover:text-ink disabled:opacity-40"
-              >
-                {copied ? <Check className="h-4 w-4 text-ok" /> : <ClipboardCopy className="h-4 w-4" />}
-              </button>
-            </div>
-            {busy && <BusyBar label={busy} meter={meter} />}
-            {error && (
-              <p className="mt-2 rounded-lg bg-bad-soft px-3 py-2 text-[0.78rem] text-bad" role="alert">
-                {error}
-              </p>
-            )}
-            {result && !busy && (
-              <div className="tabular mt-2 flex items-center gap-1.5 text-[0.76rem] text-ink-2" role="status">
-                <Check className="h-3.5 w-3.5 text-ok" strokeWidth={3} />
-                <span className="min-w-0 flex-1 truncate">
-                  {result.note}, {bytes(result.blob.size)}
-                  {sizeDelta(result.before, result.blob.size) && <span className="ml-1 text-ok">{sizeDelta(result.before, result.blob.size)}</span>}
-                </span>
-                <button type="button" onClick={() => download(result.blob, result.name)} className="press shrink-0 font-medium text-accent hover:underline">
-                  Again
-                </button>
-                <NextSteps blob={result.blob} name={result.name} from="image" />
-              </div>
-            )}
-          </div>
         </aside>
       </div>
     </section>
   );
+
+  // called, not rendered as a component, so a slider being dragged in it is not remounted on every change
+  function exportBody() {
+    const usable = images.filter((i) => !i.error);
+    const many = usable.length > 1;
+    const lossy = fmt !== "png" && fmt !== "psd";
+    const count = many && allImages ? usable.length : 1;
+    const formats: Choice<ExportFormat>[] = [
+      { id: "same", label: "Original", sub: img ? formatFor(img, "same", edit).toUpperCase() : undefined },
+      { id: "jpg", label: "JPG", sub: "Photos" },
+      { id: "png", label: "PNG", sub: "Lossless" },
+      { id: "webp", label: "WebP", sub: "Smaller" },
+      { id: "avif", label: "AVIF", sub: "Smallest" },
+      { id: "psd", label: "PSD", sub: "Layered" },
+    ];
+    return (
+      <>
+        <ExportHeading first>Format</ExportHeading>
+        <ChoiceTiles layoutId="image-format" options={formats} value={format} onChange={setFormat} />
+        {fmt === "psd" && <p className="pt-2 text-[0.72rem] leading-snug text-faint">Opens in Photoshop, Photopea, GIMP and Affinity with the photo, every layer, text and drawing on its own layer.</p>}
+        {fmt === "jpg" && wantsAlpha(edit) && <p className="pt-2 text-[0.72rem] leading-snug text-bad">JPG has no transparency; the see-through parts turn black. Pick PNG or WebP.</p>}
+        {lossy && (
+          <div>
+            <ExportHeading>Quality</ExportHeading>
+            <Slider label="Quality" min={40} max={100} value={quality} onChange={setQuality} format={(v) => `${v}%`} />
+          </div>
+        )}
+        {many && (
+          <label className="mt-3 flex cursor-pointer items-center gap-2 text-[0.78rem] text-ink-2">
+            <input type="checkbox" checked={allImages} onChange={(e) => setAllImages(e.target.checked)} className="accent-[var(--color-accent)]" />
+            All {usable.length} images, in one ZIP
+          </label>
+        )}
+        {size && img && (
+          <p className="tabular pt-2.5 text-[0.72rem] text-faint" aria-live="polite">
+            {size[0]} × {size[1]} px,{" "}
+            {draft ? (
+              <>
+                <span className="text-ink-2">{bytes(draft.blob.size)}</span>
+                {sizeDelta(img.file.size, draft.blob.size) && <span className={draft.blob.size < img.file.size ? "text-ok" : ""}> ({sizeDelta(img.file.size, draft.blob.size)})</span>}
+              </>
+            ) : pending ? (
+              <span className="animate-pulse">measuring</span>
+            ) : (
+              "measured on save"
+            )}
+            {count > 1 ? " for this one" : ""}. No metadata kept.
+          </p>
+        )}
+        <label className={`mt-2 flex items-center gap-2 text-[0.78rem] ${stage === "full" ? "cursor-pointer text-ink-2" : "text-faint"}`} title={stage === "full" ? "Show the picture exactly as the saved file will look, compression included" : `Not while ${TITLE[tool].toLowerCase()} is open`}>
+          <input type="checkbox" checked={asSaved} disabled={stage !== "full"} onChange={(e) => setAsSaved(e.target.checked)} className="accent-[var(--color-accent)]" />
+          Preview the saved file on the picture
+        </label>
+        <ExportPrimary label={count > 1 ? `Save ${count} images` : "Save image"} onClick={save} disabled={Boolean(busy) || !usable.length}>
+          <button
+            type="button"
+            onClick={() => void copy()}
+            disabled={!img || Boolean(img.error) || Boolean(busy)}
+            aria-label="Copy to clipboard"
+            title="Copy as PNG, to paste in a chat or a document"
+            className="press flex h-10 w-10 items-center justify-center rounded-[12px] bg-sunken text-ink-2 hover:text-ink disabled:opacity-40"
+          >
+            {copied ? <Check className="h-4 w-4 text-ok" /> : <ClipboardCopy className="h-4 w-4" />}
+          </button>
+        </ExportPrimary>
+        {busy && <BusyBar label={busy} meter={meter} />}
+        {error && <ExportError>{error}</ExportError>}
+        <AnimatePresence initial={false}>
+          {result && !busy && (
+            <ExportDone key="done" onAgain={() => download(result.blob, result.name)} extra={<NextSteps blob={result.blob} name={result.name} from="image" />}>
+              {result.note}, {bytes(result.blob.size)}
+              {sizeDelta(result.before, result.blob.size) && <span className="ml-1 text-ok">{sizeDelta(result.before, result.blob.size)}</span>}
+            </ExportDone>
+          )}
+        </AnimatePresence>
+      </>
+    );
+  }
+}
+
+/** the export button follows the save's progress without the whole editor drawing again on every tick */
+function MeterExportButton({ meter, busy, ...rest }: { ref: React.Ref<HTMLButtonElement>; open: boolean; onClick(): void; meter: Meter; busy: boolean; done: boolean }) {
+  const p = useSyncExternalStore(meter.subscribe, meter.get, meter.get);
+  return <ExportButton {...rest} progress={busy ? p : null} />;
 }
 
 /** Photos from different folders can share a name; a zip needs each once. */
