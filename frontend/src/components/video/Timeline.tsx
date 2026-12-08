@@ -501,7 +501,7 @@ export default function Timeline({
                 {isVideo && frames.length > 0 ? (
                   <div className="absolute inset-0 flex" style={{ filter: filter === "none" ? undefined : filter }}>
                     {frames.map((f, i) => (
-                      <img key={i} src={f} alt="" className="h-full min-w-0 flex-1 object-cover" draggable={false} />
+                      f ? <img key={i} src={f} alt="" className="h-full min-w-0 flex-1 object-cover" draggable={false} /> : <span key={i} className="h-full min-w-0 flex-1" />
                     ))}
                   </div>
                 ) : !isVideo && waveform ? (

@@ -172,7 +172,7 @@ export function ZoomPanel({ now, duration, source }: { now: number; duration: nu
 
       <Section title="Feel">
         <Dial label="Ease" min={0.2} max={1.5} step={0.05} value={s.zoomEase} reset={0.7} unit=" s" onChange={(v) => set({ zoomEase: v }, "zoom-ease")} />
-        <Switch label="Motion blur" hint="Smears the picture a little while the camera moves fast, like a real lens." checked={s.zoomBlur} onChange={(zoomBlur) => set({ zoomBlur })} />
+        <Switch label="Motion blur" hint="Like a real lens on fast moves." checked={s.zoomBlur} onChange={(zoomBlur) => set({ zoomBlur })} />
       </Section>
 
       <Section title="Highlight the action">
@@ -281,7 +281,6 @@ export function StylePanel() {
         <Dial label="Padding" min={0} max={20} step={0.5} value={s.style.padding} reset={CARD.padding} unit="%" onChange={(padding) => put({ padding }, "pad")} />
         <Dial label="Corners" min={0} max={100} value={s.style.radius} reset={CARD.radius} onChange={(radius) => put({ radius }, "radius")} />
         <Dial label="Shadow" min={0} max={100} value={s.style.shadow} reset={CARD.shadow} onChange={(shadow) => put({ shadow }, "shadow")} />
-        {!shown && <Note>Add padding or pick a shape below to see the background.</Note>}
       </Section>
       <Section title="Shape">
         <div className="grid grid-cols-5 gap-1.5">

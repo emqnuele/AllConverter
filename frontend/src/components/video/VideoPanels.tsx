@@ -1,4 +1,4 @@
-import { Blend, ChevronDown, ChevronUp, Copy, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Heart, ImagePlus, RotateCcw, RotateCw, Scissors, Square, Circle, Star, Trash2, Triangle, Wand2, type LucideIcon } from "lucide-react";
+import { Blend, ChevronDown, ChevronUp, Copy, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Heart, ImagePlus, RotateCcw, RotateCw, Square, Circle, Star, Trash2, Triangle, Wand2, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EQ_PRESETS } from "@/engine/audioFx";
 import { BLEND_MODES, type BlendMode, type ShapeKind } from "@/engine/imageEdit";
@@ -55,7 +55,7 @@ function AnimSection({ anim, x, y, rotate, onChange }: { anim: Anim | undefined;
 
 /* ------------------------------------------------------------------ cut */
 
-export function CutPanel({ now, duration, hasAudio }: { now: number; duration: number; hasAudio: boolean }) {
+export function CutPanel({ duration, hasAudio }: { duration: number; hasAudio: boolean }) {
   const s = useVideoStudio((st) => st.s);
   const isVideo = useVideoStudio((st) => Boolean(st.info?.hasVideo));
   const pool = useVideoStudio((st) => st.pool);
@@ -68,13 +68,10 @@ export function CutPanel({ now, duration, hasAudio }: { now: number; duration: n
   };
   const several = new Set(s.reels.map((r) => r.media)).size > 1;
   const set = useVideoStudio((st) => st.set);
-  const split = useVideoStudio((st) => st.split);
-  const removeSegment = useVideoStudio((st) => st.removeSegment);
   const selected = useVideoStudio((st) => st.selected);
   const select = useVideoStudio((st) => st.select);
   const segs = [...s.segments].sort((a, b) => a.start - b.start);
   const span = spanOf(s);
-  const canSplit = segs.some((g) => now > g.start + 0.05 && now < g.end - 0.05);
   // everything kept is one clip per reel, each running its full length
   const whole = byTape(s.reels).every((r) => segs.some((g) => g.start <= r.at + 0.001 && g.end >= r.at + r.dur - 0.001)) && segs.length === s.reels.length;
   return (
@@ -83,17 +80,9 @@ export function CutPanel({ now, duration, hasAudio }: { now: number; duration: n
         Result <span className="font-semibold text-ink">{clock(span.duration)}</span> of {clock(duration, false)}
         {segs.length > 1 && `, ${segs.length} clips`}
       </p>
-      <div className="mt-2 flex gap-2">
-        <button type="button" disabled={!canSplit} onClick={() => split(now)} className={`${iconBtn} disabled:opacity-40`} title="Split at the playhead (S)">
-          <Scissors className="h-4 w-4" /> Split <kbd className={kbd}>S</kbd>
-        </button>
-        <button type="button" disabled={!selected || segs.length < 2 || !segs.some((g) => g.id === selected)} onClick={() => selected && removeSegment(selected)} className={`${iconBtn} disabled:opacity-40`} title="Delete the selected clip (Delete)">
-          <Trash2 className="h-4 w-4" /> Delete
-        </button>
-      </div>
       {hasAudio && <SmartCut duration={duration} />}
-      <Section title={segs.length > 1 ? `Clips (${segs.length})` : "Clips"}>
-        <ul className="space-y-1" aria-label="Clips in play order">
+      <Section title={segs.length > 1 ? `Clips (${segs.length})` : "Trim"}>
+        <ul className={segs.length > 1 ? "space-y-1" : "hidden"} aria-label="Clips in play order">
           {segs.map((g, i) => (
             <li
               key={g.id}
@@ -146,14 +135,11 @@ export function CutPanel({ now, duration, hasAudio }: { now: number; duration: n
           </button>
         )}
       </Section>
-        <dl className="mt-3 grid grid-cols-[auto_1fr] items-center gap-x-2.5 gap-y-1.5 text-[0.74rem] text-mute">
+        <dl className={`${segs.length > 1 ? "mt-3" : ""} grid grid-cols-[auto_1fr] items-center gap-x-2.5 gap-y-1.5 text-[0.74rem] text-mute`}>
           <dt><kbd className={kbd}>S</kbd></dt><dd>Split at the playhead</dd>
           <dt><kbd className={kbd}>I</kbd> <kbd className={kbd}>O</kbd></dt><dd>Set the clip's start and end</dd>
           <dt><kbd className={kbd}>Del</kbd></dt><dd>Delete the selected clip</dd>
         </dl>
-      {isVideo && segs.length === 1 && s.reels.length === 1 && (
-        <Switch label="Fast cut" hint="No re-encoding, done in seconds, but the cut lands on the nearest key frame. Only when nothing else changes." checked={s.fast} onChange={(fast) => set({ fast })} />
-      )}
     </>
   );
 }
@@ -539,7 +525,7 @@ export function AudioPanel({ isVideo, audioOut, hasAudio }: { isVideo: boolean; 
   if (!hasAudio) return <Note>This video has no sound track.</Note>;
   return (
     <>
-      {isVideo && !audioOut && <Switch label="Mute" hint="Removes the sound track." checked={s.mute} onChange={(mute) => set({ mute })} />}
+      {isVideo && !audioOut && <Switch label="Mute" checked={s.mute} onChange={(mute) => set({ mute })} />}
       <div className={s.mute && !audioOut ? "pointer-events-none opacity-40" : ""}>
         <Section title="Level">
           <Dial label="Volume" min={-20} max={20} step={0.5} value={s.volume} onChange={(volume) => set({ volume }, "volume")} unit=" dB" signed />
@@ -548,7 +534,7 @@ export function AudioPanel({ isVideo, audioOut, hasAudio }: { isVideo: boolean; 
         </Section>
         <EqSection />
         <Section title="Clean up">
-          <Switch label="Remove background noise" hint="An AI model filters out hum, fans, traffic and wind and keeps voices. It runs on your device when you save." checked={s.denoise} onChange={(denoise) => set({ denoise })} />
+          <Switch label="Remove background noise" hint="Filters out hum, fans and wind, keeps voices." checked={s.denoise} onChange={(denoise) => set({ denoise })} />
           {s.denoise && (
             <div className="mt-2 grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Noise removal strength">
               {DENOISE.map((d) => (
@@ -577,7 +563,7 @@ function GreenScreen() {
   const put = (patch: Partial<typeof key>, k?: string) => set((s) => ({ key: { ...s.key, ...patch } }), k ? `key-${k}` : undefined);
   return (
     <Section title="Green screen">
-      <Switch label="Remove a colour" hint="Pick the backdrop colour and what to show instead. Put a picture or a gradient in Overlay below it to replace the scene." checked={key.enabled} onChange={(enabled) => put({ enabled })} />
+      <Switch label="Remove a colour" hint="Makes a backdrop colour see-through." checked={key.enabled} onChange={(enabled) => put({ enabled })} />
       {key.enabled && (
         <>
           <Row label="Key colour">
@@ -823,7 +809,9 @@ export function MotionPanel() {
             </button>
           ))}
         </div>
-        <p className="mt-2 mb-0.5 text-[0.76rem] font-medium text-ink-2">Fine tune</p>
+        {current !== "None" && (
+        <details className="group mt-2">
+        <summary className="cursor-pointer list-none text-[0.76rem] font-medium text-ink-2 hover:text-ink">Fine tune</summary>
         <Dial label="Start zoom" min={1} max={3} step={0.01} value={m.zoomFrom} reset={1} unit="×" onChange={(v) => on({ zoomFrom: v }, "zf")} />
         <Dial label="End zoom" min={1} max={3} step={0.01} value={m.zoomTo} reset={1} unit="×" onChange={(v) => on({ zoomTo: v }, "zt")} />
         <Dial label="Start x" min={-1} max={1} step={0.05} signed value={m.panFromX} onChange={(v) => on({ panFromX: v }, "pfx")} />
@@ -831,6 +819,8 @@ export function MotionPanel() {
         <Dial label="Start y" min={-1} max={1} step={0.05} signed value={m.panFromY} onChange={(v) => on({ panFromY: v }, "pfy")} />
         <Dial label="End y" min={-1} max={1} step={0.05} signed value={m.panToY} onChange={(v) => on({ panToY: v }, "pty")} />
         <Note>Pans need some zoom to have room to move.</Note>
+        </details>
+        )}
       </Section>
       <Section title="Fade the picture">
         <Dial label="From black" min={0} max={5} step={0.1} value={s.vfadeIn} onChange={(v) => set({ vfadeIn: v }, "vfi")} unit=" s" />
@@ -846,6 +836,10 @@ export function TransitionsSection({ clips }: { clips: number }) {
   const set = useVideoStudio((st) => st.set);
   return (
       <Section title="Transitions">
+        {clips < 2 ? (
+          <p className="text-[0.76rem] text-faint">Split the video, or add a clip, to get a cut to transition at.</p>
+        ) : (
+        <>
         <div className="grid grid-cols-2 gap-1.5">
           {DIPS.map((d) => (
             <button key={d.id} type="button" title={d.hint} onClick={() => set({ dip: { ...s.dip, kind: d.id, length: DIP_LENGTH[d.id] ?? s.dip.length } })} className={chip(s.dip.kind === d.id)}>
@@ -876,7 +870,8 @@ export function TransitionsSection({ clips }: { clips: number }) {
             ))}
           </div>
         )}
-        {clips < 2 && <Note>Plays wherever two clips meet.</Note>}
+        </>
+        )}
       </Section>
   );
 }
@@ -910,10 +905,11 @@ export function ClipSpeed() {
   const s = useVideoStudio((st) => st.s);
   const set = useVideoStudio((st) => st.set);
   const selected = useVideoStudio((st) => st.selected);
-  const seg = s.segments.find((g) => g.id === selected);
+  // a lone clip needs no selecting
+  const seg = s.segments.find((g) => g.id === selected) ?? (s.segments.length === 1 ? s.segments[0] : undefined);
   const choices = [0.25, 0.5, 1, 2, 4, 8];
   return (
-    <Section title="Speed of this clip">
+    <Section title={s.segments.length > 1 ? "Speed of this clip" : "Speed"}>
       {!seg ? (
         <p className="text-[0.76rem] text-faint">Select a clip on the timeline first.</p>
       ) : (

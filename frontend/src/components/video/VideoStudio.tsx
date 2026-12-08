@@ -43,6 +43,7 @@ import { CloseButton, EditedDot, QuickStart, SaveButton, ZoomControls } from "..
 import { ChoiceTiles, ExportButton, ExportDone, ExportError, ExportHeading, ExportPrimary, ExportProgress, Popover, type Choice } from "../StudioExport";
 import { scrollArea, useStageZoom } from "../useStageZoom";
 import Segmented from "../ui/Segmented";
+import { Switch } from "../pdf/panels/ui";
 import CropOverlay from "../image/CropOverlay";
 import TextOverlay from "../image/TextOverlay";
 import LayerOverlay from "../image/LayerOverlay";
@@ -1137,12 +1138,12 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
             ) : (
               <>
                 {panelItem.id === "media" && <MediaPanel looks={looks} onAdd={() => joinInput.current?.click()} onRecord={() => setRecording(true)} onPicture={(k) => void placePicture(k, playhead.get())} busy={busy} />}
-                {panelItem.id === "cut" && <AtPlayhead playhead={playhead} media={media}>{(now) => <CutPanel now={now} duration={info.duration} hasAudio={info.hasAudio} />}</AtPlayhead>}
+                {panelItem.id === "cut" && <CutPanel duration={info.duration} hasAudio={info.hasAudio} />}
                 {panelItem.id === "cut" && (
                   <>
                     <ClipSpeed />
                     {isVideo && <TransitionsSection clips={s.segments.length} />}
-                    <SpeedSection />
+                    {s.segments.length > 1 && <SpeedSection />}
                   </>
                 )}
                 {panelItem.id === "zoom" && <AtPlayhead playhead={playhead} media={media}>{(now) => <ZoomPanel now={now} duration={info.duration} source={{ w: vw, h: vh }} />}</AtPlayhead>}
@@ -1185,6 +1186,11 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
             <span className="ml-auto">
               <Segmented value={s.tier} onChange={(v) => set({ tier: v as typeof s.tier })} options={[{ value: "high", label: "High" }, { value: "balanced", label: "Balanced" }, { value: "small", label: "Small" }]} />
             </span>
+          </div>
+        )}
+        {isVideo && !audioOut && s.segments.length === 1 && s.reels.length === 1 && s.format !== "gif" && (
+          <div className="pt-2">
+            <Switch label="Fast save" hint="No re-encoding when only the ends are trimmed; the cut lands on a key frame." checked={s.fast} onChange={(fast) => set({ fast })} />
           </div>
         )}
         {isVideo && !audioOut && s.format !== "gif" && (

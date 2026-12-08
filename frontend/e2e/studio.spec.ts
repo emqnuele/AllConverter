@@ -67,6 +67,8 @@ test("the video editor adds an overlay and a transition and still saves", async 
   await page.goto("/video");
   await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
   await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("s");
   await page.getByRole("button", { name: "Cut", exact: true }).click();
   await page.getByRole("button", { name: "Dip to black" }).click();
   await page.getByRole("button", { name: "Text", exact: true }).click();
