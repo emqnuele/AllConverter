@@ -660,8 +660,11 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
       <input ref={screenInput} type="file" accept="image/*,video/*,.heic,.heif" multiple hidden onChange={(e) => (e.target.files && void importFiles([...e.target.files]), (e.target.value = ""))} />
       <input ref={bgInput} type="file" accept="image/*,video/*,.heic,.heif" hidden onChange={(e) => (e.target.files && void importFiles([...e.target.files], "bg"), (e.target.value = ""))} />
 
-      <header className="grid grid-cols-[1fr_auto] items-center gap-2 border-b border-line px-3 py-2 sm:px-4 lg:grid-cols-[1fr_auto_1fr]">
-        <div className="flex items-center gap-1">
+      <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-line px-3 py-2 sm:px-4 lg:grid-cols-[1fr_auto_1fr]">
+        <div className="scrollbar-none flex min-w-0 items-center gap-0.5 max-sm:overflow-x-auto sm:gap-1">
+          {/* a saved project reopens on every visit, so a phone needs this way out too */}
+          <CloseButton dirty={canUndo} onClose={startOver} className={barBtn} />
+          <span className="mx-1 hidden h-5 w-px shrink-0 bg-line sm:block" />
           <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
             <Undo2 className="h-4 w-4" />
           </button>
@@ -669,14 +672,15 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
             <Redo2 className="h-4 w-4" />
           </button>
           <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
-          <ZoomControls zoom={stageZoom} className={barBtn} compact />
+          {/* phones pinch to zoom, and the bar needs the room for export */}
+          <span className="hidden sm:contents">
+            <ZoomControls zoom={stageZoom} className={barBtn} compact />
+          </span>
           <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
           <button type="button" onClick={() => screenInput.current?.click()} aria-label="Add media" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
             <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add media</span>
           </button>
           <SaveButton kind="mockup" className={barBtn} />
-          {/* a saved project reopens on every visit, so a phone needs this way out too */}
-          <CloseButton dirty={canUndo} onClose={startOver} className={barBtn} />
         </div>
 
         {/* the slides sit in the middle of the bar, like pages in a document */}

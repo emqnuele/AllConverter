@@ -707,8 +707,10 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
       aria-label="Image editor"
     >
       {pickFiles}
-      <header className="grid grid-cols-[1fr_auto] items-center gap-2 border-b border-line px-3 py-2 sm:px-4 lg:grid-cols-[1fr_auto_1fr]">
-        <div className="flex min-w-0 items-center gap-1">
+      <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-line px-3 py-2 sm:px-4 lg:grid-cols-[1fr_auto_1fr]">
+        <div className="scrollbar-none flex min-w-0 items-center gap-0.5 max-sm:overflow-x-auto sm:gap-1">
+          <CloseButton dirty={canUndo} onClose={() => (clear(), setResult(null), setError(null))} className={barBtn} />
+          <span className="mx-1 hidden h-5 w-px shrink-0 bg-line sm:block" />
           <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
             <Undo2 className="h-4 w-4" />
           </button>
@@ -725,7 +727,6 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add</span>
           </button>
           <SaveButton kind="image" className={barBtn} />
-          <CloseButton dirty={canUndo} onClose={() => (clear(), setResult(null), setError(null))} className={barBtn} />
         </div>
 
         <p className="order-last col-span-2 min-w-0 truncate text-center text-[0.82rem] font-medium text-ink-2 lg:order-none lg:col-span-1 lg:max-w-[28rem]">
