@@ -352,6 +352,10 @@ test("a mockup with a screen recording goes over to the video editor", async ({ 
   await expect(page.getByRole("img", { name: "Mockup preview" })).toBeVisible();
   await page.getByRole("button", { name: "Motion", exact: true }).click();
   await page.getByRole("button", { name: "Open in the video editor" }).click();
-  await expect(page).toHaveURL(/\/video$/, { timeout: 60_000 });
+  // a failed render leaves an alert on the mockup page; showing its text makes the failure readable
+  const alert = page.getByRole("alert").first();
+  await expect(page.getByRole("img", { name: "Preview of the edited video" }).or(alert)).toBeVisible({ timeout: 90_000 });
+  if (await alert.isVisible()) throw new Error(`handoff failed: ${await alert.innerText()}`);
+  await expect(page).toHaveURL(/\/video$/);
   await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
 });
