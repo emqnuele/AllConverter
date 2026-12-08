@@ -680,7 +680,6 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={() => screenInput.current?.click()} aria-label="Add media" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
             <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add media</span>
           </button>
-          <SaveButton kind="mockup" className={barBtn} />
         </div>
 
         {/* the slides sit in the middle of the bar, like pages in a document */}
@@ -731,6 +730,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
             {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
             <span className="hidden xl:inline">{playing ? "Pause" : "Play"}</span>
           </button>
+          <SaveButton kind="mockup" className={barBtn} />
           <button
             ref={exportBtn}
             type="button"

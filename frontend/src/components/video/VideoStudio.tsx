@@ -916,7 +916,6 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={() => fileInput.current?.click()} aria-label="Replace" title="Open another file instead of this one" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
             <FolderOpen className="h-4 w-4" /> <span className="hidden sm:inline">Replace</span>
           </button>
-          <SaveButton kind="video" className={barBtn} />
         </div>
 
         <p className="order-last col-span-2 min-w-0 truncate text-center text-[0.82rem] font-medium text-ink lg:order-none lg:col-span-1 lg:max-w-[28rem]">
@@ -932,6 +931,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
         <div className="flex items-center justify-end gap-0.5 sm:gap-1.5">
           {info && (
             <>
+              <SaveButton kind="video" className={barBtn} />
               <ExportButton ref={exportBtn} open={exportOpen} onClick={() => setExportOpen(!exportOpen)} progress={busy ? progress : null} done={Boolean(out)} />
               <Popover open={exportOpen} onClose={() => setExportOpen(false)} anchor={exportBtn} place="below" className="w-[min(21rem,calc(100vw-1.5rem))] overflow-y-auto! p-3.5">
                 {exportBody()}

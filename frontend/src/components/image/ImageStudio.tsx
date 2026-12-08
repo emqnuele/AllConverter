@@ -726,7 +726,6 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={() => fileInput.current?.click()} aria-label="Add more images" title="Add more images" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
             <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add</span>
           </button>
-          <SaveButton kind="image" className={barBtn} />
         </div>
 
         <p className="order-last col-span-2 min-w-0 truncate text-center text-[0.82rem] font-medium text-ink-2 lg:order-none lg:col-span-1 lg:max-w-[28rem]">
@@ -753,6 +752,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
           >
             <Eye className="h-4 w-4" /> <span className="hidden xl:inline">Compare</span>
           </button>
+          <SaveButton kind="image" className={barBtn} />
           <MeterExportButton ref={exportBtn} open={exportOpen} onClick={() => setExportOpen(!exportOpen)} meter={meter} busy={Boolean(busy)} done={Boolean(result)} />
           <Popover open={exportOpen} onClose={() => setExportOpen(false)} anchor={exportBtn} place="below" className="w-[min(21rem,calc(100vw-1.5rem))] overflow-y-auto! p-3.5">
             {exportBody()}
