@@ -771,17 +771,17 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     };
   }, [file]);
 
-  const composeFor = (): ComposeSpec | null => {
+  const composeFor = (always = false): ComposeSpec | null => {
     const layers = s.layers.filter((l) => l.visible);
     const smart = s.zooms.length > 0 || s.style.padding > 0 || (s.highlight.kind !== "none" && Boolean(track));
     const moved = smart || s.rotate || s.flipH || s.flipV || s.crop || s.aspect || !isNeutralLook(s.look) || s.texts.length || layers.length || !isNoMotion(s.motion) || s.key.enabled || s.dip.kind !== "none" || s.effects.length || s.vfadeIn || s.vfadeOut;
-    return moved
+    // several files are always drawn into one frame, so they need the picture built even when nothing else changed
+    return moved || always
       ? { rotate: s.rotate, flipH: s.flipH, flipV: s.flipV, crop: s.crop, aspect: s.aspect, fill: s.fill, shader: s.shader, look: s.look, texts: s.texts, layers, motion: s.motion, key: s.key, dip: s.dip, effects: s.effects, style: s.style, zooms: s.zooms, zoomEase: s.zoomEase, zoomBlur: s.zoomBlur, track, highlight: s.highlight }
       : null;
   };
 
   const joinInput = useRef<HTMLInputElement>(null);
-  /** Pictures go over the video at the playhead, as overlays. */
   /** Puts a picture from the pool on the graphics track, starting at a moment. */
   const placePicture = async (asset: string, from: number) => {
     const st = useVideoStudio.getState();
@@ -873,7 +873,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
           : await pools.media.run((api) =>
               api.editTape(
                 Object.fromEntries(pool.filter((m) => used.has(m.id)).map((m) => [m.id, m.file])),
-                { ...plan, reels: s.reels, frame: isVideo && info.width && info.height ? { w: info.width, h: info.height } : null },
+                { ...plan, compose: isVideo ? composeFor(true) : null, reels: s.reels, frame: isVideo && info.width && info.height ? { w: info.width, h: info.height } : null },
                 onProgress,
                 tabFolder(),
               ),

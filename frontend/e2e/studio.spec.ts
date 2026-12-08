@@ -71,9 +71,9 @@ test("the video editor adds an overlay and a transition and still saves", async 
   await page.getByRole("button", { name: "Dip to black" }).click();
   await page.getByRole("button", { name: "Text", exact: true }).click();
   await page.getByRole("button", { name: "Add ellipse" }).click();
-  await page.locator("input[multiple]").setInputFiles(join(WORK, "frame-1.png"));
-  await page.getByRole("button", { name: "Add frame-1.png at the playhead" }).click();
-  await expect(page.getByLabel("Graphics").getByText("frame-1")).toBeVisible();
+  await page.locator("input[multiple]").setInputFiles(join(FIXTURES, "astronaut.jpg"));
+  await page.getByRole("button", { name: "Add astronaut.jpg at the playhead" }).click();
+  await expect(page.getByLabel("Graphics").getByText("astronaut")).toBeVisible();
   await pickFormat(page, "WEBM");
   const out = await save(page, "Save video", "studio");
   const dur = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).toString());
