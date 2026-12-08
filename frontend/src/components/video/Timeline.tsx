@@ -434,14 +434,14 @@ export default function Timeline({
                   return (
                     <div
                       key={fx.id}
-                      onPointerDown={(e) => (setTool("fx"), down("text-move", fx.id, fx.from, fx.to)(e))}
+                      onPointerDown={(e) => (setTool("colour"), down("text-move", fx.id, fx.from, fx.to)(e))}
                       className={`absolute inset-y-0.5 z-10 flex cursor-grab items-center overflow-hidden rounded-md px-2.5 text-[0.7rem] font-semibold whitespace-nowrap ${on ? "bg-violet-500 text-white" : "bg-violet-500/20 text-violet-600 ring-1 ring-violet-500/35 ring-inset hover:bg-violet-500/30 dark:text-violet-300"}`}
                       style={{ left: pct(fx.from), width: `calc(${pct(fx.to)} - ${pct(fx.from)})` }}
                       title={`${fxLabel(fx)}: ${clock(fx.from)} to ${clock(fx.to)}`}
                     >
                       <span className="truncate">{fxLabel(fx)}</span>
-                      <span onPointerDown={(e) => (setTool("fx"), down("text-start", fx.id, fx.from, fx.to)(e))} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" />
-                      <span onPointerDown={(e) => (setTool("fx"), down("text-end", fx.id, fx.from, fx.to)(e))} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" />
+                      <span onPointerDown={(e) => (setTool("colour"), down("text-start", fx.id, fx.from, fx.to)(e))} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" />
+                      <span onPointerDown={(e) => (setTool("colour"), down("text-end", fx.id, fx.from, fx.to)(e))} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" />
                     </div>
                   );
                 })}

@@ -253,41 +253,7 @@ export function FramePanel({ ratio, setRatio, mode, setMode, turnedRatio }: { ra
 
 /* ------------------------------------------------------------------ resize */
 
-const HEIGHTS = [2160, 1440, 1080, 720, 480, 360, 240];
-
-export function ResizePanel({ outW, outH, fullH }: { outW: number; outH: number; fullH: number }) {
-  const s = useVideoStudio((st) => st.s);
-  const set = useVideoStudio((st) => st.set);
-  return (
-    <>
-      <Section title="Resolution">
-        <div className="grid grid-cols-2 gap-1.5">
-          <button type="button" onClick={() => set({ height: null })} className={chip(!s.height)}>
-            Original
-          </button>
-          {HEIGHTS.filter((h) => h < fullH).map((h) => (
-            <button key={h} type="button" onClick={() => set({ height: h })} className={chip(s.height === h)}>
-              {h >= 2160 ? "4K" : `${h}p`}
-            </button>
-          ))}
-        </div>
-        <p className="tabular mt-2 text-[0.76rem] text-mute">
-          The result is {outW} × {outH} pixels.
-        </p>
-      </Section>
-      <Section title="Frame rate">
-        <div className="grid grid-cols-4 gap-1.5">
-          {[null, 60, 30, 24].map((f) => (
-            <button key={f ?? "o"} type="button" onClick={() => set({ fps: f })} className={chip(s.fps === f)}>
-              {f ? `${f}` : "Same"}
-            </button>
-          ))}
-        </div>
-      </Section>
-      <Note>Fewer pixels and frames make a much smaller file. 720p at 30 frames is plenty for phones and chats.</Note>
-    </>
-  );
-}
+export const HEIGHTS = [2160, 1440, 1080, 720, 480, 360, 240];
 
 /* ------------------------------------------------------------------ colour */
 
@@ -541,25 +507,21 @@ function LayersLink() {
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 4, 8];
 
-export function SpeedPanel() {
+/** One speed for the whole edit, on top of any clip's own. */
+export function SpeedSection() {
   const s = useVideoStudio((st) => st.s);
   const set = useVideoStudio((st) => st.set);
-  const span = spanOf(s);
   return (
-    <>
-      <div className="grid grid-cols-3 gap-1.5 pt-1">
+    <Section title="Speed of everything">
+      <div className="grid grid-cols-3 gap-1.5">
         {SPEEDS.map((v) => (
           <button key={v} type="button" onClick={() => set({ speed: v })} className={chip(s.speed === v)}>
             {v}×{v === 1 ? " normal" : ""}
           </button>
         ))}
       </div>
-      <ClipSpeed />
-      <p className="tabular mt-3 text-[0.84rem] text-ink-2">
-        The result lasts <span className="font-semibold text-ink">{clock(span.duration)}</span>.
-      </p>
       <Note>The sound speeds up or slows down with the picture and its pitch follows, like a tape. Mute it in Sound for a silent timelapse.</Note>
-    </>
+    </Section>
   );
 }
 
@@ -849,7 +811,7 @@ const DIPS: { id: DipKind; label: string; hint: string }[] = [
 /** sensible lengths when a transition is picked, so a flash stays a flash */
 const DIP_LENGTH: Partial<Record<DipKind, number>> = { flash: 0.25, wipe: 0.8, defocus: 0.8, hitchcock: 1.2, black: 0.5, white: 0.5 };
 
-export function MotionPanel({ clips }: { clips: number }) {
+export function MotionPanel() {
   const s = useVideoStudio((st) => st.s);
   const set = useVideoStudio((st) => st.set);
   const m = s.motion;
@@ -874,6 +836,19 @@ export function MotionPanel({ clips }: { clips: number }) {
         <Dial label="End y" min={-1} max={1} step={0.05} signed value={m.panToY} onChange={(v) => on({ panToY: v }, "pty")} />
         <Note>The picture slowly zooms and slides over the whole video, easing in and out. Zoom is needed for a pan to have room to move.</Note>
       </Section>
+      <Section title="Fade the picture">
+        <Dial label="From black" min={0} max={5} step={0.1} value={s.vfadeIn} onChange={(v) => set({ vfadeIn: v }, "vfi")} unit=" s" />
+        <Dial label="To black" min={0} max={5} step={0.1} value={s.vfadeOut} onChange={(v) => set({ vfadeOut: v }, "vfo")} unit=" s" />
+      </Section>
+    </>
+  );
+}
+
+/** What plays where one clip meets the next. */
+export function TransitionsSection({ clips }: { clips: number }) {
+  const s = useVideoStudio((st) => st.s);
+  const set = useVideoStudio((st) => st.set);
+  return (
       <Section title="Transitions">
         <div className="grid grid-cols-2 gap-1.5">
           {DIPS.map((d) => (
@@ -905,13 +880,8 @@ export function MotionPanel({ clips }: { clips: number }) {
             ))}
           </div>
         )}
-        <Note>{clips > 1 ? `Applied at each of the ${clips - 1} cut${clips > 2 ? "s" : ""} between your clips. Press R by a cut to watch two seconds either side of it.` : "Split the video into clips on the Cut tab and the transition plays at every cut."}</Note>
+        <Note>{clips > 1 ? `Applied at each of the ${clips - 1} cut${clips > 2 ? "s" : ""} between your clips. Press R by a cut to watch two seconds either side of it.` : "Split the video into clips and the transition plays at every cut."}</Note>
       </Section>
-      <Section title="Fade the picture">
-        <Dial label="From black" min={0} max={5} step={0.1} value={s.vfadeIn} onChange={(v) => set({ vfadeIn: v }, "vfi")} unit=" s" />
-        <Dial label="To black" min={0} max={5} step={0.1} value={s.vfadeOut} onChange={(v) => set({ vfadeOut: v }, "vfo")} unit=" s" />
-      </Section>
-    </>
   );
 }
 
@@ -948,7 +918,7 @@ export function ClipSpeed() {
   const seg = s.segments.find((g) => g.id === selected);
   const choices = [0.25, 0.5, 1, 2, 4, 8];
   return (
-    <Section title="This clip">
+    <Section title="Speed of this clip">
       {!seg ? (
         <Note>Select a clip on the timeline to give it its own speed: slow motion for one moment, fast forward through another.</Note>
       ) : (

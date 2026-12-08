@@ -67,7 +67,7 @@ test("the video editor adds an overlay and a transition and still saves", async 
   await page.goto("/video");
   await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
   await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
-  await page.getByRole("button", { name: "Motion", exact: true }).click();
+  await page.getByRole("button", { name: "Cut", exact: true }).click();
   await page.getByRole("button", { name: "Dip to black" }).click();
   await page.getByRole("button", { name: "Text", exact: true }).click();
   await page.getByRole("button", { name: "Add ellipse" }).click();
@@ -84,7 +84,7 @@ test("the video editor recolours a stretch with a palette, pastes it again and s
   await page.goto("/video");
   await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
   await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
-  await page.getByRole("button", { name: "Effects", exact: true }).click();
+  await page.getByRole("button", { name: "Colour", exact: true }).click();
   await page.getByRole("button", { name: /Pocket green/ }).click();
   await expect(page.getByTitle("Open it to change it")).toHaveText("Pocket green");
   // copy the selected effect and paste it a second later
@@ -94,7 +94,7 @@ test("the video editor recolours a stretch with a palette, pastes it again and s
   await expect(page.getByTitle(/^Pocket green:/)).toHaveCount(2);
   await page.keyboard.press("Shift+ArrowRight");
   await page.keyboard.press("s");
-  await page.getByRole("button", { name: "Motion", exact: true }).click();
+  await page.getByRole("button", { name: "Cut", exact: true }).click();
   await page.getByRole("button", { name: "Hitchcock" }).click();
   await pickFormat(page, "WEBM");
   const out = await save(page, "Save video", "palette");

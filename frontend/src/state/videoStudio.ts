@@ -219,10 +219,10 @@ export function toolForPage(tool: VideoToolId | null): VideoTool {
     case "resize":
       return "frame";
     case "trim":
+    case "speed":
       return "cut";
     case "colour":
     case "text":
-    case "speed":
     case "audio":
     case "zoom":
     case "style":

@@ -7,7 +7,6 @@ import {
   FolderOpen,
   ChevronLeft,
   Focus,
-  Gauge,
   History,
   Keyboard,
   Layers as LayersIcon,
@@ -19,7 +18,6 @@ import {
   Scissors,
   SkipBack,
   SkipForward,
-  Sparkles,
   SunMedium,
   Video,
   X,
@@ -51,7 +49,7 @@ import LayerOverlay from "../image/LayerOverlay";
 import { newText } from "../image/ImagePanels";
 import StudioDropZone from "../StudioDropZone";
 import Timeline from "./Timeline";
-import { AudioPanel, ColourPanel, CutPanel, FramePanel, MotionPanel, ResizePanel, SpeedPanel, VideoLayersPanel, VideoTextPanel, type FrameMode } from "./VideoPanels";
+import { AudioPanel, ClipSpeed, ColourPanel, CutPanel, FramePanel, HEIGHTS, MotionPanel, SpeedSection, TransitionsSection, VideoLayersPanel, VideoTextPanel, type FrameMode } from "./VideoPanels";
 import { StylePanel, ZoomPanel } from "./SmartPanels";
 import ZoomOverlay from "./ZoomOverlay";
 import { EffectsPanel } from "./EffectsPanel";
@@ -79,18 +77,16 @@ const RAIL: RailItem[][] = [
   [
     { id: "media", label: "Media", title: "Media", icon: FolderOpen, video: false },
     { id: "cut", label: "Cut", title: "Cut and trim", icon: Scissors, video: false },
-    { id: "speed", label: "Speed", title: "Speed", icon: Gauge, video: false },
     { id: "audio", label: "Sound", title: "Sound", icon: Volume2, video: false },
   ],
   // what goes on top of the clips and between them, as in an editor's titles and transitions
   [
     { id: "text", label: "Text", title: "Text and graphics", icon: Type, video: true },
-    { id: "motion", label: "Motion", title: "Camera move and transitions", icon: Move3d, video: true },
+    { id: "motion", label: "Motion", title: "Camera move and fades", icon: Move3d, video: true },
   ],
   [
     { id: "frame", label: "Frame", title: "Crop, shape and size", icon: Crop, video: true },
-    { id: "colour", label: "Colour", title: "Looks and colour", icon: SunMedium, video: true },
-    { id: "fx", label: "Effects", title: "Effects on a stretch", icon: Sparkles, video: true },
+    { id: "colour", label: "Colour", title: "Colour and effects", icon: SunMedium, video: true },
   ],
   [
     { id: "zoom", label: "Zoom", title: "Auto zoom and highlight", icon: Focus, video: true },
@@ -101,7 +97,7 @@ const RAIL_FLAT = RAIL.flat();
 /** an overlay's settings open from the timeline or the text panel, under the text tool, not as a tool of their own */
 const OVERLAY: RailItem = { id: "layers", label: "Text", title: "Overlay", icon: LayersIcon, video: true };
 /** the tools people open the editor for most, offered before there is a video */
-const QUICK: VideoTool[] = ["cut", "zoom", "text", "frame", "speed", "audio"];
+const QUICK: VideoTool[] = ["cut", "zoom", "text", "frame", "colour", "audio"];
 
 /** The tools that hold a change, so the rail can mark them. */
 function editedTools(s: VideoSettings, duration: number): Set<VideoTool> {
@@ -109,17 +105,18 @@ function editedTools(s: VideoSettings, duration: number): Set<VideoTool> {
   // clips that each run their file's whole length are not a cut
   const whole = s.segments.length === s.reels.length && s.reels.every((r) => s.segments.some((g) => g.start <= r.at + 0.05 && g.end >= Math.min(duration, r.at + r.dur) - 0.05));
   if (!whole) on.add("cut");
-  if (s.speed !== 1 || s.segments.some((x) => x.speed && x.speed !== 1)) on.add("speed");
+  if (s.speed !== 1 || s.segments.some((x) => x.speed && x.speed !== 1)) on.add("cut");
   if (s.mute || s.volume || s.fadeIn || s.fadeOut || s.denoise || !isFlatEq(s.eq)) on.add("audio");
   if (s.zooms.length || s.highlight.kind !== "none") on.add("zoom");
   if (JSON.stringify(s.style) !== JSON.stringify(NO_STYLE)) on.add("style");
   if (s.rotate || s.flipH || s.flipV || s.crop || s.aspect) on.add("frame");
   if (s.height !== null || s.fps !== null) on.add("frame");
   if (!isNeutralLook(s.look) || s.key.enabled) on.add("colour");
-  if (s.effects.length) on.add("fx");
+  if (s.effects.length) on.add("colour");
   if (s.texts.length) on.add("text");
   if (s.layers.length) on.add("text");
-  if (!isNoMotion(s.motion) || s.dip.kind !== "none" || s.vfadeIn || s.vfadeOut) on.add("motion");
+  if (s.dip.kind !== "none") on.add("cut");
+  if (!isNoMotion(s.motion) || s.vfadeIn || s.vfadeOut) on.add("motion");
   return on;
 }
 
@@ -251,7 +248,7 @@ function ActiveEdits({ playhead }: { playhead: Clock }) {
   const set = useVideoStudio((st) => st.set);
   const inside = <T extends { from: number; to: number }>(x: T) => now >= x.from && now < x.to;
   const items: { id: string; label: string; tool: VideoTool; remove(): void }[] = [
-    ...s.effects.filter(inside).map((e) => ({ id: e.id, label: fxLabel(e), tool: "fx" as const, remove: () => set((st) => ({ effects: st.effects.filter((x) => x.id !== e.id) })) })),
+    ...s.effects.filter(inside).map((e) => ({ id: e.id, label: fxLabel(e), tool: "colour" as const, remove: () => set((st) => ({ effects: st.effects.filter((x) => x.id !== e.id) })) })),
     ...s.zooms.filter(inside).map((z) => ({ id: z.id, label: `Zoom ${z.scale}×`, tool: "zoom" as const, remove: () => set((st) => ({ zooms: st.zooms.filter((x) => x.id !== z.id) })) })),
     ...s.texts.filter(inside).map((t) => ({ id: t.id, label: `“${(t.text || "Text").slice(0, 18)}${t.text.length > 18 ? "…" : ""}”`, tool: "text" as const, remove: () => set((st) => ({ texts: st.texts.filter((x) => x.id !== t.id) })) })),
     ...s.layers.filter(inside).map((l) => ({ id: l.id, label: l.name, tool: "layers" as const, remove: () => set((st) => ({ layers: st.layers.filter((x) => x.id !== l.id) })) })),
@@ -261,7 +258,7 @@ function ActiveEdits({ playhead }: { playhead: Clock }) {
   return (
     <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex flex-wrap gap-1.5" aria-label="Edits at the playhead">
       {clip && (
-        <button type="button" onClick={() => (select(clip.id), setTool("speed"))} className="press pointer-events-auto rounded-full bg-black/65 px-2.5 py-1 text-[0.72rem] font-semibold text-white backdrop-blur hover:bg-black/80">
+        <button type="button" onClick={() => (select(clip.id), setTool("cut"))} className="press pointer-events-auto rounded-full bg-black/65 px-2.5 py-1 text-[0.72rem] font-semibold text-white backdrop-blur hover:bg-black/80">
           Speed {clip.speed}×
         </button>
       )}
@@ -685,7 +682,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
         const clip = useVideoStudio.getState().clipboard;
         if (clip && useVideoStudio.getState().paste(playhead.get(), info.duration)) {
           e.preventDefault();
-          setTool(clip.kind === "texts" ? "text" : clip.kind === "effects" ? "fx" : clip.kind === "zooms" ? "zoom" : "layers");
+          setTool(clip.kind === "texts" ? "text" : clip.kind === "effects" ? "colour" : clip.kind === "zooms" ? "zoom" : "layers");
         }
         return;
       }
@@ -1141,16 +1138,21 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
               <>
                 {panelItem.id === "media" && <MediaPanel looks={looks} onAdd={() => joinInput.current?.click()} onRecord={() => setRecording(true)} onPicture={(k) => void placePicture(k, playhead.get())} busy={busy} />}
                 {panelItem.id === "cut" && <AtPlayhead playhead={playhead} media={media}>{(now) => <CutPanel now={now} duration={info.duration} hasAudio={info.hasAudio} />}</AtPlayhead>}
+                {panelItem.id === "cut" && (
+                  <>
+                    <ClipSpeed />
+                    {isVideo && <TransitionsSection clips={s.segments.length} />}
+                    <SpeedSection />
+                  </>
+                )}
                 {panelItem.id === "zoom" && <AtPlayhead playhead={playhead} media={media}>{(now) => <ZoomPanel now={now} duration={info.duration} source={{ w: vw, h: vh }} />}</AtPlayhead>}
                 {panelItem.id === "style" && <StylePanel />}
                 {panelItem.id === "frame" && <FramePanel ratio={s.aspect ?? ratio} setRatio={setRatio} mode={s.aspect ? "fit" : frameMode} setMode={setFrameMode} turnedRatio={turnedRatio} />}
-                {panelItem.id === "frame" && <ResizePanel outW={final.outW} outH={final.outH} fullH={layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, null).outH} />}
                 {panelItem.id === "colour" && <ColourPanel frame={frames[Math.floor(frames.length / 3)]} />}
-                {panelItem.id === "fx" && <AtPlayhead playhead={playhead} media={media}>{(now) => <EffectsPanel now={now} duration={info.duration} />}</AtPlayhead>}
+                {panelItem.id === "colour" && <AtPlayhead playhead={playhead} media={media}>{(now) => <EffectsPanel now={now} duration={info.duration} />}</AtPlayhead>}
                 {panelItem.id === "text" && <AtPlayhead playhead={playhead} media={media}>{(now) => <VideoTextPanel now={now} duration={info.duration} />}</AtPlayhead>}
                 {panelItem.id === "layers" && <AtPlayhead playhead={playhead} media={media}>{(now) => <VideoLayersPanel now={now} duration={info.duration} />}</AtPlayhead>}
-                {panelItem.id === "motion" && <MotionPanel clips={s.segments.length} />}
-                {panelItem.id === "speed" && <SpeedPanel />}
+                {panelItem.id === "motion" && <MotionPanel />}
                 {panelItem.id === "audio" && <AudioPanel isVideo={isVideo} audioOut={audioOut} hasAudio={info.hasAudio} />}
               </>
             )}
@@ -1184,6 +1186,27 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
               <Segmented value={s.tier} onChange={(v) => set({ tier: v as typeof s.tier })} options={[{ value: "high", label: "High" }, { value: "balanced", label: "Balanced" }, { value: "small", label: "Small" }]} />
             </span>
           </div>
+        )}
+        {isVideo && !audioOut && s.format !== "gif" && (
+          <>
+            <div className="flex items-center gap-2 pt-3.5">
+              <span className="text-[0.76rem] font-semibold text-ink">Size</span>
+              <select aria-label="Resolution" value={s.height ?? ""} onChange={(e) => set({ height: e.target.value ? Number(e.target.value) : null })} className="ml-auto h-8 rounded-lg bg-sunken px-2 text-[0.76rem] font-medium text-ink-2">
+                <option value="">Original</option>
+                {HEIGHTS.filter((h) => h < layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, null).outH).map((h) => (
+                  <option key={h} value={h}>
+                    {h >= 2160 ? "4K" : `${h}p`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-2 pt-2">
+              <span className="text-[0.76rem] font-semibold text-ink">Frame rate</span>
+              <span className="ml-auto">
+                <Segmented value={String(s.fps ?? "same")} onChange={(v) => set({ fps: v === "same" ? null : Number(v) })} options={[{ value: "same", label: "Same" }, { value: "60", label: "60" }, { value: "30", label: "30" }, { value: "24", label: "24" }]} />
+              </span>
+            </div>
+          </>
         )}
         <p className="tabular pt-2.5 text-[0.72rem] text-faint">
           {clock(span.duration)}
