@@ -506,7 +506,20 @@ export function VideoTextPanel({ now, duration }: { now: number; duration: numbe
         </>
       )}
     />
+    <AddGraphics now={now} duration={duration} />
+    <LayersLink />
     </>
+  );
+}
+
+function LayersLink() {
+  const n = useVideoStudio((st) => st.s.layers.length);
+  const setTool = useVideoStudio((st) => st.setTool);
+  if (!n) return null;
+  return (
+    <button type="button" onClick={() => setTool("layers")} className={`${linkBtn} -mt-2 px-4`}>
+      Edit {n === 1 ? "the overlay" : `all ${n} overlays`}
+    </button>
   );
 }
 
@@ -631,29 +644,19 @@ const SHAPE_BUTTONS: { id: ShapeKind; label: string; icon: LucideIcon }[] = [
   { id: "heart", label: "Heart", icon: Heart },
 ];
 
-export function VideoLayersPanel({ now, duration }: { now: number; duration: number }) {
-  const layers = useVideoStudio((st) => st.s.layers);
+/** Logos, gradients and shapes laid over the picture; adding one opens it for editing. */
+export function AddGraphics({ now, duration }: { now: number; duration: number }) {
   const set = useVideoStudio((st) => st.set);
-  const selected = useVideoStudio((st) => st.selected);
   const select = useVideoStudio((st) => st.select);
+  const setTool = useVideoStudio((st) => st.setTool);
   const addAsset = useVideoStudio((st) => st.addAsset);
   const picker = useRef<HTMLInputElement>(null);
-  const cur = layers.find((l) => l.id === selected) ?? null;
-  const update = (patch: Partial<VideoLayer>, key?: string) => cur && set((st) => ({ layers: st.layers.map((l) => (l.id === cur.id ? { ...l, ...patch } : l)) }), key ? `vlayer-${cur.id}-${key}` : undefined);
   const timing = () => ({ from: now, to: Math.min(duration, now + Math.max(2, duration / 4)) });
   const add = (l: VideoLayer) => {
     set((st) => ({ layers: [...st.layers, l] }));
     select(l.id);
+    setTool("layers");
   };
-  const move = (id: string, dir: -1 | 1) =>
-    set((st) => {
-      const i = st.layers.findIndex((l) => l.id === id);
-      const j = i + dir;
-      if (i < 0 || j < 0 || j >= st.layers.length) return {};
-      const next = [...st.layers];
-      [next[i], next[j]] = [next[j]!, next[i]!];
-      return { layers: next };
-    });
   const addImage = async (file: File) => {
     let bmp: ImageBitmap;
     try {
@@ -669,7 +672,7 @@ export function VideoLayersPanel({ now, duration }: { now: number; duration: num
   return (
     <>
       <input ref={picker} type="file" accept="image/*" hidden onChange={(e) => (e.target.files?.[0] && void addImage(e.target.files[0]), (e.target.value = ""))} />
-      <Section title="Add">
+      <Section title="Graphics">
         <div className="flex gap-2">
           <button type="button" className={btn} onClick={() => picker.current?.click()}>
             <ImagePlus className="h-4 w-4" /> Logo or image
@@ -687,6 +690,34 @@ export function VideoLayersPanel({ now, duration }: { now: number; duration: num
         </div>
         <Note>Overlays show for a stretch of the video. Drag their bar on the timeline to time them, and drag them on the picture to place them.</Note>
       </Section>
+    </>
+  );
+}
+
+export function VideoLayersPanel({ now, duration }: { now: number; duration: number }) {
+  const layers = useVideoStudio((st) => st.s.layers);
+  const set = useVideoStudio((st) => st.set);
+  const selected = useVideoStudio((st) => st.selected);
+  const select = useVideoStudio((st) => st.select);
+  const cur = layers.find((l) => l.id === selected) ?? null;
+  const update = (patch: Partial<VideoLayer>, key?: string) => cur && set((st) => ({ layers: st.layers.map((l) => (l.id === cur.id ? { ...l, ...patch } : l)) }), key ? `vlayer-${cur.id}-${key}` : undefined);
+  const btn = "press flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sunken text-[0.78rem] font-medium text-ink-2 hover:text-ink";
+  const add = (l: VideoLayer) => {
+    set((st) => ({ layers: [...st.layers, l] }));
+    select(l.id);
+  };
+  const move = (id: string, dir: -1 | 1) =>
+    set((st) => {
+      const i = st.layers.findIndex((l) => l.id === id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= st.layers.length) return {};
+      const next = [...st.layers];
+      [next[i], next[j]] = [next[j]!, next[i]!];
+      return { layers: next };
+    });
+  return (
+    <>
+      <AddGraphics now={now} duration={duration} />
       <Section title={`Overlays${layers.length ? ` (${layers.length})` : ""}`}>
         {!layers.length ? (
           <Note>Nothing yet.</Note>
