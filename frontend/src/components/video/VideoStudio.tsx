@@ -3,7 +3,6 @@ import {
   AudioLines,
   Camera,
   Crop,
-  FolderOpen,
   Film,
   Focus,
   Gauge,
@@ -909,13 +908,6 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
           </span>
             </>
           )}
-          <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
-          <button type="button" onClick={() => setRecording(true)} disabled={busy} aria-label="Record" title="Record a clip with your screen or camera" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
-            <Video className="h-4 w-4" /> <span className="hidden sm:inline">Record</span>
-          </button>
-          <button type="button" onClick={() => fileInput.current?.click()} aria-label="Replace" title="Open another file instead of this one" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
-            <FolderOpen className="h-4 w-4" /> <span className="hidden sm:inline">Replace</span>
-          </button>
         </div>
 
         <p className="order-last col-span-2 min-w-0 truncate text-center text-[0.82rem] font-medium text-ink lg:order-none lg:col-span-1 lg:max-w-[28rem]">
@@ -1077,7 +1069,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
               <p className="animate-pulse pt-2 text-[0.84rem] text-mute">{error ? "" : "Reading the file…"}</p>
             ) : (
               <>
-                {railItem.id === "cut" && <AtPlayhead playhead={playhead} media={media}>{(now) => <CutPanel now={now} duration={info.duration} isVideo={isVideo} hasAudio={info.hasAudio} onJoin={() => joinInput.current?.click()} onRecord={() => setRecording(true)} busy={busy} />}</AtPlayhead>}
+                {railItem.id === "cut" && <AtPlayhead playhead={playhead} media={media}>{(now) => <CutPanel now={now} duration={info.duration} isVideo={isVideo} hasAudio={info.hasAudio} onJoin={() => joinInput.current?.click()} onRecord={() => setRecording(true)} onReplace={() => fileInput.current?.click()} busy={busy} />}</AtPlayhead>}
                 {railItem.id === "zoom" && <AtPlayhead playhead={playhead} media={media}>{(now) => <ZoomPanel now={now} duration={info.duration} source={{ w: vw, h: vh }} />}</AtPlayhead>}
                 {railItem.id === "style" && <StylePanel />}
                 {railItem.id === "frame" && <FramePanel ratio={s.aspect ?? ratio} setRatio={setRatio} mode={s.aspect ? "fit" : frameMode} setMode={setFrameMode} turnedRatio={turnedRatio} />}

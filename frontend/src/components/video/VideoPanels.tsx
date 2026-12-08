@@ -1,4 +1,4 @@
-import { Blend, Copy, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Heart, ImagePlus, Plus, RotateCcw, RotateCw, Scissors, Square, Circle, Star, Trash2, Triangle, Video, Wand2, type LucideIcon } from "lucide-react";
+import { Blend, Copy, FolderOpen, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Heart, ImagePlus, Plus, RotateCcw, RotateCw, Scissors, Square, Circle, Star, Trash2, Triangle, Video, Wand2, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EQ_PRESETS } from "@/engine/audioFx";
 import { BLEND_MODES, type BlendMode, type ShapeKind } from "@/engine/imageEdit";
@@ -54,7 +54,7 @@ function AnimSection({ anim, x, y, rotate, onChange }: { anim: Anim | undefined;
 
 /* ------------------------------------------------------------------ cut */
 
-export function CutPanel({ now, duration, isVideo, hasAudio, onJoin, onRecord, busy }: { now: number; duration: number; isVideo: boolean; hasAudio: boolean; onJoin(): void; onRecord(): void; busy: boolean }) {
+export function CutPanel({ now, duration, isVideo, hasAudio, onJoin, onRecord, onReplace, busy }: { now: number; duration: number; isVideo: boolean; hasAudio: boolean; onJoin(): void; onRecord(): void; onReplace(): void; busy: boolean }) {
   const s = useVideoStudio((st) => st.s);
   const set = useVideoStudio((st) => st.set);
   const split = useVideoStudio((st) => st.split);
@@ -67,7 +67,21 @@ export function CutPanel({ now, duration, isVideo, hasAudio, onJoin, onRecord, b
   const whole = segs.length === 1 && segs[0]!.start <= 0.001 && segs[0]!.end >= duration - 0.001;
   return (
     <>
-      <p className="tabular pt-1 text-[0.84rem] text-ink-2">
+      <div className="grid grid-cols-3 gap-2 pt-1">
+        {isVideo && (
+          <button type="button" disabled={busy} onClick={onJoin} className={`${iconBtn} disabled:opacity-40`} title="Put more videos after this one">
+            <Plus className="h-4 w-4" /> Add clips
+          </button>
+        )}
+        <button type="button" disabled={busy} onClick={onRecord} className={`${iconBtn} disabled:opacity-40`} title={isVideo ? "Record your screen or camera, then add it or start over with it" : "Record a new clip"}>
+          <Video className="h-4 w-4" /> Record
+        </button>
+        <button type="button" disabled={busy} onClick={onReplace} className={`${iconBtn} disabled:opacity-40`} title="Open another file instead of this one">
+          <FolderOpen className="h-4 w-4" /> Replace
+        </button>
+      </div>
+      {isVideo && <Note>Added clips play one after another, fitted to this frame. Cuts, overlays and looks made so far are not kept, so add clips first.</Note>}
+      <p className="tabular pt-3 text-[0.84rem] text-ink-2">
         Result <span className="font-semibold text-ink">{clock(span.duration)}</span> of {clock(duration, false)}
         {segs.length > 1 && `, ${segs.length} clips`}
       </p>
@@ -80,19 +94,6 @@ export function CutPanel({ now, duration, isVideo, hasAudio, onJoin, onRecord, b
         </button>
       </div>
       {hasAudio && <SmartCut duration={duration} />}
-      {isVideo && (
-        <Section title="Join">
-          <div className="flex gap-2">
-            <button type="button" disabled={busy} onClick={onJoin} className={`${iconBtn} disabled:opacity-40`}>
-              <Plus className="h-4 w-4" /> Add clips
-            </button>
-            <button type="button" disabled={busy} onClick={onRecord} className={`${iconBtn} disabled:opacity-40`}>
-              <Video className="h-4 w-4" /> Record one
-            </button>
-          </div>
-          <Note>Pick one or more videos. They are put one after another, fitted to this video's frame, and you carry on editing the joined result. Cuts, overlays and looks made so far are not kept, so join first.</Note>
-        </Section>
-      )}
       <Section title="Clips">
         <ul className="space-y-1">
           {segs.map((g, i) => (
