@@ -4,7 +4,8 @@ import { EQ_PRESETS } from "@/engine/audioFx";
 import { BLEND_MODES, type BlendMode, type ShapeKind } from "@/engine/imageEdit";
 import { ANIMS, Composer, LOOKS, NO_KEY, NO_LOOK, NO_MOTION, layoutFor, type Anim, type AnimKind, type DipKind, type Look, type Motion, type VideoLayer, type VideoText } from "@/engine/videoCompose";
 import { spanOf, useVideoStudio } from "@/state/videoStudio";
-import { byTape, reelAt } from "@/engine/videoReels";
+import { byTape, reelAt, tapeTime } from "@/engine/videoReels";
+import { canonical, extOf } from "@/engine/formats";
 import { Dial, Section, TextEditor, chip, newText } from "../image/ImagePanels";
 import { ColorField, Note, Row, Switch } from "../pdf/panels/ui";
 import Select from "../ui/Select";
@@ -371,7 +372,6 @@ export function VideoTextPanel({ now, duration }: { now: number; duration: numbe
   const picker = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState<string | null>(null);
   const file = useVideoStudio((st) => st.file);
-  const ext = useVideoStudio((st) => st.ext);
   const hasAudio = useVideoStudio((st) => st.info?.hasAudio ?? true);
   const [listening, setListening] = useState<{ ctrl: AbortController; progress: number; stage: string } | null>(null);
   const [size, setSize] = useState<"tiny" | "base">("base");
@@ -405,17 +405,31 @@ export function VideoTextPanel({ now, duration }: { now: number; duration: numbe
     setNote(null);
     let count = 0;
     try {
-      const r = await transcribe(
-        file,
-        ext,
-        { size, language: "auto", translate: false },
-        (p, stage) => setListening((l) => l && { ...l, progress: p, stage }),
-        ctrl.signal,
-        (cue) => {
-          count++;
-          addCues([cue]);
-        },
-      );
+      const { pool, s: now } = useVideoStudio.getState();
+      const used = pool.filter((m) => !m.error && now.reels.some((r) => r.media === m.id));
+      let r: { language: string } = { language: "en" };
+      for (const [i, m] of used.entries()) {
+        // a cue heard in a file lands wherever that file's footage sits on the tape
+        const place = (cue: Cue): Cue[] =>
+          useVideoStudio.getState().s.reels.flatMap((rl) => {
+            if (rl.media !== m.id) return [];
+            const a = Math.max(cue.start, rl.from);
+            const b = Math.min(cue.end, rl.from + rl.dur);
+            return b - a > 0.05 ? [{ ...cue, start: tapeTime(rl, a), end: tapeTime(rl, b) }] : [];
+          });
+        r = await transcribe(
+          m.file,
+          canonical(extOf(m.file.name)),
+          { size, language: "auto", translate: false },
+          (p, stage) => setListening((l) => l && { ...l, progress: (i + p) / used.length, stage }),
+          ctrl.signal,
+          (cue) => {
+            const placed = place(cue);
+            count += placed.length;
+            if (placed.length) addCues(placed);
+          },
+        );
+      }
       setNote(count ? `Added ${count} caption${count > 1 ? "s" : ""} in ${new Intl.DisplayNames(["en"], { type: "language" }).of(r.language) ?? r.language}. Fix any word by selecting its text.` : "No speech was heard in this video.");
     } catch (e) {
       if (!ctrl.signal.aborted) setNote((e as Error).message || "The captions couldn't be made.");
