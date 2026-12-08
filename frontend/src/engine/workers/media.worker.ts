@@ -41,6 +41,7 @@ import { DENOISE_RATE, createDenoiser } from "./denoise";
 import { ensureFonts } from "../fonts";
 import { EqFilter, isFlatEq, type Eq } from "../audioFx";
 import { ActionFinder, type Levels, type Track } from "../videoSmart";
+import { byTape, fileTime, reelAt, tapeTime, type Reel } from "../videoReels";
 import { Composer, NO_LOOK, filterSupported, isNeutralLook, layoutFor, timeMap, type ComposeSpec } from "../videoCompose";
 
 const registered = new Set<string>();
@@ -524,8 +525,238 @@ async function blurVideo(file: Blob, srcExt: string, s: BlurSettings, progress: 
   }
 }
 
+export interface TapePlan extends EditPlan {
+  /** how the pool's files lie on the tape the segments are timed in */
+  reels: Reel[];
+  /** the project's frame, the first video's size; null for sound only */
+  frame: { w: number; h: number } | null;
+}
+
+const TAPE_RATE = 48000;
+
+/** A file of another shape sits inside the frame, as large as it fits, on black. */
+function drawFit(ctx: OffscreenCanvasRenderingContext2D, src: CanvasImageSource & { width: number; height: number }, w: number, h: number) {
+  const k = Math.min(w / src.width, h / src.height);
+  const dw = src.width * k;
+  const dh = src.height * k;
+  if (Math.abs(dw - w) > 1 || Math.abs(dh - h) > 1) {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, w, h);
+  }
+  ctx.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
+}
+
+/** The stretches of each kept clip, in play order, with the reel each lies on. */
+function pieces(map: Map, reels: Reel[]) {
+  const list = byTape(reels);
+  const out: { reel: Reel; from: number; to: number }[] = [];
+  for (const g of map.segments)
+    for (const r of list) {
+      const from = Math.max(g.start, r.at);
+      const to = Math.min(g.end, r.at + r.dur);
+      if (to - from > 1e-4) out.push({ reel: r, from, to });
+    }
+  return out;
+}
+
+/** Sound from a file, as 48 kHz stereo placed on the tape and cut to a stretch of it. */
+function onTape(smp: AudioSample, r: Reel, from: number, to: number): AudioSample | null {
+  const data = resample(smp, TAPE_RATE, 2);
+  const n = data.frames ?? data.length / 2;
+  const t0 = tapeTime(r, smp.timestamp);
+  smp.close();
+  const i0 = Math.max(0, Math.ceil((from - t0) * TAPE_RATE));
+  const i1 = Math.min(n, Math.floor((to - t0) * TAPE_RATE));
+  if (i1 <= i0) return null;
+  const m = i1 - i0;
+  const piece = new Float32Array(m * 2);
+  for (let c = 0; c < 2; c++) piece.set(data.subarray(c * n + i0, c * n + i1), c * m);
+  return new AudioSample({ data: piece, format: "f32-planar", numberOfChannels: 2, sampleRate: TAPE_RATE, timestamp: t0 + i0 / TAPE_RATE });
+}
+
+/** silence on the tape, for a clip from a file with no sound */
+function* quiet(from: number, to: number) {
+  const step = 0.1;
+  for (let t = from; t < to - 1e-6; t += step) {
+    const m = Math.max(1, Math.round(Math.min(step, to - t) * TAPE_RATE));
+    yield new AudioSample({ data: new Float32Array(m * 2), format: "f32-planar", numberOfChannels: 2, sampleRate: TAPE_RATE, timestamp: t });
+  }
+}
+
+/** Cut, retime, reframe and mix clips from several files in one pass, reading each straight from its own file. */
+async function editTape(media: Record<string, Blob>, plan: TapePlan, progress: ProgressFn, tab: string): Promise<WorkerResult & { ext: string }> {
+  progress(0.01, "reading");
+  const map = timeMap(plan.segments.map((g, i) => ({ id: String(i), ...g })), plan.speed);
+  if (!map.segments.length) throw new Error("Nothing is left to save. Keep at least one part of the video.");
+  const inputs = new Map(Object.entries(media).map(([id, b]) => [id, new Input({ source: new BlobSource(b), formats: ALL_FORMATS })]));
+  const loaded = plan.assets ? await Promise.all(Object.entries(plan.assets).map(async ([k, b]) => [k, await createImageBitmap(b)] as const)) : [];
+  const denoiser = plan.denoise && !plan.mute ? await createDenoiser(plan.denoiseStrength ?? "balanced") : null;
+  try {
+    const videoOf = new Map<string, Awaited<ReturnType<Input["getPrimaryVideoTrack"]>>>();
+    const audioOf = new Map<string, InputAudioTrack | null>();
+    for (const [id, input] of inputs) {
+      try {
+        await input.getFormat();
+      } catch {
+        throw new LocalUnsupported("the browser cannot read one of these files");
+      }
+      videoOf.set(id, await input.getPrimaryVideoTrack());
+      audioOf.set(id, await input.getPrimaryAudioTrack());
+    }
+    const spec: ComposeSpec | null = plan.compose
+      ? { ...plan.compose, assets: Object.fromEntries(loaded), cuts: map.offsets.slice(1), total: map.duration, fadeIn: plan.vfadeIn || undefined, fadeOut: plan.vfadeOut || undefined }
+      : null;
+    if (spec?.texts.length) await ensureFonts();
+    if (spec && !isNeutralLook(spec.look) && !filterSupported()) throw new LocalUnsupported("this browser cannot change the colours of a video");
+    const parts = pieces(map, plan.reels);
+    const target = plan.format;
+    const audioOnly = AUDIO_ONLY.has(target);
+    const W = plan.frame?.w ?? 0;
+    const H = plan.frame?.h ?? 0;
+    if (!audioOnly && (!plan.frame || !spec)) throw new Error("There is no picture to save. Pick a sound format instead.");
+
+    if (target === "gif") {
+      const { GIFEncoder, quantize, applyPalette } = await import("gifenc");
+      const fps = Math.min(plan.fps ?? 12, 30);
+      const layout = layoutFor(W, H, spec!, Math.min(plan.height ?? 360, 720));
+      const composer = new Composer(layout, spec!, W, H);
+      const gif = GIFEncoder();
+      const length = Math.min(map.duration, 60);
+      const times: number[] = [];
+      for (let t = 0; t < length; t += 1 / fps) times.push(map.toSrc(t));
+      const sinks = new Map<string, InstanceType<typeof CanvasSink>>();
+      // runs of moments on the same file are read together, so each file is walked once per run
+      let i = 0;
+      while (i < times.length) {
+        const r = reelAt(plan.reels, times[i]!);
+        let j = i;
+        while (j < times.length && reelAt(plan.reels, times[j]!) === r) j++;
+        const track = r ? videoOf.get(r.media) : null;
+        const run = times.slice(i, j);
+        const frames: (OffscreenCanvas | HTMLCanvasElement | null)[] = [];
+        if (r && track) {
+          let sink = sinks.get(r.media);
+          if (!sink) sinks.set(r.media, (sink = new CanvasSink(track, { poolSize: 2 })));
+          for await (const f of sink.canvasesAtTimestamps(run.map((t) => fileTime(r, t)))) frames.push(f ? (f.canvas as OffscreenCanvas) : null);
+        }
+        run.forEach((t, k) => {
+          const f = frames[k];
+          const c = composer.render((ctx, w, h) => (f ? drawFit(ctx as OffscreenCanvasRenderingContext2D, f, w, h) : ((ctx.fillStyle = "#000"), ctx.fillRect(0, 0, w, h))), t, (i + k) / fps);
+          const { data } = c.getContext("2d")!.getImageData(0, 0, layout.outW, layout.outH);
+          const palette = quantize(data, 256);
+          gif.writeFrame(applyPalette(data, palette), layout.outW, layout.outH, { palette, delay: Math.round(1000 / fps) });
+        });
+        i = j;
+        progress(i / times.length, "rendering gif");
+      }
+      gif.finish();
+      return { blob: new Blob([gif.bytes()]), ext: "gif" };
+    }
+
+    await ensureEncoder(target);
+    const size = Object.values(media).reduce((n, b) => n + b.size, 0);
+    const { target: out, streaming, finish } = await makeTarget(size, target, tab);
+    const output = new Output({ format: outputFormat(target, streaming), target: out });
+    const quality = QUALITY[plan.tier];
+    const layout = !audioOnly ? layoutFor(W, H, spec!, plan.height) : null;
+    const canvas = layout ? new OffscreenCanvas(layout.outW, layout.outH) : null;
+    const vsrc = canvas ? new CanvasSource(canvas, { codec: VIDEO_CODEC[target]!, bitrate: quality }) : null;
+    if (vsrc) output.addVideoTrack(vsrc, plan.fps ? { frameRate: plan.fps } : undefined);
+    const heard = [...audioOf.values()].some(Boolean) && (!plan.mute || audioOnly);
+    if (audioOnly && !heard) throw new Error("These clips have no sound to keep.");
+    const asrc = heard ? new AudioSampleSource({ codec: AUDIO_CODEC[target]!, bitrate: quality }) : null;
+    if (asrc) output.addAudioTrack(asrc);
+    await output.start();
+
+    const length = map.duration;
+    const fastest = Math.max(...map.segments.map((g) => map.speedOf(g.id)));
+    const minGap = 1 / (plan.fps ?? (fastest > 1 ? 60 : 1000));
+    let vDone = vsrc ? 0 : 1;
+    let aDone = asrc ? 0 : 1;
+    const report = () => progress(Math.min(0.99, 0.02 + 0.97 * Math.min(vDone, aDone)), "encoding");
+
+    const doVideo = async () => {
+      if (!vsrc || !canvas || !layout) return;
+      const ctx = canvas.getContext("2d")!;
+      const composer = new Composer(layout, spec!, W, H);
+      const sinks = new Map<string, InstanceType<typeof CanvasSink>>();
+      let lastOut = -Infinity;
+      const put = async (frame: OffscreenCanvas, at: number, duration: number) => {
+        ctx.drawImage(frame, 0, 0);
+        await vsrc.add(at, duration);
+        vDone = Math.min(1, at / Math.max(0.01, length));
+        report();
+      };
+      for (const p of parts) {
+        const track = videoOf.get(p.reel.media);
+        if (!track) {
+          // a file with only sound shows black, with everything drawn over it
+          const fps = plan.fps ?? 30;
+          for (let t = p.from; t < p.to - 1e-6; t += map.speedAt(t) / fps) {
+            const at = map.toOut(t + 1e-6);
+            if (at === null || at - lastOut < minGap - 1e-4) continue;
+            lastOut = at;
+            await put(composer.render((c, w, h) => ((c.fillStyle = "#000"), c.fillRect(0, 0, w, h)), t, at), at, 1 / fps);
+          }
+          continue;
+        }
+        let sink = sinks.get(p.reel.media);
+        if (!sink) sinks.set(p.reel.media, (sink = new CanvasSink(track, { poolSize: 2 })));
+        for await (const f of sink.canvases(fileTime(p.reel, p.from), fileTime(p.reel, p.to))) {
+          const t = tapeTime(p.reel, f.timestamp);
+          if (t < p.from - 1e-3 && t + f.duration <= p.from) continue;
+          const at = map.toOut(Math.max(p.from, t) + 1e-6);
+          if (at === null || at - lastOut < minGap - 1e-4) continue;
+          lastOut = at;
+          const frame = composer.render((c, w, h) => drawFit(c as OffscreenCanvasRenderingContext2D, f.canvas as OffscreenCanvas, w, h), Math.max(p.from, t), at);
+          await put(frame, at, f.duration / map.speedAt(Math.max(p.from, t) + 1e-6));
+        }
+      }
+      vDone = 1;
+    };
+
+    const doAudio = async () => {
+      if (!asrc) return;
+      const eqFilter = plan.eq && !isFlatEq(plan.eq) ? new EqFilter(plan.eq) : null;
+      const send = async (smp: AudioSample) => {
+        for (const part of retime(smp, map, 0)) {
+          const clean = denoiser ? denoiser.process(part) : part;
+          if (!clean) continue;
+          const shaped = shape(clean, plan, length, eqFilter);
+          await asrc.add(shaped);
+          shaped.close();
+        }
+      };
+      for (const p of parts) {
+        const track = audioOf.get(p.reel.media);
+        if (!track) {
+          for (const q of quiet(p.from, p.to)) await send(q);
+        } else {
+          for await (const smp of new AudioSampleSink(track).samples(fileTime(p.reel, p.from), fileTime(p.reel, p.to))) {
+            const piece = onTape(smp, p.reel, p.from, p.to);
+            if (piece) await send(piece);
+          }
+        }
+        aDone = Math.min(1, (map.toOut(p.to - 1e-6) ?? length) / Math.max(0.01, length));
+        report();
+      }
+      aDone = 1;
+    };
+
+    await Promise.all([doVideo(), doAudio()]);
+    await output.finalize();
+    progress(1, "done");
+    return { blob: await finish(), ext: target };
+  } finally {
+    denoiser?.close();
+    loaded.forEach(([, b]) => b.close());
+    inputs.forEach((i) => i.dispose());
+  }
+}
+
 const api = {
   blurVideo,
+  editTape,
   /** Joins clips one after another into a single file, each fitted to the first clip's frame. */
   async join(files: Blob[], target: string, progress: ProgressFn, tab: string): Promise<WorkerResult & { ext: string }> {
     progress(0.01, "reading");

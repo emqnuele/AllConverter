@@ -59,6 +59,8 @@ import { addZoom } from "./smart";
 import { clock, createClock, type Clock } from "./time";
 import NextSteps from "../NextSteps";
 import { Deck } from "./deck";
+import { isPlainTape } from "@/engine/videoReels";
+import { canonical, extOf } from "@/engine/formats";
 import { tapeLooks, usePoolLooks } from "./poolMedia";
 
 interface RailItem {
@@ -322,7 +324,7 @@ function Shortcuts({ onClose }: { onClose(): void }) {
 }
 
 export default function VideoStudio({ dragging }: { dragging: boolean }) {
-  const { file, pool, ext, stem, info, error, tool, s, selected } = useVideoStudio(useShallow((st) => ({ file: st.file, pool: st.pool, ext: st.ext, stem: st.stem, info: st.info, error: st.error, tool: st.tool, s: st.s, selected: st.selected })));
+  const { file, pool, stem, info, error, tool, s, selected } = useVideoStudio(useShallow((st) => ({ file: st.file, pool: st.pool, stem: st.stem, info: st.info, error: st.error, tool: st.tool, s: st.s, selected: st.selected })));
   const load = useVideoStudio((st) => st.load);
   const addMedia = useVideoStudio((st) => st.addMedia);
   const setError = useVideoStudio((st) => st.setError);
@@ -815,7 +817,21 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       fast: s.fast,
     };
     try {
-      const r = await pools.media.run((api) => api.edit(file, ext, plan, Comlink.proxy((p: number) => setProgress(p)), tabFolder()));
+      const onProgress = Comlink.proxy((p: number) => setProgress(p));
+      const used = new Set(s.reels.map((r) => r.media));
+      const plain = pool.find((m) => m.id === s.reels[0]?.media);
+      // one file in its own order keeps the path that can copy untouched video without re-encoding it
+      const r =
+        isPlainTape(s.reels) && plain
+          ? await pools.media.run((api) => api.edit(plain.file, canonical(extOf(plain.file.name)), plan, onProgress, tabFolder()))
+          : await pools.media.run((api) =>
+              api.editTape(
+                Object.fromEntries(pool.filter((m) => used.has(m.id)).map((m) => [m.id, m.file])),
+                { ...plan, reels: s.reels, frame: isVideo && info.width && info.height ? { w: info.width, h: info.height } : null },
+                onProgress,
+                tabFolder(),
+              ),
+            );
       const name = `${stem}-edited.${r.ext}`;
       setOut({ blob: r.blob, url: URL.createObjectURL(r.blob), name, ext: r.ext });
       download(r.blob, name);
