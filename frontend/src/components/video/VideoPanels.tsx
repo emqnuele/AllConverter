@@ -47,7 +47,6 @@ function AnimSection({ anim, x, y, rotate, onChange }: { anim: Anim | undefined;
           <Dial label="End down" min={0} max={100} value={Math.round(end.y * 100)} reset={50} unit="%" onChange={(v) => onChange({ ...a, end: { ...end, y: v / 100 } })} />
           <Dial label="End size" min={10} max={300} value={Math.round(end.scale * 100)} reset={100} unit="%" onChange={(v) => onChange({ ...a, end: { ...end, scale: v / 100 } })} />
           <Dial label="End turn" min={-360} max={360} signed value={Math.round(end.rotate)} reset={0} unit="°" onChange={(v) => onChange({ ...a, end: { ...end, rotate: v } })} />
-          <Note>The overlay travels from where you placed it to here over its whole time on screen.</Note>
         </>
       )}
     </Section>
@@ -93,7 +92,7 @@ export function CutPanel({ now, duration, hasAudio }: { now: number; duration: n
         </button>
       </div>
       {hasAudio && <SmartCut duration={duration} />}
-      <Section title="Clips">
+      <Section title={segs.length > 1 ? `Clips (${segs.length})` : "Clips"}>
         <ul className="space-y-1" aria-label="Clips in play order">
           {segs.map((g, i) => (
             <li
@@ -147,10 +146,11 @@ export function CutPanel({ now, duration, hasAudio }: { now: number; duration: n
           </button>
         )}
       </Section>
-      <Note>
-        Drag a clip's edges to trim it. Play to a moment and press <kbd className={kbd}>S</kbd> to split, then select the part you don't want and press <kbd className={kbd}>Delete</kbd>. <kbd className={kbd}>I</kbd> and{" "}
-        <kbd className={kbd}>O</kbd> set where the clip under the playhead starts and ends. Drag clips in this list to change their order.
-      </Note>
+        <dl className="mt-3 grid grid-cols-[auto_1fr] items-center gap-x-2.5 gap-y-1.5 text-[0.74rem] text-mute">
+          <dt><kbd className={kbd}>S</kbd></dt><dd>Split at the playhead</dd>
+          <dt><kbd className={kbd}>I</kbd> <kbd className={kbd}>O</kbd></dt><dd>Set the clip's start and end</dd>
+          <dt><kbd className={kbd}>Del</kbd></dt><dd>Delete the selected clip</dd>
+        </dl>
       {isVideo && segs.length === 1 && s.reels.length === 1 && (
         <Switch label="Fast cut" hint="No re-encoding, done in seconds, but the cut lands on the nearest key frame. Only when nothing else changes." checked={s.fast} onChange={(fast) => set({ fast })} />
       )}
@@ -241,7 +241,7 @@ export function FramePanel({ ratio, setRatio, mode, setMode, turnedRatio }: { ra
           </div>
         )}
       </Section>
-      <Note>{s.aspect ? "The whole picture sits on a canvas of the new shape, for stories, Reels and Shorts." : "Drag the frame on the video, or its corners, to choose what to keep."}</Note>
+      {!s.aspect && <Note>Drag the frame on the video to choose what to keep.</Note>}
       {(s.crop || s.aspect || s.rotate || s.flipH || s.flipV) && (
         <button type="button" onClick={() => (setRatio(null), set({ crop: null, aspect: null, rotate: 0, flipH: false, flipV: false }))} className={linkBtn}>
           Reset frame
@@ -318,7 +318,6 @@ export function ColourPanel({ frame }: { frame: string | undefined }) {
         <Dial label="Vignette" min={0} max={100} value={look.vignette} onChange={dial("vignette")} />
       </Section>
       <GreenScreen />
-      <Note>The player shows exactly what the saved video gets. Double-click a slider to reset it.</Note>
       {current !== "none" && (
         <button type="button" onClick={() => set({ look: NO_LOOK })} className={linkBtn}>
           Reset colours
@@ -414,6 +413,45 @@ export function VideoTextPanel({ now, duration }: { now: number; duration: numbe
   };
   return (
     <>
+    <TextEditor<VideoText>
+      texts={texts}
+      selected={selected}
+      onSelect={select}
+      onChange={(fn, key) => set((s) => ({ texts: fn(s.texts) }), key)}
+      make={(patch) => ({ ...newText(0.5, 0.82, { size: 0.07, ...patch }), from: now, to: Math.min(duration, now + 3) })}
+      hint="Click the video to add text at the playhead."
+      extra={(t, setT) => (
+        <>
+        <AnimSection anim={t.anim} x={t.x} y={t.y} rotate={t.rotate} onChange={(anim) => setT({ anim }, "text-anim")} />
+        <Section title="Timing">
+          <div className="tabular flex items-center gap-2 text-[0.78rem] text-ink-2">
+            <button type="button" onClick={() => setT({ from: Math.min(now, t.to - 0.1) }, "text-from")} className={`${chip(false)} flex-1`} title="Start at the playhead">
+              From {clock(t.from)}
+            </button>
+            <button type="button" onClick={() => setT({ to: Math.max(now, t.from + 0.1) }, "text-to")} className={`${chip(false)} flex-1`} title="End at the playhead">
+              To {clock(t.to)}
+            </button>
+          </div>
+          <div className="mt-1.5 flex gap-1" role="group" aria-label="Show for">
+            {[1, 2, 3, 5, 10].map((sec) => {
+              const len = Math.min(sec, duration - t.from);
+              return (
+                <button key={sec} type="button" onClick={() => setT({ to: t.from + len }, "text-to")} className={`${chip(Math.abs(t.to - t.from - sec) < 0.01)} flex-1 px-0!`} title={`Show for ${sec} seconds`}>
+                  {sec}s
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-1.5 text-[0.74rem] text-faint">Shown for {clock(t.to - t.from)}.</p>
+          <button type="button" onClick={() => setT({ from: 0, to: duration })} className={`${linkBtn} mt-1`}>
+            Show for the whole video
+          </button>
+        </Section>
+        </>
+      )}
+    />
+    <AddGraphics now={now} duration={duration} />
+    <LayersLink />
     <Section title="Captions">
       {listening ? (
         <div className="mb-2 flex items-center gap-2" role="status">
@@ -449,45 +487,6 @@ export function VideoTextPanel({ now, duration }: { now: number; duration: numbe
       <input ref={picker} type="file" accept=".srt,.vtt,.ass,.ssa,.sbv,text/vtt,application/x-subrip" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void importCaptions(f); }} />
       {note && <Note>{note}</Note>}
     </Section>
-    <TextEditor<VideoText>
-      texts={texts}
-      selected={selected}
-      onSelect={select}
-      onChange={(fn, key) => set((s) => ({ texts: fn(s.texts) }), key)}
-      make={(patch) => ({ ...newText(0.5, 0.82, { size: 0.07, ...patch }), from: now, to: Math.min(duration, now + 3) })}
-      hint="Click the video to add text at the playhead. Its bar on the timeline sets when it shows; drag the bar or its edges."
-      extra={(t, setT) => (
-        <>
-        <AnimSection anim={t.anim} x={t.x} y={t.y} rotate={t.rotate} onChange={(anim) => setT({ anim }, "text-anim")} />
-        <Section title="Timing">
-          <div className="tabular flex items-center gap-2 text-[0.78rem] text-ink-2">
-            <button type="button" onClick={() => setT({ from: Math.min(now, t.to - 0.1) }, "text-from")} className={`${chip(false)} flex-1`} title="Start at the playhead">
-              From {clock(t.from)}
-            </button>
-            <button type="button" onClick={() => setT({ to: Math.max(now, t.from + 0.1) }, "text-to")} className={`${chip(false)} flex-1`} title="End at the playhead">
-              To {clock(t.to)}
-            </button>
-          </div>
-          <div className="mt-1.5 flex gap-1" role="group" aria-label="Show for">
-            {[1, 2, 3, 5, 10].map((sec) => {
-              const len = Math.min(sec, duration - t.from);
-              return (
-                <button key={sec} type="button" onClick={() => setT({ to: t.from + len }, "text-to")} className={`${chip(Math.abs(t.to - t.from - sec) < 0.01)} flex-1 px-0!`} title={`Show for ${sec} seconds`}>
-                  {sec}s
-                </button>
-              );
-            })}
-          </div>
-          <p className="mt-1.5 text-[0.74rem] text-faint">Click From or To to move that end to the playhead. Shown for {clock(t.to - t.from)}.</p>
-          <button type="button" onClick={() => setT({ from: 0, to: duration })} className={`${linkBtn} mt-1`}>
-            Show for the whole video
-          </button>
-        </Section>
-        </>
-      )}
-    />
-    <AddGraphics now={now} duration={duration} />
-    <LayersLink />
     </>
   );
 }
@@ -520,7 +519,6 @@ export function SpeedSection() {
           </button>
         ))}
       </div>
-      <Note>The sound speeds up or slows down with the picture and its pitch follows, like a tape. Mute it in Sound for a silent timelapse.</Note>
     </Section>
   );
 }
@@ -567,7 +565,6 @@ export function AudioPanel({ isVideo, audioOut, hasAudio }: { isVideo: boolean; 
           )}
         </Section>
       </div>
-      <Note>Press play to hear the level and fades. Loud peaks are softly limited, so they don't crackle.</Note>
     </>
   );
 }
@@ -664,7 +661,6 @@ export function AddGraphics({ now, duration }: { now: number; duration: number }
             </button>
           ))}
         </div>
-        <Note>Overlays show for a stretch of the video. Drag their bar on the timeline to time them, and drag them on the picture to place them.</Note>
       </Section>
     </>
   );
@@ -834,7 +830,7 @@ export function MotionPanel() {
         <Dial label="End x" min={-1} max={1} step={0.05} signed value={m.panToX} onChange={(v) => on({ panToX: v }, "ptx")} />
         <Dial label="Start y" min={-1} max={1} step={0.05} signed value={m.panFromY} onChange={(v) => on({ panFromY: v }, "pfy")} />
         <Dial label="End y" min={-1} max={1} step={0.05} signed value={m.panToY} onChange={(v) => on({ panToY: v }, "pty")} />
-        <Note>The picture slowly zooms and slides over the whole video, easing in and out. Zoom is needed for a pan to have room to move.</Note>
+        <Note>Pans need some zoom to have room to move.</Note>
       </Section>
       <Section title="Fade the picture">
         <Dial label="From black" min={0} max={5} step={0.1} value={s.vfadeIn} onChange={(v) => set({ vfadeIn: v }, "vfi")} unit=" s" />
@@ -880,7 +876,7 @@ export function TransitionsSection({ clips }: { clips: number }) {
             ))}
           </div>
         )}
-        <Note>{clips > 1 ? `Applied at each of the ${clips - 1} cut${clips > 2 ? "s" : ""} between your clips. Press R by a cut to watch two seconds either side of it.` : "Split the video into clips and the transition plays at every cut."}</Note>
+        {clips < 2 && <Note>Plays wherever two clips meet.</Note>}
       </Section>
   );
 }
@@ -904,7 +900,6 @@ export function EqSection() {
       <Dial label="Bass" min={-12} max={12} step={0.5} signed value={eq.low} unit=" dB" onChange={(v) => put({ low: v }, "l")} />
       <Dial label="Voice" min={-12} max={12} step={0.5} signed value={eq.mid} unit=" dB" onChange={(v) => put({ mid: v }, "m")} />
       <Dial label="Treble" min={-12} max={12} step={0.5} signed value={eq.high} unit=" dB" onChange={(v) => put({ high: v }, "h")} />
-      <p className="mt-1 text-[0.74rem] text-faint">You hear it as you play, and the saved file gets the same.</p>
     </Section>
   );
 }
@@ -920,7 +915,7 @@ export function ClipSpeed() {
   return (
     <Section title="Speed of this clip">
       {!seg ? (
-        <Note>Select a clip on the timeline to give it its own speed: slow motion for one moment, fast forward through another.</Note>
+        <p className="text-[0.76rem] text-faint">Select a clip on the timeline first.</p>
       ) : (
         <>
           <div className="grid grid-cols-3 gap-1.5">

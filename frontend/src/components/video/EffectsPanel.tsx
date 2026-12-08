@@ -49,7 +49,6 @@ export function EffectsPanel({ now, duration }: { now: number; duration: number 
             </button>
           ))}
         </div>
-        <Note>Every colour is pulled to the nearest one in the palette, with a fine dither for the shades in between.</Note>
       </Section>
       <Section title="Effects">
         <div className="grid grid-cols-2 gap-1.5">
@@ -110,7 +109,7 @@ export function EffectsPanel({ now, duration }: { now: number; duration: number 
           </div>
         </Section>
       ) : (
-        <Note>Pick an effect to put it on the clip under the playhead. Drag its bar on the Effects lane to choose when it applies; the footage underneath is never changed.</Note>
+        <Note>Adds the effect at the playhead. Drag its bar on the timeline to time it.</Note>
       )}
       {effects.length > 0 && (
         <Section title={`On the timeline (${effects.length})`}>

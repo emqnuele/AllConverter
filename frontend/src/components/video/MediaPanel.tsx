@@ -43,7 +43,7 @@ export function MediaPanel({ looks, onAdd, onRecord, onPicture, busy }: { looks:
           <Video className="h-4 w-4" /> Record
         </button>
       </div>
-      <Note>Drag clips onto the video track and pictures onto the graphics track. Nothing is re-encoded until you export.</Note>
+      <Note>Drag anything onto the timeline to use it.</Note>
       <Section title={`Clips (${pool.length})`}>
         <ul className="grid grid-cols-2 gap-2" aria-label="Media">
           {pool.map((m) => {

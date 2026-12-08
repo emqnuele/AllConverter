@@ -77,7 +77,7 @@ export function ZoomPanel({ now, duration, source }: { now: number; duration: nu
 
   return (
     <>
-      <p className="pt-1 text-[0.8rem] leading-relaxed text-mute">Zoom in where things happen, the way screen recorders do. It works best on recordings of a screen.</p>
+      <p className="pt-1 text-[0.8rem] leading-relaxed text-mute">Zoom in where things happen in a screen recording.</p>
       <Section title="Auto zoom">
         <Dial label="Up to" min={1.25} max={3} step={0.05} value={amount} reset={2} unit="×" onChange={setAmount} />
         <button type="button" disabled={progress !== null} onClick={() => void auto()} className={`${bigBtn} mt-2`}>
@@ -191,7 +191,6 @@ export function ZoomPanel({ now, duration, source }: { now: number; duration: nu
                 <ColorField label="Highlight colour" value={s.highlight.color} onChange={(color) => set((st) => ({ highlight: { ...st.highlight, color } }))} />
               </Row>
             )}
-            <Note>It sits on the area that changes, usually the pointer or the text being typed, and fades away when nothing moves.</Note>
           </>
         )}
       </Section>
@@ -235,7 +234,7 @@ export function StylePanel() {
 
   return (
     <>
-      <p className="pt-1 text-[0.8rem] leading-relaxed text-mute">Set the video on a background as a card with rounded corners and a soft shadow.</p>
+      <p className="pt-1 text-[0.8rem] leading-relaxed text-mute">Put the video on a background, as a card.</p>
       <AnimatedBackgrounds
         fill={s.fill}
         look={s.shader}
@@ -292,7 +291,6 @@ export function StylePanel() {
             </button>
           ))}
         </div>
-        <Note>A new shape fits the whole card inside it, for Reels, Shorts and posts.</Note>
       </Section>
       {(shown || s.fill !== "blur") && (
         <button type="button" onClick={() => set({ style: NO_STYLE, fill: "blur", aspect: null })} className={linkBtn}>
@@ -359,7 +357,7 @@ export function SmartCut({ duration }: { duration: number }) {
           </button>
           {busy && <Progress value={null} label="Listening…" />}
           {tried && !busy && <Note tone="bad">This browser couldn't read the sound of this file.</Note>}
-          <Note>Removes the silences between sentences, the way talking-head and tutorial videos are edited.</Note>
+          <Note>Cuts out the silences between sentences.</Note>
         </>
       ) : (
         <>
@@ -382,7 +380,7 @@ export function SmartCut({ duration }: { duration: number }) {
               <FastForward className="h-4 w-4" /> Speed up 4×
             </button>
           </div>
-          <Note>Each pause becomes its own clip, so you can undo, or bring back one by dragging an edge.</Note>
+          <Note>Drag a clip's edge to bring a pause back.</Note>
         </>
       )}
     </Section>
