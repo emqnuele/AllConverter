@@ -82,9 +82,10 @@ const RAIL: RailItem[][] = [
     { id: "speed", label: "Speed", title: "Speed", icon: Gauge, video: false },
     { id: "audio", label: "Sound", title: "Sound", icon: Volume2, video: false },
   ],
+  // what goes on top of the clips and between them, as in an editor's titles and transitions
   [
-    { id: "zoom", label: "Zoom", title: "Auto zoom and highlight", icon: Focus, video: true },
-    { id: "style", label: "Style", title: "Background and card", icon: Palette, video: true },
+    { id: "text", label: "Text", title: "Text and graphics", icon: Type, video: true },
+    { id: "motion", label: "Motion", title: "Camera move and transitions", icon: Move3d, video: true },
   ],
   [
     { id: "frame", label: "Frame", title: "Crop, shape and size", icon: Crop, video: true },
@@ -92,8 +93,8 @@ const RAIL: RailItem[][] = [
     { id: "fx", label: "Effects", title: "Effects on a stretch", icon: Sparkles, video: true },
   ],
   [
-    { id: "text", label: "Text", title: "Text and graphics", icon: Type, video: true },
-    { id: "motion", label: "Motion", title: "Camera move and transitions", icon: Move3d, video: true },
+    { id: "zoom", label: "Zoom", title: "Auto zoom and highlight", icon: Focus, video: true },
+    { id: "style", label: "Style", title: "Background and card", icon: Palette, video: true },
   ],
 ];
 const RAIL_FLAT = RAIL.flat();
@@ -105,8 +106,9 @@ const QUICK: VideoTool[] = ["cut", "zoom", "text", "frame", "speed", "audio"];
 /** The tools that hold a change, so the rail can mark them. */
 function editedTools(s: VideoSettings, duration: number): Set<VideoTool> {
   const on = new Set<VideoTool>();
-  const g = [...s.segments].sort((a, b) => a.start - b.start);
-  if (g.length > 1 || (g[0] && (g[0].start > 0.05 || g[0].end < duration - 0.05))) on.add("cut");
+  // clips that each run their file's whole length are not a cut
+  const whole = s.segments.length === s.reels.length && s.reels.every((r) => s.segments.some((g) => g.start <= r.at + 0.05 && g.end >= Math.min(duration, r.at + r.dur) - 0.05));
+  if (!whole) on.add("cut");
   if (s.speed !== 1 || s.segments.some((x) => x.speed && x.speed !== 1)) on.add("speed");
   if (s.mute || s.volume || s.fadeIn || s.fadeOut || s.denoise || !isFlatEq(s.eq)) on.add("audio");
   if (s.zooms.length || s.highlight.kind !== "none") on.add("zoom");
