@@ -1,6 +1,7 @@
-import { Minus, Plus, type LucideIcon } from "lucide-react";
+import { Cloud, CloudAlert, CloudCheck, CloudUpload, Minus, Plus, type LucideIcon } from "lucide-react";
+import { onSaveStatus, saveNow, saveStatus, type ProjectKind, type SaveStatus } from "@/engine/projects";
 import type { StageZoom } from "./useStageZoom";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 const chip = "press inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[0.8rem] font-medium transition-colors";
 
@@ -74,5 +75,52 @@ export function ZoomControls({ zoom, className, compact = false }: { zoom: Stage
         <Plus className="h-4 w-4" />
       </button>
     </>
+  );
+}
+
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+/** where the work stands, and a save on demand on top of the autosave, for when one wants to be sure */
+export function SaveButton({ kind, className }: { kind: ProjectKind; className: string }) {
+  const status = useSyncExternalStore(onSaveStatus, () => saveStatus(kind), () => "saved" as SaveStatus);
+  const [flash, setFlash] = useState(false);
+  const shortcut = isMac ? "⌘S" : "Ctrl+S";
+
+  const save = () =>
+    void saveNow(kind).then((ok) => {
+      if (!ok) return;
+      setFlash(true);
+      window.setTimeout(() => setFlash(false), 1400);
+    });
+  const saveRef = useRef(save);
+  saveRef.current = save;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "s") return;
+      // the browser's own "save page" would download the html, which is never what is meant here
+      e.preventDefault();
+      if (!e.repeat) saveRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const busy = status === "pending" || status === "saving";
+  const label = status === "failed" ? "Not saved" : busy ? "Saving…" : "Saved";
+  const Icon = status === "failed" ? CloudAlert : busy ? CloudUpload : flash ? CloudCheck : Cloud;
+  return (
+    <button
+      type="button"
+      onClick={save}
+      aria-label={status === "failed" ? `Not saved, try again (${shortcut})` : `${label} in this browser, save now (${shortcut})`}
+      title={status === "failed" ? `The work could not be saved in this browser. Try again (${shortcut})` : `Your work is kept in this browser and saved as you go. Save now (${shortcut})`}
+      className={`${className} px-2.5 ${status === "failed" ? "text-bad!" : flash ? "text-accent!" : ""}`}
+    >
+      <Icon className={`h-4 w-4 ${busy ? "motion-safe:animate-pulse" : ""}`} />
+      <span className="max-sm:hidden" aria-live="polite">
+        {label}
+      </span>
+    </button>
   );
 }

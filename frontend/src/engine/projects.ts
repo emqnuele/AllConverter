@@ -212,6 +212,22 @@ export function onSaveStatus(f: () => void) {
 
 const flushers = new Set<() => void>();
 const cancels: Partial<Record<ProjectKind, () => void>> = {};
+const forcers: Partial<Record<ProjectKind, () => void>> = {};
+
+/** Saves the editor's work now, changed or not; resolves once it is written, false when it could not be. */
+export function saveNow(kind: ProjectKind): Promise<boolean> {
+  const force = forcers[kind];
+  if (!force) return Promise.resolve(false);
+  return new Promise((done) => {
+    const off = onSaveStatus(() => {
+      if (status[kind] === "saved" || status[kind] === "failed") {
+        off();
+        done(status[kind] === "saved");
+      }
+    });
+    force();
+  });
+}
 
 /** Removes the saved project now, dropping a save that was about to happen. */
 export async function dropProject(kind: ProjectKind): Promise<void> {
@@ -228,22 +244,23 @@ export async function dropProject(kind: ProjectKind): Promise<void> {
 
 /**
  * Saves what `snapshot` returns a moment after the editor stops changing; null means there is nothing to keep
- * and the saved project is removed, undefined leaves the saved project as it is. Returns a function that saves straight away.
+ * and the saved project is removed, undefined leaves the saved project as it is. `asked` is true for a save the person
+ * asked for, which keeps even work that looks untouched. Returns a function that saves straight away.
  */
-export function autosave<S>(kind: ProjectKind, subscribe: (f: (s: S, prev: S) => void) => () => void, snapshot: () => unknown, changed: (s: S, prev: S) => boolean): () => void {
+export function autosave<S>(kind: ProjectKind, subscribe: (f: (s: S, prev: S) => void) => () => void, snapshot: (asked: boolean) => unknown, changed: (s: S, prev: S) => boolean): () => void {
   if (!isBrowser) return () => {};
   let timer = 0;
   let running: Promise<void> = Promise.resolve();
   let again = false;
 
-  const run = () => {
+  const run = (asked = false) => {
     window.clearTimeout(timer);
     timer = 0;
     if (status[kind] === "saving") {
       again = true;
       return;
     }
-    const snap = snapshot();
+    const snap = snapshot(asked);
     if (snap === undefined) {
       setStatus(kind, "saved");
       return;
@@ -256,7 +273,7 @@ export function autosave<S>(kind: ProjectKind, subscribe: (f: (s: S, prev: S) =>
     void running.then(() => {
       if (again) {
         again = false;
-        run();
+        run(asked);
       }
     });
   };
@@ -272,6 +289,7 @@ export function autosave<S>(kind: ProjectKind, subscribe: (f: (s: S, prev: S) =>
     if (timer) run();
   };
   flushers.add(flush);
+  forcers[kind] = () => run(true);
   cancels[kind] = () => {
     window.clearTimeout(timer);
     timer = 0;

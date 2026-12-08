@@ -1,5 +1,5 @@
 import { AnimatePresence, m } from "motion/react";
-import { ZoomControls } from "../StudioBits";
+import { SaveButton, ZoomControls } from "../StudioBits";
 import { useStageZoom } from "../useStageZoom";
 import {
   ArrowDown,
@@ -675,6 +675,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={() => screenInput.current?.click()} aria-label="Add media" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
             <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add media</span>
           </button>
+          <SaveButton kind="mockup" className={barBtn} />
           {/* a saved project reopens on every visit, so a phone needs this way out too */}
           <button type="button" onClick={startOver} aria-label="Start over" title="Start over" className={`${barBtn} w-8 text-mute sm:w-auto sm:px-2.5`}>
             <RotateCcw className="h-4 w-4 sm:hidden" />

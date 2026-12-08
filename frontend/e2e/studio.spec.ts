@@ -286,3 +286,22 @@ test("zooming into a large photo swaps in a sharper copy", async ({ page }) => {
   await page.keyboard.press("ControlOrMeta+0");
   await expect.poll(() => view.evaluate((c: HTMLCanvasElement) => c.width), { timeout: 30_000 }).toBe(2048);
 });
+
+test("a backdrop picked on an empty device is still there after a reload, and Ctrl+S saves at once", async ({ page }) => {
+  await page.goto("/mockup");
+  await page.getByRole("list", { name: "Start with a device" }).getByRole("button").first().click();
+  await expect(page.getByRole("img", { name: "Mockup preview" })).toBeVisible();
+  await page.keyboard.press("b");
+  // a look that isn't the one in use; their titles read "name, category"
+  const pick = page.locator("button[aria-pressed='false'][title*=', ']").last();
+  const title = (await pick.getAttribute("title"))!;
+  await pick.click();
+  await expect(page.locator(`button[title="${title}"]`)).toHaveAttribute("aria-pressed", "true");
+  // the shortcut saves straight away instead of waiting for the editor to settle, and the browser's own save page is held off
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.getByRole("button", { name: /^Saved in this browser/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("img", { name: "Mockup preview" })).toBeVisible();
+  await page.keyboard.press("b");
+  await expect(page.locator(`button[title="${title}"]`)).toHaveAttribute("aria-pressed", "true");
+});

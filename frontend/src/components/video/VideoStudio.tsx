@@ -41,7 +41,7 @@ import type { EditPlan } from "@/engine/workers/media.worker";
 import { bytes, download } from "@/lib/format";
 import { AUDIO_FORMATS, VIDEO_FORMATS, isEditableMedia, segId, spanOf, useVideoStudio, type VideoSettings, type VideoTool } from "@/state/videoStudio";
 import { NO_STYLE } from "@/engine/videoSmart";
-import { CloseButton, EditedDot, QuickStart, ZoomControls } from "../StudioBits";
+import { CloseButton, EditedDot, QuickStart, SaveButton, ZoomControls } from "../StudioBits";
 import { scrollArea, useStageZoom } from "../useStageZoom";
 import Segmented from "../ui/Segmented";
 import Select from "../ui/Select";
@@ -918,7 +918,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={() => fileInput.current?.click()} className={`${barBtn} px-2.5`}>
             Replace
           </button>
-          <CloseButton dirty={canUndo} onClose={clear} className={`${barBtn} px-2.5 max-sm:ml-auto`} />
+          <SaveButton kind="video" className={`${barBtn} max-sm:ml-auto`} />
+          <CloseButton dirty={canUndo} onClose={clear} className={`${barBtn} px-2.5`} />
         </div>
       </header>
 

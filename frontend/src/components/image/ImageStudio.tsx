@@ -39,7 +39,7 @@ import { editFor, useImageStudio, type ExportFormat, type StudioImage, type Stud
 import Select from "../ui/Select";
 import { Slider } from "../pdf/panels/ui";
 import StudioDropZone from "../StudioDropZone";
-import { CloseButton, EditedDot, QuickStart, ZoomControls } from "../StudioBits";
+import { CloseButton, EditedDot, QuickStart, SaveButton, ZoomControls } from "../StudioBits";
 import { scrollArea, useStageZoom } from "../useStageZoom";
 import CropOverlay from "./CropOverlay";
 import DrawOverlay from "./DrawOverlay";
@@ -751,7 +751,8 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={() => fileInput.current?.click()} className={`${barBtn} px-2.5`}>
             <Plus className="h-3.5 w-3.5" /> Add
           </button>
-          <CloseButton dirty={canUndo} onClose={() => (clear(), setResult(null), setError(null))} className={`${barBtn} ml-auto px-2.5`} />
+          <SaveButton kind="image" className={`${barBtn} ml-auto`} />
+          <CloseButton dirty={canUndo} onClose={() => (clear(), setResult(null), setError(null))} className={`${barBtn} px-2.5`} />
         </div>
       </header>
 
