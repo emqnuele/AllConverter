@@ -69,8 +69,11 @@ test("the video editor adds an overlay and a transition and still saves", async 
   await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
   await page.getByRole("button", { name: "Motion", exact: true }).click();
   await page.getByRole("button", { name: "Dip to black" }).click();
-  await page.getByRole("button", { name: "Overlay", exact: true }).click();
+  await page.getByRole("button", { name: "Text", exact: true }).click();
   await page.getByRole("button", { name: "Add ellipse" }).click();
+  await page.locator("input[multiple]").setInputFiles(join(WORK, "frame-1.png"));
+  await page.getByRole("button", { name: "Add frame-1.png at the playhead" }).click();
+  await expect(page.getByLabel("Graphics").getByText("frame-1")).toBeVisible();
   await pickFormat(page, "WEBM");
   const out = await save(page, "Save video", "studio");
   const dur = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).toString());
@@ -108,6 +111,7 @@ test("the video editor keeps added files as clips, reorders them and exports bot
   await page.locator("input[multiple]").setInputFiles(join(WORK, "talk.mp4"));
   const pool = page.getByRole("list", { name: "Media" });
   await expect(pool.getByRole("listitem")).toHaveCount(2);
+  await page.getByRole("button", { name: "Add talk.mp4 at the end" }).click();
   await page.getByRole("button", { name: "Cut", exact: true }).click();
   const clips = page.getByRole("list", { name: "Clips in play order" }).getByRole("listitem");
   await expect(clips).toHaveCount(2);
