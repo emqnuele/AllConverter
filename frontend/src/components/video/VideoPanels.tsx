@@ -1,9 +1,10 @@
-import { Blend, Copy, FolderOpen, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Heart, ImagePlus, Plus, RotateCcw, RotateCw, Scissors, Square, Circle, Star, Trash2, Triangle, Video, Wand2, type LucideIcon } from "lucide-react";
+import { Blend, ChevronDown, ChevronUp, Copy, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Heart, ImagePlus, RotateCcw, RotateCw, Scissors, Square, Circle, Star, Trash2, Triangle, Wand2, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { EQ_PRESETS } from "@/engine/audioFx";
 import { BLEND_MODES, type BlendMode, type ShapeKind } from "@/engine/imageEdit";
 import { ANIMS, Composer, LOOKS, NO_KEY, NO_LOOK, NO_MOTION, layoutFor, type Anim, type AnimKind, type DipKind, type Look, type Motion, type VideoLayer, type VideoText } from "@/engine/videoCompose";
 import { spanOf, useVideoStudio } from "@/state/videoStudio";
+import { byTape, reelAt } from "@/engine/videoReels";
 import { Dial, Section, TextEditor, chip, newText } from "../image/ImagePanels";
 import { ColorField, Note, Row, Switch } from "../pdf/panels/ui";
 import Select from "../ui/Select";
@@ -54,8 +55,18 @@ function AnimSection({ anim, x, y, rotate, onChange }: { anim: Anim | undefined;
 
 /* ------------------------------------------------------------------ cut */
 
-export function CutPanel({ now, duration, isVideo, hasAudio, onJoin, onRecord, onReplace, busy }: { now: number; duration: number; isVideo: boolean; hasAudio: boolean; onJoin(): void; onRecord(): void; onReplace(): void; busy: boolean }) {
+export function CutPanel({ now, duration, hasAudio }: { now: number; duration: number; hasAudio: boolean }) {
   const s = useVideoStudio((st) => st.s);
+  const isVideo = useVideoStudio((st) => Boolean(st.info?.hasVideo));
+  const pool = useVideoStudio((st) => st.pool);
+  const moveClip = useVideoStudio((st) => st.moveClip);
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const nameOf = (start: number) => {
+    const r = reelAt(s.reels, start);
+    return pool.find((m) => m.id === r?.media)?.file.name ?? "";
+  };
+  const several = new Set(s.reels.map((r) => r.media)).size > 1;
   const set = useVideoStudio((st) => st.set);
   const split = useVideoStudio((st) => st.split);
   const removeSegment = useVideoStudio((st) => st.removeSegment);
@@ -64,24 +75,11 @@ export function CutPanel({ now, duration, isVideo, hasAudio, onJoin, onRecord, o
   const segs = [...s.segments].sort((a, b) => a.start - b.start);
   const span = spanOf(s);
   const canSplit = segs.some((g) => now > g.start + 0.05 && now < g.end - 0.05);
-  const whole = segs.length === 1 && segs[0]!.start <= 0.001 && segs[0]!.end >= duration - 0.001;
+  // everything kept is one clip per reel, each running its full length
+  const whole = byTape(s.reels).every((r) => segs.some((g) => g.start <= r.at + 0.001 && g.end >= r.at + r.dur - 0.001)) && segs.length === s.reels.length;
   return (
     <>
-      <div className="grid grid-cols-3 gap-2 pt-1">
-        {isVideo && (
-          <button type="button" disabled={busy} onClick={onJoin} className={`${iconBtn} disabled:opacity-40`} title="Put more videos after this one">
-            <Plus className="h-4 w-4" /> Add clips
-          </button>
-        )}
-        <button type="button" disabled={busy} onClick={onRecord} className={`${iconBtn} disabled:opacity-40`} title={isVideo ? "Record your screen or camera, then add it or start over with it" : "Record a new clip"}>
-          <Video className="h-4 w-4" /> Record
-        </button>
-        <button type="button" disabled={busy} onClick={onReplace} className={`${iconBtn} disabled:opacity-40`} title="Open another file instead of this one">
-          <FolderOpen className="h-4 w-4" /> Replace
-        </button>
-      </div>
-      {isVideo && <Note>Added clips play one after another, fitted to this frame. Cuts, overlays and looks made so far are not kept, so add clips first.</Note>}
-      <p className="tabular pt-3 text-[0.84rem] text-ink-2">
+      <p className="tabular pt-1 text-[0.84rem] text-ink-2">
         Result <span className="font-semibold text-ink">{clock(span.duration)}</span> of {clock(duration, false)}
         {segs.length > 1 && `, ${segs.length} clips`}
       </p>
@@ -95,34 +93,64 @@ export function CutPanel({ now, duration, isVideo, hasAudio, onJoin, onRecord, o
       </div>
       {hasAudio && <SmartCut duration={duration} />}
       <Section title="Clips">
-        <ul className="space-y-1">
+        <ul className="space-y-1" aria-label="Clips in play order">
           {segs.map((g, i) => (
-            <li key={g.id}>
+            <li
+              key={g.id}
+              draggable={segs.length > 1}
+              onDragStart={(e) => {
+                setDragged(g.id);
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", g.id);
+              }}
+              onDragOver={(e) => {
+                if (!dragged) return;
+                e.preventDefault();
+                setOver(i);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragged) moveClip(dragged, i);
+                setDragged(null);
+                setOver(null);
+              }}
+              onDragEnd={() => (setDragged(null), setOver(null))}
+              className={`group flex items-center gap-1 rounded-lg ${over === i && dragged && dragged !== g.id ? "ring-2 ring-accent" : ""} ${dragged === g.id ? "opacity-50" : ""}`}
+            >
               <button
                 type="button"
                 onClick={() => select(g.id)}
-                className={`press tabular flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[0.78rem] ${selected === g.id ? "bg-accent-soft text-accent" : "bg-sunken text-ink-2 hover:text-ink"}`}
+                title={segs.length > 1 ? "Drag to change the order" : undefined}
+                className={`press tabular flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[0.78rem] ${segs.length > 1 ? "cursor-grab active:cursor-grabbing" : ""} ${selected === g.id ? "bg-accent-soft text-accent" : "bg-sunken text-ink-2 hover:text-ink"}`}
               >
-                <span className="w-12 font-medium">Clip {i + 1}</span>
-                <span className="flex-1">
-                  {clock(g.start)} – {clock(g.end)}
-                </span>
-                <span className="text-faint">{clock(g.end - g.start)}</span>
+                <span className="w-12 shrink-0 font-medium">Clip {i + 1}</span>
+                <span className="min-w-0 flex-1 truncate">{several ? nameOf(g.start) : `${clock(g.start)} – ${clock(g.end)}`}</span>
+                <span className="shrink-0 text-faint">{clock(g.end - g.start)}</span>
               </button>
+              {segs.length > 1 && (
+                <span className="flex flex-col opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+                  <button type="button" disabled={i === 0} onClick={() => moveClip(g.id, i - 1)} aria-label={`Move clip ${i + 1} earlier`} className="press flex h-3.5 w-5 items-center justify-center text-mute hover:text-ink disabled:opacity-30">
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button type="button" disabled={i === segs.length - 1} onClick={() => moveClip(g.id, i + 1)} aria-label={`Move clip ${i + 1} later`} className="press flex h-3.5 w-5 items-center justify-center text-mute hover:text-ink disabled:opacity-30">
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </button>
+                </span>
+              )}
             </li>
           ))}
         </ul>
         {!whole && (
-          <button type="button" onClick={() => set({ segments: [{ id: segs[0]?.id ?? "g0", start: 0, end: duration }] })} className={`${linkBtn} mt-2`}>
-            Keep the whole {isVideo ? "video" : "recording"}
+          <button type="button" onClick={() => set((st) => ({ segments: byTape(st.reels).map((r, k) => ({ id: k ? `${segs[0]?.id ?? "g0"}-${k}` : (segs[0]?.id ?? "g0"), start: r.at, end: r.at + r.dur })) }))} className={`${linkBtn} mt-2`}>
+            Keep {s.reels.length > 1 ? "every clip whole" : `the whole ${isVideo ? "video" : "recording"}`}
           </button>
         )}
       </Section>
       <Note>
         Drag a clip's edges to trim it. Play to a moment and press <kbd className={kbd}>S</kbd> to split, then select the part you don't want and press <kbd className={kbd}>Delete</kbd>. <kbd className={kbd}>I</kbd> and{" "}
-        <kbd className={kbd}>O</kbd> set where the clip under the playhead starts and ends.
+        <kbd className={kbd}>O</kbd> set where the clip under the playhead starts and ends. Drag clips in this list to change their order.
       </Note>
-      {isVideo && segs.length === 1 && (
+      {isVideo && segs.length === 1 && s.reels.length === 1 && (
         <Switch label="Fast cut" hint="No re-encoding, done in seconds, but the cut lands on the nearest key frame. Only when nothing else changes." checked={s.fast} onChange={(fast) => set({ fast })} />
       )}
     </>

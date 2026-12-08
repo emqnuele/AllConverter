@@ -20,7 +20,7 @@ export interface MediaInfo {
 }
 
 /** The panels in the editor's rail; several public pages open the same one. */
-export type VideoTool = "cut" | "zoom" | "style" | "frame" | "resize" | "colour" | "fx" | "text" | "layers" | "motion" | "speed" | "audio";
+export type VideoTool = "media" | "cut" | "zoom" | "style" | "frame" | "resize" | "colour" | "fx" | "text" | "layers" | "motion" | "speed" | "audio";
 
 /** A file brought into the editor; the timeline shows stretches of it as reels. */
 export interface PoolMedia {
@@ -216,10 +216,10 @@ export function toolForPage(tool: VideoToolId | null): VideoTool {
   switch (tool) {
     case "crop":
     case "rotate":
+    case "resize":
       return "frame";
     case "trim":
       return "cut";
-    case "resize":
     case "colour":
     case "text":
     case "speed":

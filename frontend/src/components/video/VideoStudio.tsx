@@ -4,6 +4,8 @@ import {
   Camera,
   Crop,
   Film,
+  FolderOpen,
+  ChevronLeft,
   Focus,
   Gauge,
   History,
@@ -14,7 +16,6 @@ import {
   Pause,
   Play,
   Redo2,
-  Scaling,
   Scissors,
   SkipBack,
   SkipForward,
@@ -59,6 +60,8 @@ import { addZoom } from "./smart";
 import { clock, createClock, type Clock } from "./time";
 import NextSteps from "../NextSteps";
 import { Deck } from "./deck";
+import { MediaPanel } from "./MediaPanel";
+import { newLayer } from "../image/LayersPanel";
 import { isPlainTape } from "@/engine/videoReels";
 import { canonical, extOf } from "@/engine/formats";
 import { tapeLooks, usePoolLooks } from "./poolMedia";
@@ -71,9 +74,10 @@ interface RailItem {
   video: boolean;
 }
 
-/** grouped the way the work goes: the timing and the sound, the screen-recording polish, the shape of the frame, its look, then what goes on it */
+/** grouped the way the work goes: the files and their timing, the screen-recording polish, the picture, then what goes on it */
 const RAIL: RailItem[][] = [
   [
+    { id: "media", label: "Media", title: "Media", icon: FolderOpen, video: false },
     { id: "cut", label: "Cut", title: "Cut and trim", icon: Scissors, video: false },
     { id: "speed", label: "Speed", title: "Speed", icon: Gauge, video: false },
     { id: "audio", label: "Sound", title: "Sound", icon: Volume2, video: false },
@@ -83,20 +87,18 @@ const RAIL: RailItem[][] = [
     { id: "style", label: "Style", title: "Background and card", icon: Palette, video: true },
   ],
   [
-    { id: "frame", label: "Frame", title: "Crop, rotate and shape", icon: Crop, video: true },
-    { id: "resize", label: "Resize", title: "Resolution and frame rate", icon: Scaling, video: true },
-  ],
-  [
+    { id: "frame", label: "Frame", title: "Crop, shape and size", icon: Crop, video: true },
     { id: "colour", label: "Colour", title: "Looks and colour", icon: SunMedium, video: true },
     { id: "fx", label: "Effects", title: "Effects on a stretch", icon: Sparkles, video: true },
   ],
   [
-    { id: "text", label: "Text", title: "Titles and captions", icon: Type, video: true },
-    { id: "layers", label: "Overlay", title: "Logos, shapes and overlays", icon: LayersIcon, video: true },
+    { id: "text", label: "Text", title: "Text and graphics", icon: Type, video: true },
     { id: "motion", label: "Motion", title: "Camera move and transitions", icon: Move3d, video: true },
   ],
 ];
 const RAIL_FLAT = RAIL.flat();
+/** an overlay's settings open from the timeline or the text panel, under the text tool, not as a tool of their own */
+const OVERLAY: RailItem = { id: "layers", label: "Text", title: "Overlay", icon: LayersIcon, video: true };
 /** the tools people open the editor for most, offered before there is a video */
 const QUICK: VideoTool[] = ["cut", "zoom", "text", "frame", "speed", "audio"];
 
@@ -110,11 +112,11 @@ function editedTools(s: VideoSettings, duration: number): Set<VideoTool> {
   if (s.zooms.length || s.highlight.kind !== "none") on.add("zoom");
   if (JSON.stringify(s.style) !== JSON.stringify(NO_STYLE)) on.add("style");
   if (s.rotate || s.flipH || s.flipV || s.crop || s.aspect) on.add("frame");
-  if (s.height !== null || s.fps !== null) on.add("resize");
+  if (s.height !== null || s.fps !== null) on.add("frame");
   if (!isNeutralLook(s.look) || s.key.enabled) on.add("colour");
   if (s.effects.length) on.add("fx");
   if (s.texts.length) on.add("text");
-  if (s.layers.length) on.add("layers");
+  if (s.layers.length) on.add("text");
   if (!isNoMotion(s.motion) || s.dip.kind !== "none" || s.vfadeIn || s.vfadeOut) on.add("motion");
   return on;
 }
@@ -777,6 +779,44 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   };
 
   const joinInput = useRef<HTMLInputElement>(null);
+  /** Pictures go over the video at the playhead, as overlays. */
+  const addPictures = async (files: File[]) => {
+    const st = useVideoStudio.getState();
+    const total = st.info?.duration ?? 0;
+    for (const f of files) {
+      let bmp: ImageBitmap;
+      try {
+        bmp = await createImageBitmap(f);
+      } catch {
+        continue;
+      }
+      const ratio = bmp.height / bmp.width;
+      bmp.close();
+      const from = playhead.get();
+      const l = { ...newLayer({ kind: "image", name: f.name.replace(/\.[^.]+$/, "") || "Image", asset: st.addAsset(f), w: 0.3, ratio, x: 0.82, y: 0.15 }), from, to: Math.min(total, from + Math.max(2, total / 4)) };
+      st.set((x) => ({ layers: [...x.layers, l] }));
+      st.select(l.id);
+      st.setTool("layers");
+    }
+  };
+  /** Files brought in: videos and sounds join the pool, pictures go over the video. */
+  const bring = async (files: File[]) => {
+    const pictures = files.filter((f) => f.type.startsWith("image/"));
+    const media = files.filter((f) => isEditableMedia(f.name));
+    if (media.length) {
+      setTool("media");
+      await addMedia(media);
+    }
+    if (pictures.length && isVideo) await addPictures(pictures);
+  };
+  const bringRef = useRef(bring);
+  bringRef.current = bring;
+  useEffect(() => {
+    const on = (e: Event) => void bringRef.current((e as CustomEvent<File[]>).detail);
+    window.addEventListener("ac-video-files", on);
+    return () => window.removeEventListener("ac-video-files", on);
+  }, []);
+
   /** Brings more files in and puts them after the last clip, as clips of their own; nothing is encoded. */
   const join = async (extra: File[], look: LiveLook | null = null) => {
     if (!extra.length) return;
@@ -862,7 +902,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   };
   const recorder = <RecordDialog open={recording} canAppend={Boolean(file && isVideo)} onClose={() => setRecording(false)} onDone={recorded} />;
 
-  const joinPicker = <input ref={joinInput} type="file" multiple accept="video/*,.mkv,.mov" hidden onChange={(e) => (e.target.files && void join([...e.target.files].filter((f) => isEditableMedia(f.name))), (e.target.value = ""))} />;
+  const joinPicker = <input ref={joinInput} type="file" multiple accept="video/*,audio/*,image/*,.mkv,.mov,.m4a,.flac,.opus" hidden onChange={(e) => (e.target.files && void bring([...e.target.files]), (e.target.value = ""))} />;
 
   const pickFiles = (
     <input ref={fileInput} type="file" accept="video/*,audio/*,.mkv,.mov,.m4a,.flac,.opus" hidden onChange={(e) => (e.target.files?.[0] && isEditableMedia(e.target.files[0].name) && load(e.target.files[0]), (e.target.value = ""))} />
@@ -895,7 +935,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const groups = RAIL.map((g) => g.filter((r) => isVideo || !r.video)).filter((g) => g.length);
   const rail = groups.flat();
   const edited = info ? editedTools(s, info.duration) : new Set<VideoTool>();
-  const railItem = rail.find((r) => r.id === tool) ?? rail[0]!;
+  const panelItem = tool === "layers" && isVideo ? OVERLAY : (rail.find((r) => r.id === tool) ?? rail.find((r) => r.id === "cut")!);
+  const railItem = panelItem === OVERLAY ? rail.find((r) => r.id === "text")! : panelItem;
   const audioOut = AUDIO_FORMATS.includes(s.format);
   const final = layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, s.height);
   const turned = s.rotate === 90 || s.rotate === 270;
@@ -1078,25 +1119,33 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
           )}
         </div>
 
-        <aside className="flex min-h-0 flex-col border-t border-line bg-canvas/40 lg:border-t-0 lg:border-l" aria-label={railItem.title}>
-          <h2 className="px-4 pt-4 pb-1 text-[0.98rem] font-semibold tracking-[-0.01em] text-ink">{railItem.title}</h2>
+        <aside className="flex min-h-0 flex-col border-t border-line bg-canvas/40 lg:border-t-0 lg:border-l" aria-label={panelItem.title}>
+          <h2 className="flex items-center gap-2 px-4 pt-4 pb-1 text-[0.98rem] font-semibold tracking-[-0.01em] text-ink">
+            {panelItem === OVERLAY && (
+              <button type="button" onClick={() => setTool("text")} aria-label="Back to text and graphics" title="Back to text and graphics" className="press -ml-1 flex h-6 w-6 items-center justify-center rounded-md text-mute hover:bg-sunken hover:text-ink">
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            )}
+            {panelItem.title}
+          </h2>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
             {!info ? (
               <p className="animate-pulse pt-2 text-[0.84rem] text-mute">{error ? "" : "Reading the file…"}</p>
             ) : (
               <>
-                {railItem.id === "cut" && <AtPlayhead playhead={playhead} media={media}>{(now) => <CutPanel now={now} duration={info.duration} isVideo={isVideo} hasAudio={info.hasAudio} onJoin={() => joinInput.current?.click()} onRecord={() => setRecording(true)} onReplace={() => fileInput.current?.click()} busy={busy} />}</AtPlayhead>}
-                {railItem.id === "zoom" && <AtPlayhead playhead={playhead} media={media}>{(now) => <ZoomPanel now={now} duration={info.duration} source={{ w: vw, h: vh }} />}</AtPlayhead>}
-                {railItem.id === "style" && <StylePanel />}
-                {railItem.id === "frame" && <FramePanel ratio={s.aspect ?? ratio} setRatio={setRatio} mode={s.aspect ? "fit" : frameMode} setMode={setFrameMode} turnedRatio={turnedRatio} />}
-                {railItem.id === "resize" && <ResizePanel outW={final.outW} outH={final.outH} fullH={layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, null).outH} />}
-                {railItem.id === "colour" && <ColourPanel frame={frames[Math.floor(frames.length / 3)]} />}
-                {railItem.id === "fx" && <AtPlayhead playhead={playhead} media={media}>{(now) => <EffectsPanel now={now} duration={info.duration} />}</AtPlayhead>}
-                {railItem.id === "text" && <AtPlayhead playhead={playhead} media={media}>{(now) => <VideoTextPanel now={now} duration={info.duration} />}</AtPlayhead>}
-                {railItem.id === "layers" && <AtPlayhead playhead={playhead} media={media}>{(now) => <VideoLayersPanel now={now} duration={info.duration} />}</AtPlayhead>}
-                {railItem.id === "motion" && <MotionPanel clips={s.segments.length} />}
-                {railItem.id === "speed" && <SpeedPanel />}
-                {railItem.id === "audio" && <AudioPanel isVideo={isVideo} audioOut={audioOut} hasAudio={info.hasAudio} />}
+                {panelItem.id === "media" && <MediaPanel looks={looks} onAdd={() => joinInput.current?.click()} onRecord={() => setRecording(true)} busy={busy} />}
+                {panelItem.id === "cut" && <AtPlayhead playhead={playhead} media={media}>{(now) => <CutPanel now={now} duration={info.duration} hasAudio={info.hasAudio} />}</AtPlayhead>}
+                {panelItem.id === "zoom" && <AtPlayhead playhead={playhead} media={media}>{(now) => <ZoomPanel now={now} duration={info.duration} source={{ w: vw, h: vh }} />}</AtPlayhead>}
+                {panelItem.id === "style" && <StylePanel />}
+                {panelItem.id === "frame" && <FramePanel ratio={s.aspect ?? ratio} setRatio={setRatio} mode={s.aspect ? "fit" : frameMode} setMode={setFrameMode} turnedRatio={turnedRatio} />}
+                {panelItem.id === "frame" && <ResizePanel outW={final.outW} outH={final.outH} fullH={layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, null).outH} />}
+                {panelItem.id === "colour" && <ColourPanel frame={frames[Math.floor(frames.length / 3)]} />}
+                {panelItem.id === "fx" && <AtPlayhead playhead={playhead} media={media}>{(now) => <EffectsPanel now={now} duration={info.duration} />}</AtPlayhead>}
+                {panelItem.id === "text" && <AtPlayhead playhead={playhead} media={media}>{(now) => <VideoTextPanel now={now} duration={info.duration} />}</AtPlayhead>}
+                {panelItem.id === "layers" && <AtPlayhead playhead={playhead} media={media}>{(now) => <VideoLayersPanel now={now} duration={info.duration} />}</AtPlayhead>}
+                {panelItem.id === "motion" && <MotionPanel clips={s.segments.length} />}
+                {panelItem.id === "speed" && <SpeedPanel />}
+                {panelItem.id === "audio" && <AudioPanel isVideo={isVideo} audioOut={audioOut} hasAudio={info.hasAudio} />}
               </>
             )}
           </div>

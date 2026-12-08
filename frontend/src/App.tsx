@@ -127,7 +127,6 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
   const applyAiPreset = useAi((s) => s.applyPreset);
   const addToImage = useImageStudio((s) => s.add);
   const applyImagePreset = useImageStudio((s) => s.applyPreset);
-  const loadVideo = useVideoStudio((s) => s.load);
   const applyVideoPreset = useVideoStudio((s) => s.applyPreset);
   const imagesOpen = useImageStudio((s) => s.images.length > 0);
   const videoOpen = useVideoStudio((s) => s.file !== null);
@@ -168,11 +167,15 @@ export default function App({ path: serverPath = "/" }: { path?: string }) {
         else launchMockup(mockupPreset, files);
       }
       else if (mode === "video") {
-        const media = files.find((f) => isEditableMedia(f.name));
-        if (media) loadVideo(media);
+        // an open project takes more files into its pool; a new one starts from the first video or sound
+        if (videoOpen) window.dispatchEvent(new CustomEvent("ac-video-files", { detail: files }));
+        else {
+          const media = files.filter((f) => isEditableMedia(f.name));
+          if (media.length) void useVideoStudio.getState().addMedia(media);
+        }
       } else addFiles(files);
     },
-    [mode, addFiles, addToCompress, addToAi, addToImage, loadVideo, mockupOpen, launchMockup, mockupPreset],
+    [mode, addFiles, addToCompress, addToAi, addToImage, videoOpen, mockupOpen, launchMockup, mockupPreset],
   );
   const dragging = useDropTarget(onFiles);
   const studioPlaceholder = <PdfDropZone tool={route.kind === "pdf" ? (route.tool?.id ?? null) : null} dragging={dragging} />;
