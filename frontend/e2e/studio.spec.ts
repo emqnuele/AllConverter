@@ -99,14 +99,24 @@ test("the video editor recolours a stretch with a palette, pastes it again and s
   expect(dur).toBeGreaterThan(1);
 });
 
-test("the video editor joins a second clip after the first", async ({ page }) => {
+test("the video editor keeps added files as clips, reorders them and exports both without joining first", async ({ page }) => {
   await page.goto("/video");
   await page.locator("input[type=file]:not([multiple])").first().setInputFiles(join(WORK, "talk.webm"));
   await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
-  const before = await page.locator("p", { hasText: /^Result/ }).first().textContent();
-  await page.locator("input[multiple]").setInputFiles(join(WORK, "talk.webm"));
-  await expect(page.getByText("-joined.webm").or(page.getByText(/joined/))).toBeVisible({ timeout: 60_000 });
-  expect(before).toBeTruthy();
+  const one = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", join(WORK, "talk.webm")]).toString());
+  const two = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", join(WORK, "talk.mp4")]).toString());
+  await page.locator("input[multiple]").setInputFiles(join(WORK, "talk.mp4"));
+  const pool = page.getByRole("list", { name: "Media" });
+  await expect(pool.getByRole("listitem")).toHaveCount(2);
+  await page.getByRole("button", { name: "Cut", exact: true }).click();
+  const clips = page.getByRole("list", { name: "Clips in play order" }).getByRole("listitem");
+  await expect(clips).toHaveCount(2);
+  await expect(clips.nth(1)).toContainText("talk.mp4");
+  await page.getByRole("button", { name: "Move clip 2 earlier" }).click();
+  await expect(clips.nth(0)).toContainText("talk.mp4");
+  const out = await save(page, "Save video", "pool");
+  const dur = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).toString());
+  expect(Math.abs(dur - (one + two))).toBeLessThan(0.6);
 });
 
 test("the video editor shortcuts keep working after a control is clicked", async ({ page }) => {

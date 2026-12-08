@@ -8,12 +8,23 @@ import { clock } from "./time";
 
 /** what a pool file carries while it is dragged onto the timeline */
 export const MEDIA_DRAG = "application/x-allconverter-media";
+export const PICTURE_DRAG = "application/x-allconverter-picture";
+
+const urls = new WeakMap<Blob, string>();
+const urlOf = (b: Blob) => {
+  let u = urls.get(b);
+  if (!u) urls.set(b, (u = URL.createObjectURL(b)));
+  return u;
+};
 
 const btn = "press flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-sunken text-[0.78rem] font-medium text-ink-2 hover:text-ink disabled:opacity-40";
 
 /** Every file brought into the project, ready to go on the timeline as many times as it is needed. */
-export function MediaPanel({ looks, onAdd, onRecord, busy }: { looks: Record<string, MediaLook>; onAdd(): void; onRecord(): void; busy: boolean }) {
+export function MediaPanel({ looks, onAdd, onRecord, onPicture, busy }: { looks: Record<string, MediaLook>; onAdd(): void; onRecord(): void; onPicture(asset: string): void; busy: boolean }) {
   const pool = useVideoStudio((st) => st.pool);
+  const assets = useVideoStudio((st) => st.assets);
+  const layers = useVideoStudio((st) => st.s.layers);
+  const pictures = Object.entries(assets).filter(([, b]) => b instanceof File && b.type.startsWith("image/")) as [string, File][];
   const reels = useVideoStudio((st) => st.s.reels);
   const segments = useVideoStudio((st) => st.s.segments);
   const placeMedia = useVideoStudio((st) => st.placeMedia);
@@ -32,8 +43,8 @@ export function MediaPanel({ looks, onAdd, onRecord, busy }: { looks: Record<str
           <Video className="h-4 w-4" /> Record
         </button>
       </div>
-      <Note>Drag a file onto the timeline to put it where you drop it, or press + to add it at the end. Nothing is re-encoded until you export. Pictures go over the video as overlays.</Note>
-      <Section title={`In this project (${pool.length})`}>
+      <Note>Drag clips onto the video track and pictures onto the graphics track. Nothing is re-encoded until you export.</Note>
+      <Section title={`Clips (${pool.length})`}>
         <ul className="grid grid-cols-2 gap-2" aria-label="Media">
           {pool.map((m) => {
             const look = looks[m.id];
@@ -79,6 +90,35 @@ export function MediaPanel({ looks, onAdd, onRecord, busy }: { looks: Record<str
         </ul>
         {note && <Note tone="bad">{note}</Note>}
       </Section>
+      {pictures.length > 0 && (
+        <Section title={`Pictures (${pictures.length})`}>
+          <ul className="grid grid-cols-3 gap-2" aria-label="Pictures">
+            {pictures.map(([key, f]) => {
+              const used = layers.filter((l) => l.asset === key).length;
+              return (
+                <li key={key} className="group relative">
+                  <div
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData(PICTURE_DRAG, key);
+                      e.dataTransfer.effectAllowed = "copy";
+                    }}
+                    title={`${f.name}. Drag it onto the graphics track.`}
+                    className="relative flex aspect-square cursor-grab items-center justify-center overflow-hidden rounded-xl bg-[repeating-conic-gradient(var(--color-sunken)_0_25%,transparent_0_50%)] bg-[length:12px_12px] ring-1 ring-line active:cursor-grabbing"
+                  >
+                    <img src={urlOf(f)} alt="" draggable={false} className="max-h-full max-w-full object-contain" />
+                    {used > 0 && <span className="tabular absolute bottom-1 left-1 rounded bg-accent px-1 text-[0.64rem] font-semibold text-accent-ink">{used}×</span>}
+                  </div>
+                  <p className="mt-1 truncate text-[0.72rem] text-ink-2">{f.name}</p>
+                  <button type="button" onClick={() => onPicture(key)} aria-label={`Add ${f.name} at the playhead`} title="Add at the playhead" className="press absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full bg-accent text-accent-ink opacity-0 shadow transition-opacity group-hover:opacity-100 focus:opacity-100 pointer-coarse:opacity-100">
+                    <Plus className="h-3.5 w-3.5" strokeWidth={2.6} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+      )}
     </>
   );
 }

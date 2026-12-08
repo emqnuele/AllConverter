@@ -1,5 +1,5 @@
 import { reelAt } from "@/engine/videoReels";
-import { MEDIA_DRAG } from "./MediaPanel";
+import { MEDIA_DRAG, PICTURE_DRAG } from "./MediaPanel";
 import { claimedDrops } from "@/lib/useDropTarget";
 import { filesFromDataTransfer } from "@/lib/intake";
 import { AudioLines, Film, Focus, Layers, Magnet, Sparkles, Type, ZoomIn, ZoomOut } from "lucide-react";
@@ -114,11 +114,12 @@ function VolumeLine() {
   );
 }
 
-function Lane({ icon, label, className = "", children }: { icon: ReactNode; label: string; className?: string; children: ReactNode }) {
+function Lane({ icon, tag, label, className = "", children }: { icon: ReactNode; tag: string; label: string; className?: string; children: ReactNode }) {
   return (
     <div className={`relative ${className}`} aria-label={label}>
-      <span className="pointer-events-none absolute top-1/2 -left-8 flex h-6 w-6 -translate-y-1/2 items-center justify-center text-faint" title={label}>
-        {icon}
+      <span className="pointer-events-none absolute top-1/2 -left-10 flex w-8 -translate-y-1/2 flex-col items-center leading-none text-faint" title={label}>
+        <span className="tabular text-[0.66rem] font-semibold text-ink-2">{tag}</span>
+        <span className="mt-0.5 [&>svg]:h-3 [&>svg]:w-3">{icon}</span>
       </span>
       {children}
     </div>
@@ -137,6 +138,7 @@ export default function Timeline({
   onSeek,
   isVideo,
   onFiles,
+  onPicture,
 }: {
   duration: number;
   frames: string[];
@@ -144,7 +146,8 @@ export default function Timeline({
   playhead: Clock;
   onSeek(t: number): void;
   isVideo: boolean;
-  onFiles(files: File[], at: number): void;
+  onFiles(files: File[], at: number, t: number): void;
+  onPicture(asset: string, t: number): void;
 }) {
   const placeMedia = useVideoStudio((st) => st.placeMedia);
   const [dropAt, setDropAt] = useState<number | null>(null);
@@ -350,7 +353,7 @@ export default function Timeline({
       className="relative select-none"
       onDragOver={(e) => {
         const types = e.dataTransfer.types;
-        if (!types.includes(MEDIA_DRAG) && !types.includes("Files")) return;
+        if (!types.includes(MEDIA_DRAG) && !types.includes(PICTURE_DRAG) && !types.includes("Files")) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "copy";
         const t = timeAt(e.clientX);
@@ -364,6 +367,12 @@ export default function Timeline({
         setDropAt(null);
         const t = timeAt(e.clientX);
         const k = segs.filter((g) => (g.start + g.end) / 2 < t).length;
+        const pic = e.dataTransfer.getData(PICTURE_DRAG);
+        if (pic) {
+          e.preventDefault();
+          onPicture(pic, t);
+          return;
+        }
         const id = e.dataTransfer.getData(MEDIA_DRAG);
         if (id) {
           e.preventDefault();
@@ -374,7 +383,7 @@ export default function Timeline({
         e.preventDefault();
         claimedDrops.add(e.nativeEvent);
         const files = await filesFromDataTransfer(e.dataTransfer);
-        if (files.length) onFiles(files, k);
+        if (files.length) onFiles(files, k, t);
       }}
     >
       {dropAt !== null && <div className="pointer-events-none absolute top-6 bottom-0 z-20 w-0.5 -translate-x-1/2 rounded-full bg-accent shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_25%,transparent)]" style={{ left: `calc(3rem + (100% - 4rem) * ${dropAt / duration} * ${zoom} - ${scrollX}px)` }} />}
@@ -391,8 +400,103 @@ export default function Timeline({
           </div>
 
           <div className="space-y-1.5">
+            {/* zooms */}
+            {isVideo && s.zooms.length > 0 && (
+              <Lane icon={<Focus className="h-3.5 w-3.5" />} tag="ZM" label="Zoom" className="h-7">
+                <div data-lane="zoom" className="absolute inset-0 rounded-md bg-sunken" title="Double-click to add a zoom here" />
+                                {s.zooms.map((z) => {
+                  const on = selected === z.id;
+                  return (
+                    <div
+                      key={z.id}
+                      onPointerDown={(e) => (setTool("zoom"), down("text-move", z.id, z.from, z.to)(e))}
+                      className={`absolute inset-y-0.5 z-10 flex cursor-grab items-center gap-1 overflow-hidden rounded-md px-2.5 text-[0.7rem] font-semibold whitespace-nowrap ${on ? "bg-accent text-accent-ink" : "bg-accent/20 text-accent ring-1 ring-accent/30 ring-inset hover:bg-accent/30"}`}
+                      style={{ left: pct(z.from), width: `calc(${pct(z.to)} - ${pct(z.from)})` }}
+                      title={`Zoom ${z.scale}×${z.follow ? ", following the action" : ""}: ${clock(z.from)} to ${clock(z.to)}`}
+                    >
+                      <span className="truncate">
+                        {z.scale}×{z.follow ? " follow" : ""}
+                      </span>
+                      <span onPointerDown={(e) => (setTool("zoom"), down("text-start", z.id, z.from, z.to)(e))} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" />
+                      <span onPointerDown={(e) => (setTool("zoom"), down("text-end", z.id, z.from, z.to)(e))} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" />
+                    </div>
+                  );
+                })}
+              </Lane>
+            )}
+
+            {/* range effects */}
+            {isVideo && s.effects.length > 0 && (
+              <Lane icon={<Sparkles className="h-3.5 w-3.5" />} tag="FX" label="Effects" className="h-7">
+                <div className="absolute inset-0 rounded-md bg-sunken" />
+                                {s.effects.map((fx) => {
+                  const on = selected === fx.id;
+                  return (
+                    <div
+                      key={fx.id}
+                      onPointerDown={(e) => (setTool("fx"), down("text-move", fx.id, fx.from, fx.to)(e))}
+                      className={`absolute inset-y-0.5 z-10 flex cursor-grab items-center overflow-hidden rounded-md px-2.5 text-[0.7rem] font-semibold whitespace-nowrap ${on ? "bg-violet-500 text-white" : "bg-violet-500/20 text-violet-600 ring-1 ring-violet-500/35 ring-inset hover:bg-violet-500/30 dark:text-violet-300"}`}
+                      style={{ left: pct(fx.from), width: `calc(${pct(fx.to)} - ${pct(fx.from)})` }}
+                      title={`${fxLabel(fx)}: ${clock(fx.from)} to ${clock(fx.to)}`}
+                    >
+                      <span className="truncate">{fxLabel(fx)}</span>
+                      <span onPointerDown={(e) => (setTool("fx"), down("text-start", fx.id, fx.from, fx.to)(e))} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" />
+                      <span onPointerDown={(e) => (setTool("fx"), down("text-end", fx.id, fx.from, fx.to)(e))} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" />
+                    </div>
+                  );
+                })}
+              </Lane>
+            )}
+
+            {/* titles */}
+            {isVideo && s.texts.length > 0 && (
+              <Lane icon={<Type className="h-3.5 w-3.5" />} tag="T1" label="Text" className="h-7">
+                <div className="absolute inset-0 rounded-md bg-sunken" />
+                                {s.texts.map((t) => {
+                  const on = selected === t.id;
+                  return (
+                    <div
+                      key={t.id}
+                      onPointerDown={(e) => (setTool("text"), down("text-move", t.id, t.from, t.to)(e))}
+                      className={`absolute inset-y-0.5 z-10 flex cursor-grab items-center overflow-hidden rounded-md px-2.5 text-[0.7rem] font-medium whitespace-nowrap ${on ? "bg-accent text-accent-ink" : "bg-ink/80 text-canvas hover:bg-ink"}`}
+                      style={{ left: pct(t.from), width: `calc(${pct(t.to)} - ${pct(t.from)})` }}
+                      title={`${t.text}: ${clock(t.from)} to ${clock(t.to)}`}
+                    >
+                      <span className="truncate">{t.text || "Text"}</span>
+                      <span onPointerDown={(e) => (setTool("text"), down("text-start", t.id, t.from, t.to)(e))} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" />
+                      <span onPointerDown={(e) => (setTool("text"), down("text-end", t.id, t.from, t.to)(e))} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" />
+                    </div>
+                  );
+                })}
+              </Lane>
+            )}
+
+            {/* overlays */}
+            {isVideo && (
+              <Lane icon={<Layers className="h-3.5 w-3.5" />} tag="V2" label="Graphics" className="h-7">
+                <div data-lane="graphics" className="absolute inset-0 rounded-md bg-sunken" />
+                {s.layers.length === 0 && <span className="pointer-events-none absolute inset-0 flex items-center px-2 text-[0.7rem] text-faint">Drag a picture here from Media</span>}
+                {s.layers.map((t) => {
+                  const on = selected === t.id;
+                  return (
+                    <div
+                      key={t.id}
+                      onPointerDown={(e) => (setTool("layers"), down("text-move", t.id, t.from, t.to)(e))}
+                      className={`absolute inset-y-0.5 z-10 flex cursor-grab items-center overflow-hidden rounded-md px-2.5 text-[0.7rem] font-medium whitespace-nowrap ${on ? "bg-accent text-accent-ink" : "bg-ink/60 text-canvas hover:bg-ink/80"}`}
+                      style={{ left: pct(t.from), width: `calc(${pct(t.to)} - ${pct(t.from)})` }}
+                      title={`${t.name}: ${clock(t.from)} to ${clock(t.to)}`}
+                    >
+                      <span className="truncate">{t.name}</span>
+                      <span onPointerDown={(e) => (setTool("layers"), down("text-start", t.id, t.from, t.to)(e))} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" />
+                      <span onPointerDown={(e) => (setTool("layers"), down("text-end", t.id, t.from, t.to)(e))} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" />
+                    </div>
+                  );
+                })}
+              </Lane>
+            )}
+
             {/* clips */}
-            <Lane icon={isVideo ? <Film className="h-3.5 w-3.5" /> : <AudioLines className="h-3.5 w-3.5" />} label={isVideo ? "Video" : "Audio"} className="h-16">
+            <Lane icon={isVideo ? <Film className="h-3.5 w-3.5" /> : <AudioLines className="h-3.5 w-3.5" />} tag={isVideo ? "V1" : "A1"} label={isVideo ? "Video" : "Audio"} className="h-16">
               <div className="absolute inset-0 cursor-pointer overflow-hidden rounded-lg bg-[#0b0d12]">
                 {isVideo && frames.length > 0 ? (
                   <div className="absolute inset-0 flex" style={{ filter: filter === "none" ? undefined : filter }}>
@@ -461,114 +565,9 @@ export default function Timeline({
               })}
             </Lane>
 
-            {/* zooms */}
-            {isVideo && (
-              <Lane icon={<Focus className="h-3.5 w-3.5" />} label="Zoom" className="h-7">
-                <div data-lane="zoom" className="absolute inset-0 rounded-md bg-sunken" title="Double-click to add a zoom here" />
-                {s.zooms.length === 0 && (
-                  <span className="pointer-events-none absolute inset-0 flex items-center px-2 text-[0.7rem] text-faint">
-                    Press Z to zoom in at the playhead, or let Zoom find the action
-                  </span>
-                )}
-                {s.zooms.map((z) => {
-                  const on = selected === z.id;
-                  return (
-                    <div
-                      key={z.id}
-                      onPointerDown={(e) => (setTool("zoom"), down("text-move", z.id, z.from, z.to)(e))}
-                      className={`absolute inset-y-0.5 z-10 flex cursor-grab items-center gap-1 overflow-hidden rounded-md px-2.5 text-[0.7rem] font-semibold whitespace-nowrap ${on ? "bg-accent text-accent-ink" : "bg-accent/20 text-accent ring-1 ring-accent/30 ring-inset hover:bg-accent/30"}`}
-                      style={{ left: pct(z.from), width: `calc(${pct(z.to)} - ${pct(z.from)})` }}
-                      title={`Zoom ${z.scale}×${z.follow ? ", following the action" : ""}: ${clock(z.from)} to ${clock(z.to)}`}
-                    >
-                      <span className="truncate">
-                        {z.scale}×{z.follow ? " follow" : ""}
-                      </span>
-                      <span onPointerDown={(e) => (setTool("zoom"), down("text-start", z.id, z.from, z.to)(e))} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" />
-                      <span onPointerDown={(e) => (setTool("zoom"), down("text-end", z.id, z.from, z.to)(e))} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" />
-                    </div>
-                  );
-                })}
-              </Lane>
-            )}
-
-            {/* range effects */}
-            {isVideo && (
-              <Lane icon={<Sparkles className="h-3.5 w-3.5" />} label="Effects" className="h-7">
-                <div className="absolute inset-0 rounded-md bg-sunken" />
-                {s.effects.length === 0 && (
-                  <span className="pointer-events-none absolute inset-0 flex items-center px-2 text-[0.7rem] text-faint">Effects like black and white or a palette apply to the stretch you choose</span>
-                )}
-                {s.effects.map((fx) => {
-                  const on = selected === fx.id;
-                  return (
-                    <div
-                      key={fx.id}
-                      onPointerDown={(e) => (setTool("fx"), down("text-move", fx.id, fx.from, fx.to)(e))}
-                      className={`absolute inset-y-0.5 z-10 flex cursor-grab items-center overflow-hidden rounded-md px-2.5 text-[0.7rem] font-semibold whitespace-nowrap ${on ? "bg-violet-500 text-white" : "bg-violet-500/20 text-violet-600 ring-1 ring-violet-500/35 ring-inset hover:bg-violet-500/30 dark:text-violet-300"}`}
-                      style={{ left: pct(fx.from), width: `calc(${pct(fx.to)} - ${pct(fx.from)})` }}
-                      title={`${fxLabel(fx)}: ${clock(fx.from)} to ${clock(fx.to)}`}
-                    >
-                      <span className="truncate">{fxLabel(fx)}</span>
-                      <span onPointerDown={(e) => (setTool("fx"), down("text-start", fx.id, fx.from, fx.to)(e))} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" />
-                      <span onPointerDown={(e) => (setTool("fx"), down("text-end", fx.id, fx.from, fx.to)(e))} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" />
-                    </div>
-                  );
-                })}
-              </Lane>
-            )}
-
-            {/* titles */}
-            {isVideo && (
-              <Lane icon={<Type className="h-3.5 w-3.5" />} label="Text" className="h-7">
-                <div className="absolute inset-0 rounded-md bg-sunken" />
-                {s.texts.length === 0 && (
-                  <span className="pointer-events-none absolute inset-0 flex items-center px-2 text-[0.7rem] text-faint">Texts you add show here; drag them to set when they appear</span>
-                )}
-                {s.texts.map((t) => {
-                  const on = selected === t.id;
-                  return (
-                    <div
-                      key={t.id}
-                      onPointerDown={(e) => (setTool("text"), down("text-move", t.id, t.from, t.to)(e))}
-                      className={`absolute inset-y-0.5 z-10 flex cursor-grab items-center overflow-hidden rounded-md px-2.5 text-[0.7rem] font-medium whitespace-nowrap ${on ? "bg-accent text-accent-ink" : "bg-ink/80 text-canvas hover:bg-ink"}`}
-                      style={{ left: pct(t.from), width: `calc(${pct(t.to)} - ${pct(t.from)})` }}
-                      title={`${t.text}: ${clock(t.from)} to ${clock(t.to)}`}
-                    >
-                      <span className="truncate">{t.text || "Text"}</span>
-                      <span onPointerDown={(e) => (setTool("text"), down("text-start", t.id, t.from, t.to)(e))} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" />
-                      <span onPointerDown={(e) => (setTool("text"), down("text-end", t.id, t.from, t.to)(e))} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" />
-                    </div>
-                  );
-                })}
-              </Lane>
-            )}
-
-            {/* overlays */}
-            {isVideo && s.layers.length > 0 && (
-              <Lane icon={<Layers className="h-3.5 w-3.5" />} label="Overlay" className="h-7">
-                <div className="absolute inset-0 rounded-md bg-sunken" />
-                {s.layers.map((t) => {
-                  const on = selected === t.id;
-                  return (
-                    <div
-                      key={t.id}
-                      onPointerDown={(e) => (setTool("layers"), down("text-move", t.id, t.from, t.to)(e))}
-                      className={`absolute inset-y-0.5 z-10 flex cursor-grab items-center overflow-hidden rounded-md px-2.5 text-[0.7rem] font-medium whitespace-nowrap ${on ? "bg-accent text-accent-ink" : "bg-ink/60 text-canvas hover:bg-ink/80"}`}
-                      style={{ left: pct(t.from), width: `calc(${pct(t.to)} - ${pct(t.from)})` }}
-                      title={`${t.name}: ${clock(t.from)} to ${clock(t.to)}`}
-                    >
-                      <span className="truncate">{t.name}</span>
-                      <span onPointerDown={(e) => (setTool("layers"), down("text-start", t.id, t.from, t.to)(e))} className="absolute inset-y-0 left-0 w-2 cursor-ew-resize" />
-                      <span onPointerDown={(e) => (setTool("layers"), down("text-end", t.id, t.from, t.to)(e))} className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" />
-                    </div>
-                  );
-                })}
-              </Lane>
-            )}
-
             {/* sound */}
             {isVideo && (
-              <Lane icon={<AudioLines className="h-3.5 w-3.5" />} label="Sound" className="h-9">
+              <Lane icon={<AudioLines className="h-3.5 w-3.5" />} tag="A1" label="Sound" className="h-9">
                 <div className={`absolute inset-0 overflow-hidden rounded-md bg-sunken ${s.mute ? "opacity-30" : ""}`}>
                   {waveform && <div className="absolute inset-0 origin-center" style={{ transform: `scaleY(${Math.min(2, Math.pow(10, s.volume / 20)).toFixed(3)})` }}>{waveform}</div>}
                   {!waveform && <span className="absolute inset-0 flex items-center px-2 text-[0.7rem] text-faint">{peaks === null ? "No sound" : ""}</span>}

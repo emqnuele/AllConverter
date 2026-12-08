@@ -782,34 +782,38 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
 
   const joinInput = useRef<HTMLInputElement>(null);
   /** Pictures go over the video at the playhead, as overlays. */
-  const addPictures = async (files: File[]) => {
+  /** Puts a picture from the pool on the graphics track, starting at a moment. */
+  const placePicture = async (asset: string, from: number) => {
     const st = useVideoStudio.getState();
-    const total = st.info?.duration ?? 0;
-    for (const f of files) {
-      let bmp: ImageBitmap;
-      try {
-        bmp = await createImageBitmap(f);
-      } catch {
-        continue;
-      }
-      const ratio = bmp.height / bmp.width;
-      bmp.close();
-      const from = playhead.get();
-      const l = { ...newLayer({ kind: "image", name: f.name.replace(/\.[^.]+$/, "") || "Image", asset: st.addAsset(f), w: 0.3, ratio, x: 0.82, y: 0.15 }), from, to: Math.min(total, from + Math.max(2, total / 4)) };
-      st.set((x) => ({ layers: [...x.layers, l] }));
-      st.select(l.id);
-      st.setTool("layers");
+    const f = st.assets[asset];
+    if (!f) return;
+    let bmp: ImageBitmap;
+    try {
+      bmp = await createImageBitmap(f);
+    } catch {
+      return;
     }
+    const ratio = bmp.height / bmp.width;
+    bmp.close();
+    const total = st.info?.duration ?? 0;
+    const name = f instanceof File ? f.name.replace(/\.[^.]+$/, "") || "Image" : "Image";
+    const l = { ...newLayer({ kind: "image", name, asset, w: 0.3, ratio, x: 0.82, y: 0.15 }), from, to: Math.min(total, from + Math.max(2, Math.min(5, total / 4))) };
+    st.set((x) => ({ layers: [...x.layers, l] }));
+    st.select(l.id);
+    st.setTool("layers");
   };
   /** Files brought in: videos and sounds join the pool, pictures go over the video. */
-  const bring = async (files: File[], at?: number) => {
+  const bring = async (files: File[], at?: number, t?: number) => {
     const pictures = files.filter((f) => f.type.startsWith("image/"));
     const media = files.filter((f) => isEditableMedia(f.name));
     if (media.length) {
       if (at === undefined) setTool("media");
       await addMedia(media, at);
     }
-    if (pictures.length && isVideo) await addPictures(pictures);
+    // pictures wait in the pool like any media, unless they were dropped straight on the timeline
+    const keys = pictures.map((f) => useVideoStudio.getState().addAsset(f));
+    if (t !== undefined && isVideo) for (const k of keys) await placePicture(k, t);
+    else if (keys.length && !media.length) setTool("media");
   };
   const bringRef = useRef(bring);
   bringRef.current = bring;
@@ -1116,7 +1120,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                   {keys && <Shortcuts onClose={() => setKeys(false)} />}
                 </div>
               </div>
-              <Timeline duration={info.duration} frames={frames} peaks={peaks} playhead={playhead} onSeek={seek} isVideo={isVideo} onFiles={(f, at) => void bring(f, at)} />
+              <Timeline duration={info.duration} frames={frames} peaks={peaks} playhead={playhead} onSeek={seek} isVideo={isVideo} onFiles={(f, at, t) => void bring(f, at, t)} onPicture={(k, t) => void placePicture(k, t)} />
             </div>
           )}
         </div>
@@ -1135,7 +1139,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
               <p className="animate-pulse pt-2 text-[0.84rem] text-mute">{error ? "" : "Reading the file…"}</p>
             ) : (
               <>
-                {panelItem.id === "media" && <MediaPanel looks={looks} onAdd={() => joinInput.current?.click()} onRecord={() => setRecording(true)} busy={busy} />}
+                {panelItem.id === "media" && <MediaPanel looks={looks} onAdd={() => joinInput.current?.click()} onRecord={() => setRecording(true)} onPicture={(k) => void placePicture(k, playhead.get())} busy={busy} />}
                 {panelItem.id === "cut" && <AtPlayhead playhead={playhead} media={media}>{(now) => <CutPanel now={now} duration={info.duration} hasAudio={info.hasAudio} />}</AtPlayhead>}
                 {panelItem.id === "zoom" && <AtPlayhead playhead={playhead} media={media}>{(now) => <ZoomPanel now={now} duration={info.duration} source={{ w: vw, h: vh }} />}</AtPlayhead>}
                 {panelItem.id === "style" && <StylePanel />}
