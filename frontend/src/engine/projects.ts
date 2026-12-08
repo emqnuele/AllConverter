@@ -130,12 +130,22 @@ async function writeFiles(kind: ProjectKind, blobs: Map<string, Blob>): Promise<
         throw e;
       }
     }
-    for (const name of await names(dir)) if (name !== ".probe" && !blobs.has(name)) await dir.removeEntry(name).catch(() => {});
     return;
   }
   const stored = ((await tx(BLOBS, "readonly", (s) => s.getAllKeys())) ?? []) as string[];
   for (const [k, b] of blobs) if (!stored.includes(prefix + k)) await tx(BLOBS, "readwrite", (s) => void s.put(b, prefix + k));
-  for (const name of stored) if (name.startsWith(prefix) && !blobs.has(name.slice(prefix.length))) await tx(BLOBS, "readwrite", (s) => void s.delete(name));
+}
+
+/** Removes the files the saved state no longer points at; only ever run once that state is written. */
+async function pruneFiles(kind: ProjectKind, keep: Map<string, Blob>): Promise<void> {
+  const dir = await folder(kind);
+  if (dir) {
+    for (const name of await names(dir)) if (name !== ".probe" && !keep.has(name)) await dir.removeEntry(name).catch(() => {});
+    return;
+  }
+  const prefix = `${kind}/`;
+  const stored = ((await tx(BLOBS, "readonly", (s) => s.getAllKeys())) ?? []) as string[];
+  for (const name of stored) if (name.startsWith(prefix) && !keep.has(name.slice(prefix.length))) await tx(BLOBS, "readwrite", (s) => void s.delete(name));
 }
 
 async function readFile(kind: ProjectKind, dir: FileSystemDirectoryHandle | null, ref: BlobRef): Promise<File | null> {
@@ -187,14 +197,15 @@ async function write(kind: ProjectKind, state: unknown): Promise<void> {
   await locked(kind, async () => {
     if (state === null) {
       await tx(PROJECTS, "readwrite", (s) => void s.delete(kind));
-      await writeFiles(kind, new Map());
+      await pruneFiles(kind, new Map());
       return;
     }
     const blobs = new Map<string, Blob>();
     const packed = pack(state, blobs);
-    // files first, so a stored state never points at a file that is not there yet
+    // new files first and old ones last, so a tab closed halfway never leaves a stored state pointing at a missing file
     await writeFiles(kind, blobs);
     await tx(PROJECTS, "readwrite", (s) => void s.put({ kind, at: Date.now(), state: packed } satisfies Record_));
+    await pruneFiles(kind, blobs);
   });
 }
 
@@ -244,23 +255,22 @@ export async function dropProject(kind: ProjectKind): Promise<void> {
 
 /**
  * Saves what `snapshot` returns a moment after the editor stops changing; null means there is nothing to keep
- * and the saved project is removed, undefined leaves the saved project as it is. `asked` is true for a save the person
- * asked for, which keeps even work that looks untouched. Returns a function that saves straight away.
+ * and the saved project is removed, undefined leaves the saved project as it is. Returns a function that saves straight away.
  */
-export function autosave<S>(kind: ProjectKind, subscribe: (f: (s: S, prev: S) => void) => () => void, snapshot: (asked: boolean) => unknown, changed: (s: S, prev: S) => boolean): () => void {
+export function autosave<S>(kind: ProjectKind, subscribe: (f: (s: S, prev: S) => void) => () => void, snapshot: () => unknown, changed: (s: S, prev: S) => boolean): () => void {
   if (!isBrowser) return () => {};
   let timer = 0;
   let running: Promise<void> = Promise.resolve();
   let again = false;
 
-  const run = (asked = false) => {
+  const run = () => {
     window.clearTimeout(timer);
     timer = 0;
     if (status[kind] === "saving") {
       again = true;
       return;
     }
-    const snap = snapshot(asked);
+    const snap = snapshot();
     if (snap === undefined) {
       setStatus(kind, "saved");
       return;
@@ -273,7 +283,7 @@ export function autosave<S>(kind: ProjectKind, subscribe: (f: (s: S, prev: S) =>
     void running.then(() => {
       if (again) {
         again = false;
-        run(asked);
+        run();
       }
     });
   };
@@ -289,7 +299,7 @@ export function autosave<S>(kind: ProjectKind, subscribe: (f: (s: S, prev: S) =>
     if (timer) run();
   };
   flushers.add(flush);
-  forcers[kind] = () => run(true);
+  forcers[kind] = run;
   cancels[kind] = () => {
     window.clearTimeout(timer);
     timer = 0;

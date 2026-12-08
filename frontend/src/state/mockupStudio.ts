@@ -302,21 +302,14 @@ export async function restoreMockup(): Promise<boolean> {
   return true;
 }
 
-let hadWork = false;
-
 if (typeof window !== "undefined") {
   autosave(
     "mockup",
     useMockup.subscribe,
-    // starting over removes the saved project; an empty device is not saved, nor allowed to replace one
-    (asked): SavedMockup | null | undefined => {
+    // an opened device is a project, empty or not, so a reload always comes back to it; starting over removes it
+    (): SavedMockup | null => {
       const s = useMockup.getState();
       if (!s.started) return null;
-      // any edit counts, a backdrop or an angle on an empty device too; undo history is how an edit is told from a fresh start
-      const work = s.past.length > 0 || s.future.length > 0 || s.slides.length > 1 || s.slides.some((x) => x.texts.length || x.items.some((i) => i.media) || (x.bg.kind === "image" && x.bg.image));
-      if (work || asked) hadWork = true;
-      // emptied by hand it is removed; empty from the start it leaves an earlier project alone
-      else if (!asked) return hadWork ? null : undefined;
       return { slides: s.slides, active: s.active, media: allMedia().map((m) => ({ id: m.id, file: m.file })) };
     },
     (s, prev) => s.slides !== prev.slides || s.active !== prev.active || s.started !== prev.started,

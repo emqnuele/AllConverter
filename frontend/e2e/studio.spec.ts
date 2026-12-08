@@ -305,3 +305,14 @@ test("a backdrop picked on an empty device is still there after a reload, and Ct
   await page.keyboard.press("b");
   await expect(page.locator(`button[title="${title}"]`)).toHaveAttribute("aria-pressed", "true");
 });
+
+test("an empty device that was only opened comes back after a reload", async ({ page }) => {
+  await page.goto("/mockup");
+  await page.getByRole("list", { name: "Start with a device" }).getByRole("button").first().click();
+  await expect(page.getByRole("img", { name: "Mockup preview" })).toBeVisible();
+  // no ctrl+s here: the autosave alone has to keep it, since the button says it is saved
+  await expect(page.getByRole("button", { name: /^Saved in this browser/ })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => new Promise((ok) => { const r = indexedDB.open("allconverter"); r.onsuccess = () => { const q = r.result.transaction("projects").objectStore("projects").getAllKeys(); q.onsuccess = () => ok(q.result); }; }))).toContain("mockup");
+  await page.reload();
+  await expect(page.getByRole("img", { name: "Mockup preview" })).toBeVisible();
+});
