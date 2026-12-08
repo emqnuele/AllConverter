@@ -1,4 +1,6 @@
 import { AnimatePresence, m } from "motion/react";
+import { ZoomControls } from "../StudioBits";
+import { useStageZoom } from "../useStageZoom";
 import {
   ArrowDown,
   ArrowUp,
@@ -302,13 +304,16 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   // the show is framed like its first slide, as the one-video export is
   const frame = showOn ? slides[0]! : slide;
   const plan = showOn ? showPlan(slides) : null;
-  const fitK = box ? Math.max(0.01, Math.min((box.w - 64) / frame.w, (box.h - 110) / frame.h)) : 0;
+  // the bottom 84 pixels of the viewport are kept for the angle strip
+  const fitK = box ? Math.max(0.01, Math.min((box.w - 64) / frame.w, (box.h - 84 - 110) / frame.h)) : 0;
   // below the desktop layout the stage is as tall as the canvas needs at full width, so a wide one leaves no empty band
   const fitH = box ? `${Math.max(256, Math.round(((box.w - 64) * frame.h) / frame.w + 110 + 84))}px` : undefined;
-  const cssW = frame.w * fitK;
-  const cssH = frame.h * fitK;
+  const stageZoom = useStageZoom(viewport, { fitPct: fitK || 1, maxPct: 4, resetKey: frame.w / frame.h });
+  const cssW = frame.w * fitK * stageZoom.zoom;
+  const cssH = frame.h * fitK * stageZoom.zoom;
   const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
-  const pxK = Math.min(dpr, PREVIEW_MAX / Math.max(cssW, cssH, 1));
+  // zoomed in, the canvas gets more pixels so detail stays sharp, up to a cap that keeps playback smooth
+  const pxK = Math.min(dpr, (PREVIEW_MAX * Math.min(1.6, Math.max(1, stageZoom.zoom))) / Math.max(cssW, cssH, 1));
   const W = Math.max(2, Math.round(cssW * pxK));
   const H = Math.max(2, Math.round(cssH * pxK));
 
@@ -665,6 +670,8 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
             <Redo2 className="h-4 w-4" />
           </button>
           <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
+          <ZoomControls zoom={stageZoom} className={barBtn} compact />
+          <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
           <button type="button" onClick={() => screenInput.current?.click()} aria-label="Add media" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
             <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add media</span>
           </button>
@@ -751,7 +758,12 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
 
         <div className="order-1 flex min-h-0 min-w-0 flex-col lg:order-none">
           <div className="studio-stage relative h-[min(60vh,var(--fit-h,30rem))] min-h-0 sm:h-[min(70vh,var(--fit-h,38rem))] lg:h-auto lg:flex-1" style={{ "--fit-h": fitH } as CSSProperties}>
-            <div ref={viewport} className="absolute inset-0 flex items-center justify-center overflow-hidden pb-[84px]">
+            <div ref={stageZoom.ref} onPointerDownCapture={stageZoom.onPointerDownCapture} className={`absolute inset-0 ${stageZoom.viewportClass}`} style={stageZoom.viewportStyle}>
+              <div
+                data-pan-surface
+                className="flex min-h-full min-w-full items-center justify-center pb-[84px]"
+                style={stageZoom.zoomed ? { width: Math.max(cssW + 64, box?.w ?? 0), height: Math.max(cssH + 110 + 84, box?.h ?? 0) } : undefined}
+              >
               <div
                 className={`checker relative shrink-0 shadow-[0_18px_50px_-18px_rgb(0_0_0/0.55)] ${dragKind === "move" ? "cursor-grabbing" : "cursor-default"}`}
                 style={{ width: cssW || undefined, height: cssH || undefined }}
@@ -788,6 +800,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
                     </m.div>
                   )}
                 </AnimatePresence>
+              </div>
               </div>
             </div>
 

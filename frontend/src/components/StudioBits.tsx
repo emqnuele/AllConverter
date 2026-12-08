@@ -1,4 +1,5 @@
-import type { LucideIcon } from "lucide-react";
+import { Minus, Plus, type LucideIcon } from "lucide-react";
+import type { StageZoom } from "./useStageZoom";
 import { useEffect, useState } from "react";
 
 const chip = "press inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[0.8rem] font-medium transition-colors";
@@ -52,4 +53,26 @@ export function CloseButton({ dirty, onClose, className }: { dirty: boolean; onC
 export function EditedDot({ on }: { on: boolean }) {
   if (!on) return null;
   return <span aria-hidden className="absolute top-1.5 right-2.5 h-1.5 w-1.5 rounded-full bg-accent ring-2 ring-surface" />;
+}
+
+/** Zoom out, the size shown (fit or real pixels on a click), zoom in: the same three buttons in every editor. */
+export function ZoomControls({ zoom, className, compact = false }: { zoom: StageZoom; className: string; compact?: boolean }) {
+  return (
+    <>
+      <button type="button" onClick={() => zoom.zoomTo(zoom.zoom / 1.25)} aria-label="Zoom out" title="Zoom out (Ctrl −)" className={`${className} w-8 max-sm:hidden`}>
+        <Minus className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        onClick={zoom.toggle}
+        title={zoom.zoomed || Math.abs(zoom.zoom - 1) > 0.01 ? "Fit to screen (Ctrl 0)" : "Show at 100%"}
+        className={`${className} tabular ${compact ? "w-12" : "w-14"}`}
+      >
+        {Math.round(zoom.pct * 100)}%
+      </button>
+      <button type="button" onClick={() => zoom.zoomTo(zoom.zoom * 1.25)} aria-label="Zoom in" title="Zoom in (Ctrl +)" className={`${className} w-8 max-sm:hidden`}>
+        <Plus className="h-4 w-4" />
+      </button>
+    </>
+  );
 }

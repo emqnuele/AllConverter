@@ -13,7 +13,6 @@ import {
   Bandage,
   Wand2,
   MapPin,
-  Minus,
   Palette,
   PenLine,
   Plus,
@@ -29,7 +28,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { pools } from "@/engine";
 import { mattingPool, visionPool } from "@/engine/ai";
 import { DEFAULT_EDIT, finalSize, isIdentity, orientedSize, type ImageEdit, type RenderStage, type Retouch } from "@/engine/imageEdit";
@@ -40,7 +39,8 @@ import { editFor, useImageStudio, type ExportFormat, type StudioImage, type Stud
 import Select from "../ui/Select";
 import { Slider } from "../pdf/panels/ui";
 import StudioDropZone from "../StudioDropZone";
-import { CloseButton, EditedDot, QuickStart } from "../StudioBits";
+import { CloseButton, EditedDot, QuickStart, ZoomControls } from "../StudioBits";
+import { scrollArea, useStageZoom } from "../useStageZoom";
 import CropOverlay from "./CropOverlay";
 import DrawOverlay from "./DrawOverlay";
 import { DevelopPanel } from "./DevelopPanel";
@@ -66,7 +66,7 @@ import {
   useActive,
   type DrawTool,
 } from "./ImagePanels";
-import { PREVIEW_SIDE, previewOf, type Preview } from "./preview";
+import { DETAIL_SIDE, PREVIEW_SIDE, previewOf, type Preview } from "./preview";
 import { previewRenderer } from "./previewRenderer";
 import RegionOverlay from "./RegionOverlay";
 import TextOverlay from "./TextOverlay";
@@ -288,15 +288,22 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   const [small, setSmall] = useState<ImageBitmap | null>(null);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   const [dims, setDims] = useState<{ w: number; h: number; realW: number } | null>(null);
-  const [zoom, setZoom] = useState(1);
-  const [panning, setPanning] = useState(false);
-  const [spaceDown, setSpaceDown] = useState(false);
   const view = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  // fit is the largest size that shows the whole picture, never past its real pixels; zoom multiplies it
+  const fitK = dims && box ? Math.min((box.w - 48) / dims.w, (box.h - 48) / dims.h, dims.realW / dims.w) : 1;
+  const fitPct = dims ? (dims.w * fitK) / dims.realW : 1;
+  const stageZoom = useStageZoom(viewport, { fitPct, maxPct: MAX_PCT, panWithSpace: true, resetKey: img?.id });
+  const { zoom } = stageZoom;
+  // past the screen copy's own pixels the view switches to a sharper copy, so zooming in shows real detail
+  const longSide = Math.max(img?.width ?? 0, img?.height ?? 0);
+  const screenCopyW = img?.width ? img.width * Math.min(1, PREVIEW_SIDE / longSide) : 0;
+  const shownW = dims && box ? dims.w * fitK * zoom * (typeof window === "undefined" ? 1 : window.devicePixelRatio || 1) : 0;
+  const lowMemory = typeof navigator !== "undefined" && ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) < 4;
+  const detail = !lowMemory && longSide > PREVIEW_SIDE && screenCopyW > 0 && shownW > screenCopyW * 1.1;
   const fileInput = useRef<HTMLInputElement>(null);
   const lastChange = useRef(0);
   const showing = useRef<"edit" | "other">("edit");
-  const anchor = useRef<{ fx: number; fy: number; mx: number; my: number } | null>(null);
 
   const index = images.findIndex((i) => i.id === id);
   const stage: RenderStage = STAGE[tool] ?? "full";
@@ -305,21 +312,21 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
 
   // the active image's screen copy; its full size goes to the store for the size readouts
   useEffect(() => {
-    setZoom(1);
     // an image that already failed to open keeps the reason it gave
     if (!img || img.error) return setPreview(null);
     let live = true;
-    previewOf(img).then(
+    previewOf(img, detail ? DETAIL_SIDE : PREVIEW_SIDE).then(
       (p) => {
         if (!live) return;
         void renderer.open(p.bitmap, p.fullW, p.fullH);
         setPreview(p);
         if (!img.width) setInfo(img.id, { width: p.fullW, height: p.fullH });
       },
-      () => live && setInfo(img.id, { error: "This image could not be opened." }),
+      // a sharper copy that doesn't fit in memory leaves the screen copy in place
+      () => live && !detail && setInfo(img.id, { error: "This image could not be opened." }),
     );
     return () => void (live = false);
-  }, [img?.id]);
+  }, [img?.id, detail]);
 
   // what each photo gives away is read once, in the background, for the badges and the privacy tool
   useEffect(() => {
@@ -478,69 +485,9 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     return () => clearTimeout(settle);
   }, [preview, small, edit, stage, comparing, inputs, showSaved, savedBitmap]);
 
-  // fit is the largest size that shows the whole picture, never past its real pixels; zoom multiplies it
-  const fitK = dims && box ? Math.min((box.w - 48) / dims.w, (box.h - 48) / dims.h, dims.realW / dims.w) : 1;
   const cssW = dims ? Math.max(1, dims.w * fitK * zoom) : 0;
   const cssH = dims ? Math.max(1, dims.h * fitK * zoom) : 0;
   const pct = dims ? cssW / dims.realW : 1;
-  const fitPct = dims ? (dims.w * fitK) / dims.realW : 1;
-  const maxZoom = Math.max(1, MAX_PCT / fitPct);
-
-  const zoomTo = (z: number, at?: { x: number; y: number }) => {
-    const el = viewport.current;
-    const next = Math.min(maxZoom, Math.max(0.2, z));
-    if (el) {
-      const bb = el.getBoundingClientRect();
-      const mx = at ? at.x - bb.left : bb.width / 2;
-      const my = at ? at.y - bb.top : bb.height / 2;
-      // remembers which point of the picture was under the pointer, to keep it there after the resize
-      anchor.current = { fx: (el.scrollLeft + mx) / el.scrollWidth, fy: (el.scrollTop + my) / el.scrollHeight, mx, my };
-    }
-    setZoom(next);
-  };
-
-  useLayoutEffect(() => {
-    const el = viewport.current;
-    const a = anchor.current;
-    if (!el || !a) return;
-    anchor.current = null;
-    el.scrollLeft = a.fx * el.scrollWidth - a.mx;
-    el.scrollTop = a.fy * el.scrollHeight - a.my;
-  }, [zoom]);
-
-  // pinch on a trackpad and ctrl+wheel zoom around the pointer; a plain wheel scrolls the zoomed picture
-  useEffect(() => {
-    const el = viewport.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      zoomTo(zoom * Math.exp(-e.deltaY * 0.01), { x: e.clientX, y: e.clientY });
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  });
-
-  const startPan = (e: ReactPointerEvent) => {
-    if (!(spaceDown || e.button === 1) || zoom <= 1.001) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const el = viewport.current!;
-    const sx = e.clientX + el.scrollLeft;
-    const sy = e.clientY + el.scrollTop;
-    setPanning(true);
-    const move = (ev: PointerEvent) => {
-      el.scrollLeft = sx - ev.clientX;
-      el.scrollTop = sy - ev.clientY;
-    };
-    const up = () => {
-      setPanning(false);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  };
 
   const removeSelected = () => {
     if (!id || !selected) return;
@@ -573,20 +520,8 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
       } else if (mod && k === "y") {
         e.preventDefault();
         redo();
-      } else if (mod && (k === "=" || k === "+")) {
-        e.preventDefault();
-        zoomTo(zoom * 1.25);
-      } else if (mod && k === "-") {
-        e.preventDefault();
-        zoomTo(zoom / 1.25);
-      } else if (mod && k === "0") {
-        e.preventDefault();
-        setZoom(1);
       } else if (mod) {
         return;
-      } else if (e.key === " " && !e.repeat) {
-        e.preventDefault();
-        setSpaceDown(true);
       } else if (e.key === "\\" && !e.repeat) setComparing(true);
       else if ((e.key === "Delete" || e.key === "Backspace") && selected) {
         e.preventDefault();
@@ -606,9 +541,8 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     };
     const onUp = (e: KeyboardEvent) => {
       if (e.key === "\\") setComparing(false);
-      if (e.key === " ") setSpaceDown(false);
     };
-    const onBlur = () => (setSpaceDown(false), setComparing(false));
+    const onBlur = () => setComparing(false);
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onUp);
     window.addEventListener("blur", onBlur);
@@ -789,20 +723,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             <Redo2 className="h-4 w-4" />
           </button>
           <span className="mx-1.5 h-5 w-px bg-line" />
-          <button type="button" onClick={() => zoomTo(zoom / 1.25)} aria-label="Zoom out" title="Zoom out (Ctrl −)" className={`${barBtn} w-8 max-sm:hidden`}>
-            <Minus className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => (Math.abs(zoom - 1) < 0.01 ? zoomTo(1 / fitPct) : setZoom(1))}
-            title={Math.abs(zoom - 1) < 0.01 ? "Show at 100%" : "Fit to screen (Ctrl 0)"}
-            className={`${barBtn} tabular w-14`}
-          >
-            {Math.round(pct * 100)}%
-          </button>
-          <button type="button" onClick={() => zoomTo(zoom * 1.25)} aria-label="Zoom in" title="Zoom in (Ctrl +)" className={`${barBtn} w-8 max-sm:hidden`}>
-            <Plus className="h-4 w-4" />
-          </button>
+          <ZoomControls zoom={stageZoom} className={barBtn} />
           <span className="mx-1.5 h-5 w-px bg-line" />
           <button
             type="button"
@@ -863,18 +784,19 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
         <div className="flex min-h-0 min-w-0 flex-col">
           <div className="studio-stage relative h-[min(62vh,34rem)] min-h-0 lg:h-auto lg:flex-1">
           <div
-            ref={viewport}
-            onPointerDownCapture={startPan}
-            className={`absolute inset-0 ${zoom > 1.001 ? "overflow-auto" : "overflow-hidden"} ${panning ? "cursor-grabbing" : spaceDown && zoom > 1.001 ? "cursor-grab" : ""}`}
+            ref={stageZoom.ref}
+            onPointerDownCapture={stageZoom.onPointerDownCapture}
+            className={`absolute inset-0 ${stageZoom.viewportClass}`}
+            style={stageZoom.viewportStyle}
           >
-            <div className="flex min-h-full min-w-full items-center justify-center p-6" style={{ width: cssW + 48 > (box?.w ?? 0) ? cssW + 48 : undefined, height: cssH + 48 > (box?.h ?? 0) ? cssH + 48 : undefined }}>
+            <div data-pan-surface className="flex min-h-full min-w-full items-center justify-center p-6" style={scrollArea(cssW, cssH, box, 48)}>
               {img?.error ? (
                 <p className="text-[0.88rem] text-bad">{img.error}</p>
               ) : !preview ? (
                 <p className="animate-pulse text-[0.88rem] text-mute">Opening…</p>
               ) : (
                 <div
-                  className={`checker relative shrink-0 shadow-[0_10px_40px_-12px_rgb(0_0_0/0.45)] ${spaceDown ? "pointer-events-none" : ""}`}
+                  className={`checker relative shrink-0 shadow-[0_10px_40px_-12px_rgb(0_0_0/0.45)] ${stageZoom.grabbing ? "pointer-events-none" : ""}`}
                   style={{ width: cssW || undefined, height: cssH || undefined }}
                 >
                   <canvas ref={view} className="block h-full w-full" aria-label={`Preview of ${img?.name}`} role="img" style={{ imageRendering: pct > 1.6 ? "pixelated" : undefined }} />

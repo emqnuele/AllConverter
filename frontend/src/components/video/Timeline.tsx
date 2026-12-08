@@ -567,7 +567,7 @@ export default function Timeline({
             );
           })}
           <span className="mx-1 h-4 w-px bg-line" />
-          <button type="button" onClick={() => zoomTo(zoom / 2)} disabled={zoom <= 1} aria-label="Zoom out" title="Zoom out (Ctrl and scroll, or -)" className="press flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-sunken disabled:opacity-30">
+          <button type="button" onClick={() => zoomTo(zoom / 2)} disabled={zoom <= 1} aria-label="Zoom the timeline out" title="Zoom the timeline out (Ctrl and scroll, or -)" className="press flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-sunken disabled:opacity-30">
             <ZoomOut className="h-3.5 w-3.5" />
           </button>
           <input
@@ -580,7 +580,7 @@ export default function Timeline({
             aria-label="Timeline zoom"
             className="w-24 accent-[var(--color-accent)]"
           />
-          <button type="button" onClick={() => zoomTo(zoom * 2)} disabled={zoom >= maxZoom} aria-label="Zoom in" title="Zoom in (Ctrl and scroll, or +)" className="press flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-sunken disabled:opacity-30">
+          <button type="button" onClick={() => zoomTo(zoom * 2)} disabled={zoom >= maxZoom} aria-label="Zoom the timeline in" title="Zoom the timeline in (Ctrl and scroll, or +)" className="press flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-sunken disabled:opacity-30">
             <ZoomIn className="h-3.5 w-3.5" />
           </button>
         </div>

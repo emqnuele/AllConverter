@@ -41,7 +41,8 @@ import type { EditPlan } from "@/engine/workers/media.worker";
 import { bytes, download } from "@/lib/format";
 import { AUDIO_FORMATS, VIDEO_FORMATS, isEditableMedia, segId, spanOf, useVideoStudio, type VideoSettings, type VideoTool } from "@/state/videoStudio";
 import { NO_STYLE } from "@/engine/videoSmart";
-import { CloseButton, EditedDot, QuickStart } from "../StudioBits";
+import { CloseButton, EditedDot, QuickStart, ZoomControls } from "../StudioBits";
+import { scrollArea, useStageZoom } from "../useStageZoom";
 import Segmented from "../ui/Segmented";
 import Select from "../ui/Select";
 import CropOverlay from "../image/CropOverlay";
@@ -324,6 +325,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const media = useRef<HTMLVideoElement>(null);
   const view = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const audioGraph = useRef<{ ctx: AudioContext; gain: GainNode; low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode } | null>(null);
   /** a review of the moments around a point: where to stop, on the edited timeline, and where to come back to */
@@ -453,6 +455,9 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const ph = Math.max(2, Math.round(vh * pk));
   const composer = useMemo(() => new Composer(layoutFor(pw, ph, spec, null), spec, pw, ph), [spec, pw, ph]);
   const layout = useMemo(() => layoutFor(pw, ph, spec, null), [spec, pw, ph]);
+  const fitK = box ? Math.max(0.01, Math.min((box.w - 32) / layout.outW, (box.h - 32) / layout.outH)) : 0;
+  const stageZoom = useStageZoom(viewport, { fitPct: fitK || 1, maxPct: 4, resetKey: file });
+  const fit = fitK * stageZoom.zoom;
   useEffect(() => void (dirty.current = true), [composer]);
 
   useLayoutEffect(() => {
@@ -867,7 +872,6 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const final = layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, s.height);
   const turned = s.rotate === 90 || s.rotate === 270;
   const turnedRatio = turned ? vh / vw : vw / vh;
-  const fit = box ? Math.min((box.w - 32) / layout.outW, (box.h - 32) / layout.outH) : 0;
   const cssW = Math.max(1, layout.outW * fit);
   const cssH = Math.max(1, layout.outH * fit);
   const wide = "min(100rem, calc(100vw - 2rem))";
@@ -901,6 +905,12 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
           <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" className={`${barBtn} w-8`}>
             <Redo2 className="h-4 w-4" />
           </button>
+          {isVideo && (
+            <>
+              <span className="mx-1.5 h-5 w-px bg-line max-sm:hidden" />
+              <ZoomControls zoom={stageZoom} className={barBtn} />
+            </>
+          )}
           <span className="mx-1.5 h-5 w-px bg-line" />
           <button type="button" onClick={() => setRecording(true)} disabled={busy} title="Record a clip with your camera" className={`${barBtn} px-2.5`}>
             <Video className="h-4 w-4" /> <span className="hidden sm:inline">Record</span>
@@ -954,6 +964,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
               />
             )}
             {isVideo && (
+              <div ref={stageZoom.ref} onPointerDownCapture={stageZoom.onPointerDownCapture} className={`absolute inset-0 ${stageZoom.viewportClass}`} style={stageZoom.viewportStyle}>
+              <div data-pan-surface className="flex min-h-full min-w-full items-center justify-center p-4" style={scrollArea(cssW, cssH, box, 32)}>
               <div className="relative shrink-0 shadow-[0_10px_40px_-12px_rgb(0_0_0/0.5)]" style={{ width: cssW, height: cssH }}>
                 <canvas ref={view} className="block h-full w-full bg-black" aria-label="Preview of the edited video" role="img" onClick={() => tool !== "text" && void play()} />
                 {uncropped && (
@@ -976,6 +988,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                     }}
                   />
                 )}
+              </div>
+              </div>
               </div>
             )}
             {!isVideo && info && (

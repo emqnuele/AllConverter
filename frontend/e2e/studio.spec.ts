@@ -232,3 +232,57 @@ test("the image editor marks the tools that hold a change and asks before closin
   await expect(page.getByRole("button", { name: "Close", exact: true })).toBeVisible({ timeout: 6000 });
   await expect(page.getByRole("img", { name: /Preview of/ })).toBeVisible();
 });
+
+/** the css width of a stage canvas, which grows with the zoom */
+const cssWidth = (page: Page, name: string | RegExp) => page.getByRole("img", { name }).evaluate((c) => c.getBoundingClientRect().width);
+
+test("the image, video and mockup stages zoom in and back to fit", async ({ page }) => {
+  await page.goto("/image");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(FIXTURES, "astronaut.jpg"));
+  await expect(page.getByRole("img", { name: /Preview of/ })).toBeVisible();
+  const fitted = await cssWidth(page, /Preview of/);
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(() => cssWidth(page, /Preview of/)).toBeGreaterThan(fitted * 1.5);
+  await page.keyboard.press("ControlOrMeta+0");
+  await expect.poll(() => cssWidth(page, /Preview of/)).toBeLessThan(fitted * 1.05);
+
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  const video = await cssWidth(page, "Preview of the edited video");
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(() => cssWidth(page, "Preview of the edited video")).toBeGreaterThan(video * 1.2);
+  // pinching on a trackpad arrives as a wheel event with ctrl held
+  const stage = page.getByRole("img", { name: "Preview of the edited video" });
+  const bb = (await stage.boundingBox())!;
+  await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, 60);
+  await page.keyboard.up("Control");
+  await expect.poll(() => cssWidth(page, "Preview of the edited video")).toBeLessThan(video * 1.2);
+
+  await page.goto("/mockup");
+  await page.getByRole("list", { name: "Start with a device" }).getByRole("button").first().click();
+  await expect(page.getByRole("img", { name: "Mockup preview" })).toBeVisible();
+  const mock = await cssWidth(page, "Mockup preview");
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(() => cssWidth(page, "Mockup preview")).toBeGreaterThan(mock * 1.2);
+  await page.getByRole("button", { name: /^\d+%$/ }).click();
+  await expect.poll(() => cssWidth(page, "Mockup preview")).toBeLessThan(mock * 1.05);
+});
+
+test("zooming into a large photo swaps in a sharper copy", async ({ page }) => {
+  const big = join(WORK, "big-photo.jpg");
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=5000x3400", "-frames:v", "1", big]);
+  await page.goto("/image");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(big);
+  const view = page.getByRole("img", { name: /Preview of/ });
+  await expect(view).toBeVisible();
+  await expect.poll(() => view.evaluate((c: HTMLCanvasElement) => c.width)).toBe(2048);
+  // 100% of a 5000 pixel photo is far past the 2048 pixel screen copy
+  await page.getByRole("button", { name: /^\d+%$/ }).click();
+  await expect.poll(() => view.evaluate((c: HTMLCanvasElement) => c.width), { timeout: 30_000 }).toBe(4096);
+  await page.keyboard.press("ControlOrMeta+0");
+  await expect.poll(() => view.evaluate((c: HTMLCanvasElement) => c.width), { timeout: 30_000 }).toBe(2048);
+});
