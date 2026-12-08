@@ -3,6 +3,8 @@ import type { StudioImage } from "@/state/imageStudio";
 
 /** large enough to judge sharpness on a big screen, small enough that every slider redraws at once */
 export const PREVIEW_SIDE = 2048;
+/** the sharper copy used once the view is zoomed past the screen-sized one */
+export const DETAIL_SIDE = 4096;
 
 export interface Preview {
   bitmap: ImageBitmap;
@@ -13,7 +15,7 @@ export interface Preview {
 const NATIVE = new Set(["jpg", "png", "webp", "avif", "gif", "bmp"]);
 const cache = new Map<string, Promise<Preview>>();
 
-async function load(img: StudioImage): Promise<Preview> {
+async function load(img: StudioImage, side: number): Promise<Preview> {
   let full: ImageBitmap;
   try {
     if (!NATIVE.has(img.ext)) throw new Error("decoded by the worker");
@@ -25,25 +27,27 @@ async function load(img: StudioImage): Promise<Preview> {
   }
   const fullW = full.width;
   const fullH = full.height;
-  const k = PREVIEW_SIDE / Math.max(fullW, fullH);
+  const k = side / Math.max(fullW, fullH);
   if (k >= 1) return { bitmap: full, fullW, fullH };
   const bitmap = await createImageBitmap(full, { resizeWidth: Math.round(fullW * k), resizeHeight: Math.round(fullH * k), resizeQuality: "high" });
   full.close();
   return { bitmap, fullW, fullH };
 }
 
-/** A screen-sized copy of an image, kept for the few most recently viewed. */
-export function previewOf(img: StudioImage): Promise<Preview> {
-  let p = cache.get(img.id);
+/** A screen-sized copy of an image, kept for the few most recently viewed; only one sharper copy is kept at a time. */
+export function previewOf(img: StudioImage, side = PREVIEW_SIDE): Promise<Preview> {
+  const key = `${img.id}@${side}`;
+  let p = cache.get(key);
   if (!p) {
-    p = load(img);
-    cache.set(img.id, p);
-    p.catch(() => cache.delete(img.id));
+    if (side > PREVIEW_SIDE) for (const k of [...cache.keys()]) if (!k.endsWith(`@${PREVIEW_SIDE}`)) cache.delete(k);
+    p = load(img, side);
+    cache.set(key, p);
+    p.catch(() => cache.delete(key));
     if (cache.size > 6) cache.delete(cache.keys().next().value!);
   }
   return p;
 }
 
 export function forgetPreview(id: string) {
-  cache.delete(id);
+  for (const k of [...cache.keys()]) if (k.startsWith(`${id}@`)) cache.delete(k);
 }

@@ -47,6 +47,7 @@ export const AI_CREDITS: LibraryCredit[] = [
   { name: "MI-GAN", url: "https://github.com/Picsart-AI-Research/MI-GAN", license: "MIT", use: "Erasing objects from photos" },
   { name: "Real-ESRGAN", url: "https://github.com/xinntao/Real-ESRGAN", license: "BSD-3-Clause", use: "Upscaling images 2× and 4×" },
   { name: "YuNet face detector", url: "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet", license: "MIT", use: "Finding faces to blur" },
+  { name: "Tesseract", url: "https://github.com/tesseract-ocr/tesseract", license: "Apache-2.0", use: "Reading text in pictures and scanned PDFs, in tesseract.js (Apache-2.0)" },
   { name: "LPD-YuNet plate detector", url: "https://github.com/opencv/opencv_zoo/tree/main/models/license_plate_detection_yunet", license: "Apache-2.0", use: "Finding licence plates to blur" },
 ];
 
@@ -61,6 +62,8 @@ export const LIBRARY_CREDITS: LibraryCredit[] = [
   { name: "SheetJS", url: "https://sheetjs.com", license: "Apache-2.0", use: "Spreadsheets" },
   { name: "Mammoth", url: "https://github.com/mwilliamson/mammoth.js", license: "BSD-2-Clause", use: "Reading Word files" },
   { name: "libarchive.js", url: "https://github.com/nika-begiashvili/libarchivejs", license: "MIT", use: "Opening ZIP, RAR, 7z and TAR archives (libarchive, BSD-2-Clause)" },
+  { name: "uqr", url: "https://github.com/unjs/uqr", license: "MIT", use: "Making QR codes" },
+  { name: "gifenc", url: "https://github.com/mattdesl/gifenc", license: "MIT", use: "Making GIFs" },
   { name: "fflate", url: "https://github.com/101arrowz/fflate", license: "MIT", use: "Writing ZIP and gzip files" },
   { name: "LibRaw", url: "https://www.libraw.org", license: "LGPL-2.1 / CDDL-1.0", use: "Opening RAW photos (DNG, CR2, NEF, ARW)" },
   { name: "VTracer", url: "https://github.com/visioncortex/vtracer", license: "MIT", use: "Turning pictures into SVG" },

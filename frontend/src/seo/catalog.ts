@@ -56,6 +56,8 @@ export const PAIRS: Pair[] = [
   { from: "pdf", to: "jpg", why: "Turn each page of a PDF into an image for slides, chats or social posts." },
   { from: "pdf", to: "png", why: "Lossless page images, sharp enough for text and diagrams." },
   { from: "pdf", to: "txt", why: "Get the plain text out of a PDF, in reading order, to search, quote or reuse it." },
+  { from: "jpg", to: "txt", why: "Copy the text out of a photo of a page, a sign or a receipt instead of typing it again." },
+  { from: "png", to: "txt", why: "Get the words out of a screenshot, even ones the app wouldn't let you select." },
   { from: "pdf", to: "md", why: "Markdown keeps headings and lists from a PDF, ready for notes apps, wikis and AI tools." },
   { from: "md", to: "pdf", why: "Turn notes or a README into a clean, printable document." },
   { from: "html", to: "pdf", why: "Save a web page or an HTML export as a PDF that keeps its formatting." },
@@ -111,6 +113,11 @@ export const PAIRS: Pair[] = [
   { from: "tiff", to: "png", why: "Turn a heavy TIFF into a lossless PNG that every app and website accepts." },
   { from: "psd", to: "jpg", why: "Show a Photoshop design to someone without Photoshop, as an image they can open anywhere." },
   { from: "psd", to: "png", why: "Export the flattened Photoshop picture losslessly, transparency included." },
+  { from: "psd", to: "webp", why: "Put a Photoshop design on a website as a small image, without opening Photoshop." },
+  { from: "jpg", to: "psd", why: "Open a photo in Photoshop, Photopea or GIMP as an unlocked layer, ready to edit." },
+  { from: "png", to: "psd", why: "Hand a PNG to a designer as a Photoshop file, transparency kept on a real layer." },
+  { from: "webp", to: "psd", why: "Photoshop versions before 23.2 refuse WebP; a PSD opens in every version." },
+  { from: "heic", to: "psd", why: "Edit an iPhone photo in Photoshop or Photopea without installing a HEIC plugin." },
   { from: "png", to: "heic", why: "HEIC is what iPhones use, about half the size of a PNG photo, handy for filling an Apple photo library." },
   { from: "mp4", to: "wav", why: "Audio editors and transcription tools often want the uncompressed sound of a video as WAV." },
   { from: "mov", to: "mp3", why: "Keep only the sound of an iPhone or Mac video, such as a talk or a voice note, as an MP3." },
@@ -342,6 +349,22 @@ function familyFaq(p: Pair): Faq[] {
     return [
       { q: "How does the picture become a vector?", a: "vtracer, an open source tracer running in your browser as WebAssembly, groups the pixels into regions of one colour and fits smooth curves around each, stacked from the background up. Pick Black and white for logos and line art, Colour for illustrations and photos, and the level of detail that suits the file size you want." },
       { q: "Will it look exactly like the original?", a: "Flat artwork such as logos, icons, signatures and drawings traces almost perfectly. Photos become a painterly picture made of shapes, which is useful for posters, cutting machines and stylised art, but is not a copy of every pixel." },
+    ];
+  if (p.to === "psd")
+    return [
+      { q: "Will the PSD have a real layer?", a: "Yes. The picture is saved as an unlocked layer, not a locked background, so transparency is kept and it can be moved, masked and blended straight away. The file also carries the merged picture, so previews in Finder, Explorer and Bridge show it." },
+      { q: "Which apps open it?", a: "Every version of Photoshop, Photopea, GIMP, Affinity Photo, Krita and Pixelmator. To get a PSD with several layers, such as the photo, a text and a logo kept apart, build it in the image editor and save it as PSD, layered." },
+    ];
+  if (p.to === "txt" && categoryOf(p.from) === "image")
+    return [
+      { q: "How is the text read?", a: "Tesseract, the open source text recognition engine, runs in your browser. Small pictures are enlarged first, since it reads best when letters are about 30 pixels tall. Pick the languages of the text under the options: the right ones make a large difference." },
+      { q: "Which languages can it read?", a: "22: English, Italian, Spanish, French, German, Portuguese, Dutch, Polish, Czech, Romanian, Swedish, Turkish, Greek, Russian, Ukrainian, Arabic, Hindi, Vietnamese, Chinese, Japanese and Korean. Each is downloaded once, about 2 MB, and the picture is never uploaded." },
+      { q: "Does it read handwriting?", a: "Neat block letters often work. Joined-up handwriting is beyond Tesseract; printed and typed text, screenshots and photos of pages read best." },
+    ];
+  if (p.from === "psd")
+    return [
+      { q: "Are all the layers kept?", a: `The ${to} is the picture as Photoshop shows it, with every visible layer merged, exactly what Photoshop stores for previews. It is read in your browser; the rare PSDs saved without that merged copy, or in 32 bit, go to the server and are deleted after the download.` },
+      { q: "Do I need Photoshop?", a: "No. The file is opened by the converter itself, on your device." },
     ];
   if (RAW_IN.includes(p.from))
     return [

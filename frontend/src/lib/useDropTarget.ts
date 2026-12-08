@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { filesFromClipboard, filesFromDataTransfer } from "./intake";
 
+// drops a nearer target already handled, so the window does not take them twice
+export const claimedDrops = new WeakSet<Event>();
+
 /** Whole-window drop and paste, so files can land anywhere on the page. */
 export function useDropTarget(onFiles: (files: File[]) => void) {
   const [dragging, setDragging] = useState(false);
@@ -30,6 +33,7 @@ export function useDropTarget(onFiles: (files: File[]) => void) {
       e.preventDefault();
       depth.current = 0;
       setDragging(false);
+      if (claimedDrops.has(e)) return;
       const files = await filesFromDataTransfer(e.dataTransfer!);
       if (files.length) cb.current(files);
     };

@@ -1,13 +1,14 @@
 /// <reference lib="webworker" />
 import * as Comlink from "comlink";
 import { ensureFonts } from "../fonts";
-import { renderEdit, type ImageEdit } from "../imageEdit";
+import { renderEdit, renderParts, type ImageEdit } from "../imageEdit";
+import { encodePsd, trimmed } from "./psd";
 import { readMetadata, stripMetadata, type MetaReport } from "../metadata";
 import type { ProgressFn } from "../types";
 import { encodeAvif, encodeJpeg, encodeWebp, hasAlpha, optimisePng } from "./codecs";
 import { decode } from "./raster";
 
-export type StudioFormat = "jpg" | "png" | "webp" | "avif";
+export type StudioFormat = "jpg" | "png" | "webp" | "avif" | "psd";
 
 export interface StudioOutput {
   blob: Blob;
@@ -29,6 +30,26 @@ const api = {
       edit.texts.length ? ensureFonts() : null,
     ]);
     progress(0.25, "editing");
+    if (format === "psd") {
+      const { composite, parts } = renderParts(bitmap, bitmap.width, bitmap.height, edit, { scale: 1, fullW: bitmap.width, fullH: bitmap.height, logo: logoBitmap, matte: matteBitmap, assets: Object.fromEntries(assetEntries) });
+      bitmap.close();
+      assetEntries.forEach(([, b]) => b.close());
+      logoBitmap?.close();
+      matteBitmap?.close();
+      progress(0.6, "encoding");
+      const W = composite.width;
+      const H = composite.height;
+      const layers = parts.flatMap((p) => {
+        // every part covers the whole picture; a stray pixel of size difference is cut off, not stretched
+        const c = new OffscreenCanvas(W, H);
+        c.getContext("2d")!.drawImage(p.canvas, 0, 0);
+        const cut = trimmed(c.getContext("2d")!.getImageData(0, 0, W, H));
+        return cut ? [{ name: p.name, image: cut.image, left: cut.left, top: cut.top, opacity: p.opacity, blend: p.blend, hidden: p.hidden }] : [];
+      });
+      const psd = encodePsd({ width: W, height: H, layers, composite: composite.getContext("2d")!.getImageData(0, 0, W, H) });
+      progress(1, "done");
+      return { blob: new Blob([psd as Uint8Array<ArrayBuffer>], { type: "image/vnd.adobe.photoshop" }), width: W, height: H, ext: "psd" };
+    }
     let out = renderEdit(bitmap, bitmap.width, bitmap.height, edit, { scale: 1, fullW: bitmap.width, fullH: bitmap.height, logo: logoBitmap, matte: matteBitmap, assets: Object.fromEntries(assetEntries) });
     bitmap.close();
     assetEntries.forEach(([, b]) => b.close());

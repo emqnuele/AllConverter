@@ -1,4 +1,7 @@
 import { AnimatePresence, m } from "motion/react";
+import { CloseButton, SaveButton, ZoomControls } from "../StudioBits";
+import { ExportButton } from "../StudioExport";
+import { useStageZoom } from "../useStageZoom";
 import {
   ArrowDown,
   ArrowUp,
@@ -22,7 +25,6 @@ import {
   Trash2,
   Type,
   Undo2,
-  RotateCcw,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { ensureFonts } from "@/engine/fonts";
@@ -302,13 +304,16 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
   // the show is framed like its first slide, as the one-video export is
   const frame = showOn ? slides[0]! : slide;
   const plan = showOn ? showPlan(slides) : null;
-  const fitK = box ? Math.max(0.01, Math.min((box.w - 64) / frame.w, (box.h - 110) / frame.h)) : 0;
+  // the bottom 84 pixels of the viewport are kept for the angle strip
+  const fitK = box ? Math.max(0.01, Math.min((box.w - 64) / frame.w, (box.h - 84 - 110) / frame.h)) : 0;
   // below the desktop layout the stage is as tall as the canvas needs at full width, so a wide one leaves no empty band
   const fitH = box ? `${Math.max(256, Math.round(((box.w - 64) * frame.h) / frame.w + 110 + 84))}px` : undefined;
-  const cssW = frame.w * fitK;
-  const cssH = frame.h * fitK;
+  const stageZoom = useStageZoom(viewport, { fitPct: fitK || 1, maxPct: 4, resetKey: frame.w / frame.h });
+  const cssW = frame.w * fitK * stageZoom.zoom;
+  const cssH = frame.h * fitK * stageZoom.zoom;
   const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 1;
-  const pxK = Math.min(dpr, PREVIEW_MAX / Math.max(cssW, cssH, 1));
+  // zoomed in, the canvas gets more pixels so detail stays sharp, up to a cap that keeps playback smooth
+  const pxK = Math.min(dpr, (PREVIEW_MAX * Math.min(1.6, Math.max(1, stageZoom.zoom))) / Math.max(cssW, cssH, 1));
   const W = Math.max(2, Math.round(cssW * pxK));
   const H = Math.max(2, Math.round(cssH * pxK));
 
@@ -597,9 +602,12 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     setPlaying(false);
     setSending(0);
     try {
-      const o = { format: "mp4" as const, scale: k, fps: Math.max(...list.map((s) => s.anim.fps)), signal: ctrl.signal, onProgress: (p: number) => setSending(p) };
+      const { canEncodeVideo } = await import("mediabunny");
+      // browsers without an h.264 encoder, like chromium on linux, still get an editable webm
+      const format = (await canEncodeVideo("avc", { width: Math.round(first.w * k), height: Math.round(first.h * k) })) ? ("mp4" as const) : ("webm" as const);
+      const o = { format, scale: k, fps: Math.max(...list.map((s) => s.anim.fps)), signal: ctrl.signal, onProgress: (p: number) => setSending(p) };
       const blob = list.length > 1 ? await exportShow(list, o) : await exportClip(first, o);
-      useVideoStudio.getState().load(new File([blob], list.length > 1 ? "presentation.mp4" : "mockup.mp4", { type: "video/mp4" }));
+      useVideoStudio.getState().load(new File([blob], `${list.length > 1 ? "presentation" : "mockup"}.${format}`, { type: `video/${format}` }));
       navigate("/video");
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message || "The video could not be made.");
@@ -656,8 +664,11 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
       <input ref={screenInput} type="file" accept="image/*,video/*,.heic,.heif" multiple hidden onChange={(e) => (e.target.files && void importFiles([...e.target.files]), (e.target.value = ""))} />
       <input ref={bgInput} type="file" accept="image/*,video/*,.heic,.heif" hidden onChange={(e) => (e.target.files && void importFiles([...e.target.files], "bg"), (e.target.value = ""))} />
 
-      <header className="grid grid-cols-[1fr_auto] items-center gap-2 border-b border-line px-3 py-2 sm:px-4 lg:grid-cols-[1fr_auto_1fr]">
-        <div className="flex items-center gap-1">
+      <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-line px-3 py-2 sm:px-4 lg:grid-cols-[1fr_auto_1fr]">
+        <div className="scrollbar-none flex min-w-0 items-center gap-0.5 max-sm:overflow-x-auto sm:gap-1">
+          {/* a saved project reopens on every visit, so a phone needs this way out too */}
+          <CloseButton dirty={canUndo} onClose={startOver} className={barBtn} />
+          <span className="mx-1 hidden h-5 w-px shrink-0 bg-line sm:block" />
           <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
             <Undo2 className="h-4 w-4" />
           </button>
@@ -665,13 +676,13 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
             <Redo2 className="h-4 w-4" />
           </button>
           <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
+          {/* phones pinch to zoom, and the bar needs the room for export */}
+          <span className="hidden sm:contents">
+            <ZoomControls zoom={stageZoom} className={barBtn} compact />
+          </span>
+          <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
           <button type="button" onClick={() => screenInput.current?.click()} aria-label="Add media" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
             <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add media</span>
-          </button>
-          {/* a saved project reopens on every visit, so a phone needs this way out too */}
-          <button type="button" onClick={startOver} aria-label="Start over" title="Start over" className={`${barBtn} w-8 text-mute sm:w-auto sm:px-2.5`}>
-            <RotateCcw className="h-4 w-4 sm:hidden" />
-            <span className="hidden sm:inline">Start over</span>
           </button>
         </div>
 
@@ -723,21 +734,8 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
             {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
             <span className="hidden xl:inline">{playing ? "Pause" : "Play"}</span>
           </button>
-          <button
-            ref={exportBtn}
-            type="button"
-            onClick={() => setExportOpen(!exportOpen)}
-            aria-expanded={exportOpen}
-            className="press relative flex h-9 items-center gap-2 overflow-hidden rounded-[12px] bg-accent px-3 text-[0.84rem] font-semibold sm:px-4 text-accent-ink shadow-[0_6px_18px_-8px_var(--color-accent)] transition-opacity hover:opacity-90"
-          >
-            {busy && <m.span className="absolute inset-y-0 left-0 bg-white/25" animate={{ width: `${busy.p * 100}%` }} transition={SPRING} />}
-            <AnimatePresence mode="popLayout" initial={false}>
-              <m.span key={done && !busy ? "done" : "dl"} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={SPRING} className="relative flex">
-                {done && !busy ? <Check className="h-4 w-4" strokeWidth={2.6} /> : <Download className="h-4 w-4" />}
-              </m.span>
-            </AnimatePresence>
-            <span className="tabular relative">{busy ? `${Math.round(busy.p * 100)}%` : "Export"}</span>
-          </button>
+          <SaveButton kind="mockup" className={barBtn} />
+          <ExportButton ref={exportBtn} open={exportOpen} onClick={() => setExportOpen(!exportOpen)} progress={busy ? busy.p : null} done={Boolean(done)} />
           <Popover open={exportOpen} onClose={() => setExportOpen(false)} anchor={exportBtn} place="below" className="w-[min(21rem,calc(100vw-1.5rem))] overflow-y-auto! p-3.5">
             <ExportBody />
           </Popover>
@@ -751,7 +749,12 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
 
         <div className="order-1 flex min-h-0 min-w-0 flex-col lg:order-none">
           <div className="studio-stage relative h-[min(60vh,var(--fit-h,30rem))] min-h-0 sm:h-[min(70vh,var(--fit-h,38rem))] lg:h-auto lg:flex-1" style={{ "--fit-h": fitH } as CSSProperties}>
-            <div ref={viewport} className="absolute inset-0 flex items-center justify-center overflow-hidden pb-[84px]">
+            <div ref={stageZoom.ref} onPointerDownCapture={stageZoom.onPointerDownCapture} className={`absolute inset-0 ${stageZoom.viewportClass}`} style={stageZoom.viewportStyle}>
+              <div
+                data-pan-surface
+                className="flex min-h-full min-w-full items-center justify-center pb-[84px]"
+                style={stageZoom.zoomed ? { width: Math.max(cssW + 64, box?.w ?? 0), height: Math.max(cssH + 110 + 84, box?.h ?? 0) } : undefined}
+              >
               <div
                 className={`checker relative shrink-0 shadow-[0_18px_50px_-18px_rgb(0_0_0/0.55)] ${dragKind === "move" ? "cursor-grabbing" : "cursor-default"}`}
                 style={{ width: cssW || undefined, height: cssH || undefined }}
@@ -788,6 +791,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
                     </m.div>
                   )}
                 </AnimatePresence>
+              </div>
               </div>
             </div>
 

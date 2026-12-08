@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import type { ImageOptions } from "../types";
 import { LocalUnsupported } from "../types";
+import { decodePsd, isPsd } from "./psd";
 import { decodeRaw, isRaw } from "./rawPhoto";
 
 export async function decode(input: Blob | ImageBitmap, ext: string): Promise<ImageBitmap> {
@@ -13,6 +14,9 @@ export async function decode(input: Blob | ImageBitmap, ext: string): Promise<Im
       const { heicTo } = await import("heic-to/csp");
       return heicTo({ blob: input, type: "bitmap" });
     }
+  }
+  if (isPsd(ext)) {
+    return createImageBitmap(decodePsd(await input.arrayBuffer()));
   }
   if (isRaw(ext)) {
     return decodeRaw(input);

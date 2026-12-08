@@ -3,17 +3,15 @@ import {
   Check,
   ClipboardCopy,
   Crop,
-  Download,
   Eye,
-  FileImage,
   Frame,
   Images,
+  ImagePlus,
   Layers as LayersIcon,
   Aperture,
   Bandage,
   Wand2,
   MapPin,
-  Minus,
   Palette,
   PenLine,
   Plus,
@@ -29,7 +27,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { pools } from "@/engine";
 import { mattingPool, visionPool } from "@/engine/ai";
 import { DEFAULT_EDIT, finalSize, isIdentity, orientedSize, type ImageEdit, type RenderStage, type Retouch } from "@/engine/imageEdit";
@@ -37,9 +35,11 @@ import type { StudioFormat } from "@/engine/workers/imagestudio.worker";
 import { bytes, download, sizeDelta } from "@/lib/format";
 import { zipBlobs } from "@/lib/zip";
 import { editFor, useImageStudio, type ExportFormat, type StudioImage, type StudioTool } from "@/state/imageStudio";
-import Select from "../ui/Select";
 import { Slider } from "../pdf/panels/ui";
 import StudioDropZone from "../StudioDropZone";
+import { CloseButton, EditedDot, QuickStart, SaveButton, ZoomControls } from "../StudioBits";
+import { ChoiceTiles, ExportButton, ExportDone, ExportError, ExportHeading, ExportPrimary, Popover, type Choice } from "../StudioExport";
+import { scrollArea, useStageZoom } from "../useStageZoom";
 import CropOverlay from "./CropOverlay";
 import DrawOverlay from "./DrawOverlay";
 import { DevelopPanel } from "./DevelopPanel";
@@ -65,7 +65,7 @@ import {
   useActive,
   type DrawTool,
 } from "./ImagePanels";
-import { PREVIEW_SIDE, previewOf, type Preview } from "./preview";
+import { DETAIL_SIDE, PREVIEW_SIDE, previewOf, type Preview } from "./preview";
 import { previewRenderer } from "./previewRenderer";
 import RegionOverlay from "./RegionOverlay";
 import TextOverlay from "./TextOverlay";
@@ -106,6 +106,31 @@ const RAIL: RailItem[][] = [
   ],
 ];
 const RAIL_FLAT = RAIL.flat();
+/** the tools people open the editor for most, offered before there is a picture */
+const QUICK: StudioTool[] = ["crop", "resize", "adjust", "background", "text", "retouch"];
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** The tools that hold a change to this picture, so the rail can mark them. */
+function editedTools(e: ImageEdit): Set<StudioTool> {
+  const d = DEFAULT_EDIT;
+  const on = new Set<StudioTool>();
+  if (e.rotate || e.flipH || e.flipV || e.straighten || e.crop) on.add("crop");
+  if (e.resize.mode !== "none") on.add("resize");
+  if (!same(e.adjust, d.adjust)) on.add("adjust");
+  if (!same(e.develop, d.develop)) on.add("develop");
+  if (e.filter !== "none") on.add("filters");
+  if (e.retouch.length) on.add("retouch");
+  if (e.selects.length) on.add("wand");
+  if (e.layers.length) on.add("layers");
+  if (e.texts.length) on.add("text");
+  if (e.strokes.length) on.add("draw");
+  if (e.watermark.enabled) on.add("watermark");
+  if (e.frame.padding || e.frame.radius || e.frame.shadow) on.add("frame");
+  if (e.background.mode !== "keep") on.add("background");
+  if (e.regions.length) on.add("privacy");
+  return on;
+}
+
 const TITLE: Record<StudioTool, string> = {
   crop: "Crop and rotate",
   resize: "Resize",
@@ -126,7 +151,7 @@ const TITLE: Record<StudioTool, string> = {
 const STAGE: Partial<Record<StudioTool, RenderStage>> = { crop: "uncropped", privacy: "uncropped", retouch: "uncropped", wand: "uncropped", text: "annotate", draw: "annotate", layers: "annotate" };
 
 /** Formats kept as they are; the rest are saved as something every app opens. */
-const SAME: Record<string, StudioFormat> = { jpg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "jpg", gif: "png", bmp: "png", tiff: "png" };
+const SAME: Record<string, StudioFormat> = { jpg: "jpg", png: "png", webp: "webp", avif: "avif", heic: "jpg", gif: "png", bmp: "png", tiff: "png", psd: "psd" };
 const wantsAlpha = (e: ImageEdit) => e.background.mode === "transparent" || (e.frame.color === "transparent" && (e.frame.padding > 0 || e.frame.radius > 0));
 function formatFor(img: StudioImage, f: ExportFormat, e: ImageEdit): StudioFormat {
   if (f !== "same") return f;
@@ -181,7 +206,7 @@ function usedAssets(e: ImageEdit, all: Record<string, Blob>): Record<string, Blo
   return out;
 }
 const typing = (el: EventTarget | null) => el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
-const barBtn = "press flex h-8 items-center justify-center gap-1.5 rounded-lg text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
+const barBtn = "press flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
 const MAX_PCT = 8;
 
 export default function ImageStudio({ dragging }: { dragging: boolean }) {
@@ -227,6 +252,9 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [allImages, setAllImages] = useState(true);
+  const exportBtn = useRef<HTMLButtonElement>(null);
   // bumped when the worker gets a new logo, cut-out or layer picture, so the picture is drawn again
   const [inputs, setInputs] = useState(0);
   const renderer = previewRenderer();
@@ -262,15 +290,22 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   const [small, setSmall] = useState<ImageBitmap | null>(null);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   const [dims, setDims] = useState<{ w: number; h: number; realW: number } | null>(null);
-  const [zoom, setZoom] = useState(1);
-  const [panning, setPanning] = useState(false);
-  const [spaceDown, setSpaceDown] = useState(false);
   const view = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  // fit is the largest size that shows the whole picture, never past its real pixels; zoom multiplies it
+  const fitK = dims && box ? Math.min((box.w - 48) / dims.w, (box.h - 48) / dims.h, dims.realW / dims.w) : 1;
+  const fitPct = dims ? (dims.w * fitK) / dims.realW : 1;
+  const stageZoom = useStageZoom(viewport, { fitPct, maxPct: MAX_PCT, panWithSpace: true, resetKey: img?.id });
+  const { zoom } = stageZoom;
+  // past the screen copy's own pixels the view switches to a sharper copy, so zooming in shows real detail
+  const longSide = Math.max(img?.width ?? 0, img?.height ?? 0);
+  const screenCopyW = img?.width ? img.width * Math.min(1, PREVIEW_SIDE / longSide) : 0;
+  const shownW = dims && box ? dims.w * fitK * zoom * (typeof window === "undefined" ? 1 : window.devicePixelRatio || 1) : 0;
+  const lowMemory = typeof navigator !== "undefined" && ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) < 4;
+  const detail = !lowMemory && longSide > PREVIEW_SIDE && screenCopyW > 0 && shownW > screenCopyW * 1.1;
   const fileInput = useRef<HTMLInputElement>(null);
   const lastChange = useRef(0);
   const showing = useRef<"edit" | "other">("edit");
-  const anchor = useRef<{ fx: number; fy: number; mx: number; my: number } | null>(null);
 
   const index = images.findIndex((i) => i.id === id);
   const stage: RenderStage = STAGE[tool] ?? "full";
@@ -279,20 +314,21 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
 
   // the active image's screen copy; its full size goes to the store for the size readouts
   useEffect(() => {
-    setZoom(1);
-    if (!img) return setPreview(null);
+    // an image that already failed to open keeps the reason it gave
+    if (!img || img.error) return setPreview(null);
     let live = true;
-    previewOf(img).then(
+    previewOf(img, detail ? DETAIL_SIDE : PREVIEW_SIDE).then(
       (p) => {
         if (!live) return;
         void renderer.open(p.bitmap, p.fullW, p.fullH);
         setPreview(p);
         if (!img.width) setInfo(img.id, { width: p.fullW, height: p.fullH });
       },
-      () => live && setInfo(img.id, { error: "This image could not be opened." }),
+      // a sharper copy that doesn't fit in memory leaves the screen copy in place
+      () => live && !detail && setInfo(img.id, { error: "This image could not be opened." }),
     );
     return () => void (live = false);
-  }, [img?.id]);
+  }, [img?.id, detail]);
 
   // what each photo gives away is read once, in the background, for the badges and the privacy tool
   useEffect(() => {
@@ -451,69 +487,9 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     return () => clearTimeout(settle);
   }, [preview, small, edit, stage, comparing, inputs, showSaved, savedBitmap]);
 
-  // fit is the largest size that shows the whole picture, never past its real pixels; zoom multiplies it
-  const fitK = dims && box ? Math.min((box.w - 48) / dims.w, (box.h - 48) / dims.h, dims.realW / dims.w) : 1;
   const cssW = dims ? Math.max(1, dims.w * fitK * zoom) : 0;
   const cssH = dims ? Math.max(1, dims.h * fitK * zoom) : 0;
   const pct = dims ? cssW / dims.realW : 1;
-  const fitPct = dims ? (dims.w * fitK) / dims.realW : 1;
-  const maxZoom = Math.max(1, MAX_PCT / fitPct);
-
-  const zoomTo = (z: number, at?: { x: number; y: number }) => {
-    const el = viewport.current;
-    const next = Math.min(maxZoom, Math.max(0.2, z));
-    if (el) {
-      const bb = el.getBoundingClientRect();
-      const mx = at ? at.x - bb.left : bb.width / 2;
-      const my = at ? at.y - bb.top : bb.height / 2;
-      // remembers which point of the picture was under the pointer, to keep it there after the resize
-      anchor.current = { fx: (el.scrollLeft + mx) / el.scrollWidth, fy: (el.scrollTop + my) / el.scrollHeight, mx, my };
-    }
-    setZoom(next);
-  };
-
-  useLayoutEffect(() => {
-    const el = viewport.current;
-    const a = anchor.current;
-    if (!el || !a) return;
-    anchor.current = null;
-    el.scrollLeft = a.fx * el.scrollWidth - a.mx;
-    el.scrollTop = a.fy * el.scrollHeight - a.my;
-  }, [zoom]);
-
-  // pinch on a trackpad and ctrl+wheel zoom around the pointer; a plain wheel scrolls the zoomed picture
-  useEffect(() => {
-    const el = viewport.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-      zoomTo(zoom * Math.exp(-e.deltaY * 0.01), { x: e.clientX, y: e.clientY });
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  });
-
-  const startPan = (e: ReactPointerEvent) => {
-    if (!(spaceDown || e.button === 1) || zoom <= 1.001) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const el = viewport.current!;
-    const sx = e.clientX + el.scrollLeft;
-    const sy = e.clientY + el.scrollTop;
-    setPanning(true);
-    const move = (ev: PointerEvent) => {
-      el.scrollLeft = sx - ev.clientX;
-      el.scrollTop = sy - ev.clientY;
-    };
-    const up = () => {
-      setPanning(false);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  };
 
   const removeSelected = () => {
     if (!id || !selected) return;
@@ -546,20 +522,8 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
       } else if (mod && k === "y") {
         e.preventDefault();
         redo();
-      } else if (mod && (k === "=" || k === "+")) {
-        e.preventDefault();
-        zoomTo(zoom * 1.25);
-      } else if (mod && k === "-") {
-        e.preventDefault();
-        zoomTo(zoom / 1.25);
-      } else if (mod && k === "0") {
-        e.preventDefault();
-        setZoom(1);
       } else if (mod) {
         return;
-      } else if (e.key === " " && !e.repeat) {
-        e.preventDefault();
-        setSpaceDown(true);
       } else if (e.key === "\\" && !e.repeat) setComparing(true);
       else if ((e.key === "Delete" || e.key === "Backspace") && selected) {
         e.preventDefault();
@@ -579,9 +543,8 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     };
     const onUp = (e: KeyboardEvent) => {
       if (e.key === "\\") setComparing(false);
-      if (e.key === " ") setSpaceDown(false);
     };
-    const onBlur = () => (setSpaceDown(false), setComparing(false));
+    const onBlur = () => setComparing(false);
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onUp);
     window.addEventListener("blur", onBlur);
@@ -621,10 +584,9 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     return { blob: r.blob, ext: out, lossless: false };
   };
 
-  const saveAll = (stripOnly: boolean) =>
-    run(stripOnly ? "Removing metadata" : images.length > 1 ? "Saving images" : "Saving", async (progress) => {
+  const saveAll = (stripOnly: boolean, usable = images.filter((i) => !i.error)) =>
+    run(stripOnly ? "Removing metadata" : usable.length > 1 ? "Saving images" : "Saving", async (progress) => {
       const state = useImageStudio.getState();
-      const usable = images.filter((i) => !i.error);
       const before = usable.reduce((n, i) => n + i.file.size, 0);
       const files: { name: string; blob: Blob }[] = new Array(usable.length);
       let lossless = 0;
@@ -652,14 +614,16 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   /** A single image whose file is already made downloads at once. */
   const save = () => {
     const usable = images.filter((i) => !i.error);
-    if (usable.length === 1 && draft && img && usable[0]!.id === img.id) {
+    const list = allImages && usable.length > 1 ? usable : img && !img.error ? [img] : [];
+    if (!list.length) return;
+    if (list.length === 1 && draft && img && list[0]!.id === img.id) {
       const r = { blob: draft.blob, name: `${img.stem}-edited.${draft.ext}`, note: "Image saved", before: img.file.size };
       download(r.blob, r.name);
       setError(null);
       setResult(r);
       return;
     }
-    void saveAll(false);
+    void saveAll(false, list);
   };
 
   /** Clipboards only take png, so anything else is made again as one. */
@@ -716,7 +680,16 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
     return (
       <>
         {pickFiles}
-        <StudioDropZone icon={tool === "adjust" ? Images : railItem.icon} title="Drop images here" dragging={dragging} onPick={() => fileInput.current?.click()} />
+        <StudioDropZone icon={tool === "adjust" ? Images : railItem.icon} title="Drop images here" dragging={dragging} onPick={() => fileInput.current?.click()}>
+          <QuickStart
+            items={QUICK.map((q) => {
+              const r = RAIL_FLAT.find((x) => x.id === q)!;
+              return { id: q, label: r.label, hint: r.hint, icon: r.icon };
+            })}
+            active={tool}
+            onPick={(q) => (setTool(q), fileInput.current?.click())}
+          />
+        </StudioDropZone>
       </>
     );
 
@@ -724,6 +697,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
   const [gw, gh] = preview ? orientedSize(preview.fullW, preview.fullH, edit) : [1, 1];
   const ratioNorm = ratio === "free" ? null : ratio === "original" ? 1 : ratio * (gh / gw);
   const wide = "min(100rem, calc(100vw - 2rem))";
+  const edited = edit ? editedTools(edit) : new Set<StudioTool>();
   const overlays = !comparing && id && !showSaved;
 
   return (
@@ -733,8 +707,28 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
       aria-label="Image editor"
     >
       {pickFiles}
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2 sm:px-4">
-        <p className="min-w-0 flex-1 truncate text-[0.82rem] font-medium text-ink-2">
+      <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-line px-3 py-2 sm:px-4 lg:grid-cols-[1fr_auto_1fr]">
+        <div className="scrollbar-none flex min-w-0 items-center gap-0.5 max-sm:overflow-x-auto sm:gap-1">
+          <CloseButton dirty={canUndo} onClose={() => (clear(), setResult(null), setError(null))} className={barBtn} />
+          <span className="mx-1 hidden h-5 w-px shrink-0 bg-line sm:block" />
+          <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
+            <Undo2 className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" className={`${barBtn} w-8`}>
+            <Redo2 className="h-4 w-4" />
+          </button>
+          <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
+          {/* phones pinch to zoom, and the bar needs the room for close */}
+          <span className="hidden sm:contents">
+            <ZoomControls zoom={stageZoom} className={barBtn} compact />
+          </span>
+          <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
+          <button type="button" onClick={() => fileInput.current?.click()} aria-label="Add more images" title="Add more images" className={`${barBtn} w-8 sm:w-auto sm:px-2.5`}>
+            <ImagePlus className="h-4 w-4" /> <span className="hidden sm:inline">Add</span>
+          </button>
+        </div>
+
+        <p className="order-last col-span-2 min-w-0 truncate text-center text-[0.82rem] font-medium text-ink-2 lg:order-none lg:col-span-1 lg:max-w-[28rem]">
           {images.length > 1 && <span className="tabular mr-1.5 text-faint">{index + 1}/{images.length}</span>}
           <span className="text-ink">{img?.name}</span>
           {img?.width && (
@@ -744,29 +738,8 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             </span>
           )}
         </p>
-        <div className="flex items-center">
-          <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
-            <Undo2 className="h-4 w-4" />
-          </button>
-          <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" className={`${barBtn} w-8`}>
-            <Redo2 className="h-4 w-4" />
-          </button>
-          <span className="mx-1.5 h-5 w-px bg-line" />
-          <button type="button" onClick={() => zoomTo(zoom / 1.25)} aria-label="Zoom out" title="Zoom out (Ctrl −)" className={`${barBtn} w-8`}>
-            <Minus className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => (Math.abs(zoom - 1) < 0.01 ? zoomTo(1 / fitPct) : setZoom(1))}
-            title={Math.abs(zoom - 1) < 0.01 ? "Show at 100%" : "Fit to screen (Ctrl 0)"}
-            className={`${barBtn} tabular w-14`}
-          >
-            {Math.round(pct * 100)}%
-          </button>
-          <button type="button" onClick={() => zoomTo(zoom * 1.25)} aria-label="Zoom in" title="Zoom in (Ctrl +)" className={`${barBtn} w-8`}>
-            <Plus className="h-4 w-4" />
-          </button>
-          <span className="mx-1.5 h-5 w-px bg-line" />
+
+        <div className="flex items-center justify-end gap-0.5 sm:gap-1.5">
           <button
             type="button"
             onPointerDown={() => setComparing(true)}
@@ -775,27 +748,15 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             onKeyDown={(e) => (e.key === " " || e.key === "Enter") && setComparing(true)}
             onKeyUp={() => setComparing(false)}
             title="Hold to see the original (or hold \)"
-            className={`${barBtn} px-2.5 ${comparing ? "bg-sunken text-ink" : ""}`}
+            className={`${barBtn} w-8 xl:w-auto xl:px-2.5 ${comparing ? "bg-sunken text-ink" : ""}`}
           >
-            <Eye className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Compare</span>
+            <Eye className="h-4 w-4" /> <span className="hidden xl:inline">Compare</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setAsSaved((v) => !v)}
-            aria-pressed={asSaved}
-            disabled={stage !== "full"}
-            title="Show the picture exactly as the saved file will look, compression included"
-            className={`${barBtn} px-2.5 ${asSaved ? "bg-accent-soft text-accent hover:bg-accent-soft hover:text-accent" : ""}`}
-          >
-            <FileImage className="h-3.5 w-3.5" /> <span className="hidden sm:inline">As saved</span>
-          </button>
-          <span className="mx-1.5 h-5 w-px bg-line" />
-          <button type="button" onClick={() => fileInput.current?.click()} className={`${barBtn} px-2.5`}>
-            <Plus className="h-3.5 w-3.5" /> Add
-          </button>
-          <button type="button" onClick={() => (clear(), setResult(null), setError(null))} className={`${barBtn} px-2.5 text-mute`}>
-            Close
-          </button>
+          <SaveButton kind="image" className={barBtn} />
+          <MeterExportButton ref={exportBtn} open={exportOpen} onClick={() => setExportOpen(!exportOpen)} meter={meter} busy={Boolean(busy)} done={Boolean(result)} />
+          <Popover open={exportOpen} onClose={() => setExportOpen(false)} anchor={exportBtn} place="below" className="w-[min(21rem,calc(100vw-1.5rem))] overflow-y-auto! p-3.5">
+            {exportBody()}
+          </Popover>
         </div>
       </header>
 
@@ -805,17 +766,19 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             <div key={g} className={`flex gap-1 lg:flex-col ${g ? "border-l border-line pl-1 lg:mt-1 lg:border-t lg:border-l-0 lg:pt-1.5 lg:pl-0" : ""}`}>
               {group.map((r) => {
                 const on = r.id === tool;
+                const changed = edited.has(r.id);
                 return (
                   <button
                     key={r.id}
                     type="button"
                     onClick={() => setTool(r.id)}
                     aria-pressed={on}
-                    title={`${r.hint} (${r.key.toUpperCase()})`}
-                    className={`press flex w-[3.75rem] shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-[0.66rem] font-medium transition-colors ${on ? "bg-accent-soft text-accent" : "text-mute hover:bg-sunken hover:text-ink"}`}
+                    title={`${r.hint} (${r.key.toUpperCase()})${changed ? ", changed" : ""}`}
+                    className={`press relative flex w-[3.75rem] shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-[0.66rem] lg:py-1.5 font-medium transition-colors ${on ? "bg-accent-soft text-accent" : "text-mute hover:bg-sunken hover:text-ink"}`}
                   >
                     <r.icon className="h-[18px] w-[18px]" strokeWidth={on ? 2.1 : 1.8} />
                     {r.label}
+                    <EditedDot on={changed} />
                   </button>
                 );
               })}
@@ -826,18 +789,19 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
         <div className="flex min-h-0 min-w-0 flex-col">
           <div className="studio-stage relative h-[min(62vh,34rem)] min-h-0 lg:h-auto lg:flex-1">
           <div
-            ref={viewport}
-            onPointerDownCapture={startPan}
-            className={`absolute inset-0 ${zoom > 1.001 ? "overflow-auto" : "overflow-hidden"} ${panning ? "cursor-grabbing" : spaceDown && zoom > 1.001 ? "cursor-grab" : ""}`}
+            ref={stageZoom.ref}
+            onPointerDownCapture={stageZoom.onPointerDownCapture}
+            className={`absolute inset-0 ${stageZoom.viewportClass}`}
+            style={stageZoom.viewportStyle}
           >
-            <div className="flex min-h-full min-w-full items-center justify-center p-6" style={{ width: cssW + 48 > (box?.w ?? 0) ? cssW + 48 : undefined, height: cssH + 48 > (box?.h ?? 0) ? cssH + 48 : undefined }}>
+            <div data-pan-surface className="flex min-h-full min-w-full items-center justify-center p-6" style={scrollArea(cssW, cssH, box, 48)}>
               {img?.error ? (
                 <p className="text-[0.88rem] text-bad">{img.error}</p>
               ) : !preview ? (
                 <p className="animate-pulse text-[0.88rem] text-mute">Opening…</p>
               ) : (
                 <div
-                  className={`checker relative shrink-0 shadow-[0_10px_40px_-12px_rgb(0_0_0/0.45)] ${spaceDown ? "pointer-events-none" : ""}`}
+                  className={`checker relative shrink-0 shadow-[0_10px_40px_-12px_rgb(0_0_0/0.45)] ${stageZoom.grabbing ? "pointer-events-none" : ""}`}
                   style={{ width: cssW || undefined, height: cssH || undefined }}
                 >
                   <canvas ref={view} className="block h-full w-full" aria-label={`Preview of ${img?.name}`} role="img" style={{ imageRendering: pct > 1.6 ? "pixelated" : undefined }} />
@@ -952,87 +916,97 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
             {tool === "watermark" && <WatermarkPanel />}
             {tool === "frame" && <FramePanel />}
             {tool === "background" && <BackgroundPanel onRemove={(all, q) => void removeBackground(all, q)} busy={cutting !== null} progress={cutting ?? 0} />}
-            {tool === "privacy" && <PrivacyPanel onStrip={() => void saveAll(true)} />}
+            {tool === "privacy" && <PrivacyPanel onStrip={() => (setExportOpen(true), void saveAll(true))} />}
           </div>
 
-          <div className="border-t border-line px-4 py-3">
-            <div className="flex items-center gap-2">
-              <span className="text-[0.8rem] font-medium text-ink-2">Save as</span>
-              <Select value={format} onChange={(e) => setFormat(e.target.value as ExportFormat)} aria-label="Format" className="ml-auto w-36">
-                <option value="same">{img && format === "same" ? `Same (${fmt.toUpperCase()})` : "Same format"}</option>
-                <option value="jpg">JPG</option>
-                <option value="png">PNG</option>
-                <option value="webp">WebP</option>
-                <option value="avif">AVIF</option>
-              </Select>
-            </div>
-            {fmt !== "png" && (
-              <div className="mt-1.5">
-                <Slider label="Quality" min={40} max={100} value={quality} onChange={setQuality} format={(v) => `${v}%`} />
-              </div>
-            )}
-            {fmt === "jpg" && wantsAlpha(edit) && <p className="mt-1 text-[0.74rem] text-bad">JPG has no transparency; the see-through parts turn black. Pick PNG or WebP.</p>}
-            {size && img && (
-              <p className="tabular mt-1.5 text-[0.74rem] text-faint" aria-live="polite">
-                {size[0]} × {size[1]} px,{" "}
-                {draft ? (
-                  <>
-                    <span className="text-ink-2">{bytes(draft.blob.size)}</span>
-                    {sizeDelta(img.file.size, draft.blob.size) && <span className={draft.blob.size < img.file.size ? "text-ok" : ""}> ({sizeDelta(img.file.size, draft.blob.size)})</span>}
-                  </>
-                ) : pending ? (
-                  <span className="animate-pulse">measuring</span>
-                ) : (
-                  "measured on save"
-                )}
-                {images.length > 1 ? " for this one" : ""}. No metadata kept.
-              </p>
-            )}
-            <div className="mt-2.5 flex gap-2">
-              <button
-                type="button"
-                disabled={Boolean(busy)}
-                onClick={save}
-                className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-accent text-[0.9rem] font-semibold text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-40"
-              >
-                <Download className="h-4 w-4" />
-                {images.length > 1 ? `Save ${images.length} images` : "Save image"}
-              </button>
-              <button
-                type="button"
-                onClick={() => void copy()}
-                disabled={!img || Boolean(img.error)}
-                aria-label="Copy to clipboard"
-                title="Copy to clipboard, to paste in a chat or a document"
-                className="press flex h-11 w-11 items-center justify-center rounded-xl bg-sunken text-ink-2 hover:text-ink disabled:opacity-40"
-              >
-                {copied ? <Check className="h-4 w-4 text-ok" /> : <ClipboardCopy className="h-4 w-4" />}
-              </button>
-            </div>
-            {busy && <BusyBar label={busy} meter={meter} />}
-            {error && (
-              <p className="mt-2 rounded-lg bg-bad-soft px-3 py-2 text-[0.78rem] text-bad" role="alert">
-                {error}
-              </p>
-            )}
-            {result && !busy && (
-              <div className="tabular mt-2 flex items-center gap-1.5 text-[0.76rem] text-ink-2" role="status">
-                <Check className="h-3.5 w-3.5 text-ok" strokeWidth={3} />
-                <span className="min-w-0 flex-1 truncate">
-                  {result.note}, {bytes(result.blob.size)}
-                  {sizeDelta(result.before, result.blob.size) && <span className="ml-1 text-ok">{sizeDelta(result.before, result.blob.size)}</span>}
-                </span>
-                <button type="button" onClick={() => download(result.blob, result.name)} className="press shrink-0 font-medium text-accent hover:underline">
-                  Again
-                </button>
-                <NextSteps blob={result.blob} name={result.name} from="image" />
-              </div>
-            )}
-          </div>
         </aside>
       </div>
     </section>
   );
+
+  // called, not rendered as a component, so a slider being dragged in it is not remounted on every change
+  function exportBody() {
+    const usable = images.filter((i) => !i.error);
+    const many = usable.length > 1;
+    const lossy = fmt !== "png" && fmt !== "psd";
+    const count = many && allImages ? usable.length : 1;
+    const formats: Choice<ExportFormat>[] = [
+      { id: "same", label: "Original", sub: img ? formatFor(img, "same", edit).toUpperCase() : undefined },
+      { id: "jpg", label: "JPG", sub: "Photos" },
+      { id: "png", label: "PNG", sub: "Lossless" },
+      { id: "webp", label: "WebP", sub: "Smaller" },
+      { id: "avif", label: "AVIF", sub: "Smallest" },
+      { id: "psd", label: "PSD", sub: "Layered" },
+    ];
+    return (
+      <>
+        <ExportHeading first>Format</ExportHeading>
+        <ChoiceTiles layoutId="image-format" options={formats} value={format} onChange={setFormat} />
+        {fmt === "psd" && <p className="pt-2 text-[0.72rem] leading-snug text-faint">Opens in Photoshop, Photopea, GIMP and Affinity with the photo, every layer, text and drawing on its own layer.</p>}
+        {fmt === "jpg" && wantsAlpha(edit) && <p className="pt-2 text-[0.72rem] leading-snug text-bad">JPG has no transparency; the see-through parts turn black. Pick PNG or WebP.</p>}
+        {lossy && (
+          <div>
+            <ExportHeading>Quality</ExportHeading>
+            <Slider label="Quality" min={40} max={100} value={quality} onChange={setQuality} format={(v) => `${v}%`} />
+          </div>
+        )}
+        {many && (
+          <label className="mt-3 flex cursor-pointer items-center gap-2 text-[0.78rem] text-ink-2">
+            <input type="checkbox" checked={allImages} onChange={(e) => setAllImages(e.target.checked)} className="accent-[var(--color-accent)]" />
+            All {usable.length} images, in one ZIP
+          </label>
+        )}
+        {size && img && (
+          <p className="tabular pt-2.5 text-[0.72rem] text-faint" aria-live="polite">
+            {size[0]} × {size[1]} px,{" "}
+            {draft ? (
+              <>
+                <span className="text-ink-2">{bytes(draft.blob.size)}</span>
+                {sizeDelta(img.file.size, draft.blob.size) && <span className={draft.blob.size < img.file.size ? "text-ok" : ""}> ({sizeDelta(img.file.size, draft.blob.size)})</span>}
+              </>
+            ) : pending ? (
+              <span className="animate-pulse">measuring</span>
+            ) : (
+              "measured on save"
+            )}
+            {count > 1 ? " for this one" : ""}. No metadata kept.
+          </p>
+        )}
+        <label className={`mt-2 flex items-center gap-2 text-[0.78rem] ${stage === "full" ? "cursor-pointer text-ink-2" : "text-faint"}`} title={stage === "full" ? "Show the picture exactly as the saved file will look, compression included" : `Not while ${TITLE[tool].toLowerCase()} is open`}>
+          <input type="checkbox" checked={asSaved} disabled={stage !== "full"} onChange={(e) => setAsSaved(e.target.checked)} className="accent-[var(--color-accent)]" />
+          Preview the saved file on the picture
+        </label>
+        <ExportPrimary label={count > 1 ? `Save ${count} images` : "Save image"} onClick={save} busy={Boolean(busy)} disabled={Boolean(busy) || !usable.length}>
+          <button
+            type="button"
+            onClick={() => void copy()}
+            disabled={!img || Boolean(img.error) || Boolean(busy)}
+            aria-label="Copy to clipboard"
+            title="Copy as PNG, to paste in a chat or a document"
+            className="press flex h-10 w-10 items-center justify-center rounded-[12px] bg-sunken text-ink-2 hover:text-ink disabled:opacity-40"
+          >
+            {copied ? <Check className="h-4 w-4 text-ok" /> : <ClipboardCopy className="h-4 w-4" />}
+          </button>
+        </ExportPrimary>
+        {busy && <BusyBar label={busy} meter={meter} />}
+        {error && <ExportError>{error}</ExportError>}
+        <AnimatePresence initial={false}>
+          {result && !busy && (
+            <ExportDone key="done" onAgain={() => download(result.blob, result.name)} extra={<NextSteps blob={result.blob} name={result.name} from="image" />}>
+              {result.note}, {bytes(result.blob.size)}
+              {sizeDelta(result.before, result.blob.size) && <span className="ml-1 text-ok">{sizeDelta(result.before, result.blob.size)}</span>}
+            </ExportDone>
+          )}
+        </AnimatePresence>
+      </>
+    );
+  }
+}
+
+/** the export button follows the save's progress without the whole editor drawing again on every tick */
+function MeterExportButton({ meter, busy, ...rest }: { ref: React.Ref<HTMLButtonElement>; open: boolean; onClick(): void; meter: Meter; busy: boolean; done: boolean }) {
+  const p = useSyncExternalStore(meter.subscribe, meter.get, meter.get);
+  return <ExportButton {...rest} progress={busy ? p : null} />;
 }
 
 /** Photos from different folders can share a name; a zip needs each once. */

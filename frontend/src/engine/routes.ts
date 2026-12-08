@@ -1,11 +1,11 @@
 import { canonical, categoryOf, type Category } from "./formats";
 
-export type LocalEngine = "image" | "media" | "pdf" | "office" | "dom" | "subtitle" | "font" | "archive" | "vector";
+export type LocalEngine = "image" | "media" | "pdf" | "office" | "dom" | "subtitle" | "font" | "archive" | "vector" | "ocr";
 export type Engine = LocalEngine | "server";
 
 export const RAW_IN = ["dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "raf", "orf", "rw2", "pef", "srw", "x3f", "3fr", "iiq", "erf", "mrw", "kdc", "dcr", "rwl"];
-const IMAGE_IN = ["jpg", "png", "webp", "avif", "gif", "bmp", "ico", "heic", "tiff", "svg", ...RAW_IN];
-const IMAGE_OUT = ["jpg", "png", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf"];
+const IMAGE_IN = ["jpg", "png", "webp", "avif", "gif", "bmp", "ico", "heic", "tiff", "svg", "psd", ...RAW_IN];
+const IMAGE_OUT = ["jpg", "png", "webp", "avif", "gif", "bmp", "tiff", "ico", "pdf", "psd"];
 const VIDEO_IN = ["mp4", "m4v", "mov", "webm", "mkv", "ts"];
 const AUDIO_IN = ["mp3", "wav", "ogg", "oga", "opus", "aac", "m4a", "flac", "weba", "mka"];
 const VIDEO_OUT = ["mp4", "webm", "mov", "mkv", "gif"];
@@ -40,6 +40,8 @@ add(["ttf", "otf", "woff", "woff2"], ["ttf", "otf", "woff", "woff2"], "font");
 add(["zip", "rar", "7z", "tar", "tgz", "tbz2", "txz", "gz", "bz2", "xz", "cab", "iso", "cpio", "lzh", "lha", "ar"], ["zip", "tar", "tgz"], "archive");
 // raster to vector: every picture the image engine can read, traced into shapes
 add(IMAGE_IN.filter((e) => e !== "svg"), ["svg"], "vector");
+// the words in a photo, screenshot or scan, read by tesseract on the device
+add(["jpg", "png", "webp", "avif", "gif", "bmp", "tiff", "heic"], ["txt"], "ocr");
 
 export interface Capabilities {
   routes: Record<string, string[]>;

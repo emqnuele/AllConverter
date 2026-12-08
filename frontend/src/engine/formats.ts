@@ -40,7 +40,7 @@ export const HINT: Record<string, string> = {
   srt: "Plays everywhere", vtt: "Web video", ass: "Styled subtitles",
   ttf: "Desktop font", otf: "Desktop font", woff: "Web font", woff2: "Smallest web font",
   zip: "Opens everywhere", "7z": "Smallest archive", tar: "Unix archive", tgz: "Compressed tar",
-  heic: "iPhone photo", jp2: "Archives & cinema", tga: "Games & textures", qoi: "Fast lossless", ppm: "Raw pixels",
+  heic: "iPhone photo", psd: "Layered, for Photoshop", jp2: "Archives & cinema", tga: "Games & textures", qoi: "Fast lossless", ppm: "Raw pixels",
   avi: "Older players", aiff: "Apple uncompressed", odt: "OpenDocument text",
   rtf: "Rich text", tex: "LaTeX source", odp: "OpenDocument slides", ods: "OpenDocument sheet",
   tsv: "Tab-separated data", yaml: "Config files",
@@ -86,7 +86,7 @@ const MIME: Record<string, string> = {
   srt: "application/x-subrip", vtt: "text/vtt", ass: "text/x-ssa", ssa: "text/x-ssa", sbv: "text/plain",
   ttf: "font/ttf", otf: "font/otf", woff: "font/woff", woff2: "font/woff2",
   "7z": "application/x-7z-compressed", rar: "application/vnd.rar", tar: "application/x-tar", tgz: "application/gzip", gz: "application/gzip",
-  heic: "image/heic", jp2: "image/jp2", qoi: "image/qoi", tga: "image/x-tga", yaml: "application/yaml",
+  heic: "image/heic", psd: "image/vnd.adobe.photoshop", jp2: "image/jp2", qoi: "image/qoi", tga: "image/x-tga", yaml: "application/yaml",
   odt: "application/vnd.oasis.opendocument.text",
   rtf: "application/rtf",
 };

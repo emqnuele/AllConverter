@@ -2,12 +2,11 @@ import * as Comlink from "comlink";
 import {
   AudioLines,
   Camera,
-  Check,
   Crop,
-  Download,
   Film,
+  FolderOpen,
+  ChevronLeft,
   Focus,
-  Gauge,
   History,
   Keyboard,
   Layers as LayersIcon,
@@ -16,11 +15,9 @@ import {
   Pause,
   Play,
   Redo2,
-  Scaling,
   Scissors,
   SkipBack,
   SkipForward,
-  Sparkles,
   SunMedium,
   Video,
   X,
@@ -31,6 +28,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { AnimatePresence } from "motion/react";
 import { useShallow } from "zustand/react/shallow";
 import { pools } from "@/engine";
 import { tabFolder } from "@/engine/opfs";
@@ -39,16 +37,20 @@ import { isFlatEq } from "@/engine/audioFx";
 import { ensureFonts } from "@/engine/fonts";
 import type { EditPlan } from "@/engine/workers/media.worker";
 import { bytes, download } from "@/lib/format";
-import { AUDIO_FORMATS, VIDEO_FORMATS, isEditableMedia, segId, spanOf, useVideoStudio, type VideoTool } from "@/state/videoStudio";
+import { AUDIO_FORMATS, VIDEO_FORMATS, isEditableMedia, segId, spanOf, useVideoStudio, type VideoSettings, type VideoTool } from "@/state/videoStudio";
+import { NO_STYLE } from "@/engine/videoSmart";
+import { CloseButton, EditedDot, QuickStart, SaveButton, ZoomControls } from "../StudioBits";
+import { ChoiceTiles, ExportButton, ExportDone, ExportError, ExportHeading, ExportPrimary, ExportProgress, Popover, type Choice } from "../StudioExport";
+import { scrollArea, useStageZoom } from "../useStageZoom";
 import Segmented from "../ui/Segmented";
-import Select from "../ui/Select";
+import { Switch } from "../pdf/panels/ui";
 import CropOverlay from "../image/CropOverlay";
 import TextOverlay from "../image/TextOverlay";
 import LayerOverlay from "../image/LayerOverlay";
 import { newText } from "../image/ImagePanels";
 import StudioDropZone from "../StudioDropZone";
 import Timeline from "./Timeline";
-import { AudioPanel, ColourPanel, CutPanel, FramePanel, MotionPanel, ResizePanel, SpeedPanel, VideoLayersPanel, VideoTextPanel, type FrameMode } from "./VideoPanels";
+import { AudioPanel, ClipSpeed, ColourPanel, CutPanel, FramePanel, HEIGHTS, MotionPanel, SpeedSection, TransitionsSection, VideoLayersPanel, VideoTextPanel, type FrameMode } from "./VideoPanels";
 import { StylePanel, ZoomPanel } from "./SmartPanels";
 import ZoomOverlay from "./ZoomOverlay";
 import { EffectsPanel } from "./EffectsPanel";
@@ -56,6 +58,12 @@ import RecordDialog, { type LiveLook } from "./RecordDialog";
 import { addZoom } from "./smart";
 import { clock, createClock, type Clock } from "./time";
 import NextSteps from "../NextSteps";
+import { Deck } from "./deck";
+import { MediaPanel } from "./MediaPanel";
+import { newLayer } from "../image/LayersPanel";
+import { isPlainTape } from "@/engine/videoReels";
+import { canonical, extOf } from "@/engine/formats";
+import { tapeLooks, usePoolLooks } from "./poolMedia";
 
 interface RailItem {
   id: VideoTool;
@@ -65,22 +73,69 @@ interface RailItem {
   video: boolean;
 }
 
-const RAIL: RailItem[] = [
-  { id: "cut", label: "Cut", title: "Cut and trim", icon: Scissors, video: false },
-  { id: "zoom", label: "Zoom", title: "Auto zoom and highlight", icon: Focus, video: true },
-  { id: "style", label: "Style", title: "Background and card", icon: Palette, video: true },
-  { id: "frame", label: "Frame", title: "Crop, rotate and shape", icon: Crop, video: true },
-  { id: "resize", label: "Resize", title: "Resolution and frame rate", icon: Scaling, video: true },
-  { id: "colour", label: "Colour", title: "Looks and colour", icon: SunMedium, video: true },
-  { id: "fx", label: "Effects", title: "Effects on a stretch", icon: Sparkles, video: true },
-  { id: "text", label: "Text", title: "Titles and captions", icon: Type, video: true },
-  { id: "layers", label: "Overlay", title: "Logos, shapes and overlays", icon: LayersIcon, video: true },
-  { id: "motion", label: "Motion", title: "Camera move and transitions", icon: Move3d, video: true },
-  { id: "speed", label: "Speed", title: "Speed", icon: Gauge, video: false },
-  { id: "audio", label: "Sound", title: "Sound", icon: Volume2, video: false },
+/** grouped the way the work goes: the files and their timing, the screen-recording polish, the picture, then what goes on it */
+const RAIL: RailItem[][] = [
+  [
+    { id: "media", label: "Media", title: "Media", icon: FolderOpen, video: false },
+    { id: "cut", label: "Cut", title: "Cut and trim", icon: Scissors, video: false },
+    { id: "audio", label: "Sound", title: "Sound", icon: Volume2, video: false },
+  ],
+  // what goes on top of the clips and between them, as in an editor's titles and transitions
+  [
+    { id: "text", label: "Text", title: "Text and graphics", icon: Type, video: true },
+    { id: "motion", label: "Motion", title: "Camera move and fades", icon: Move3d, video: true },
+  ],
+  [
+    { id: "frame", label: "Frame", title: "Crop, shape and size", icon: Crop, video: true },
+    { id: "colour", label: "Colour", title: "Colour and effects", icon: SunMedium, video: true },
+  ],
+  [
+    { id: "zoom", label: "Zoom", title: "Auto zoom and highlight", icon: Focus, video: true },
+    { id: "style", label: "Style", title: "Background and card", icon: Palette, video: true },
+  ],
 ];
+const RAIL_FLAT = RAIL.flat();
+/** an overlay's settings open from the timeline or the text panel, under the text tool, not as a tool of their own */
+const OVERLAY: RailItem = { id: "layers", label: "Text", title: "Overlay", icon: LayersIcon, video: true };
+/** the tools people open the editor for most, offered before there is a video */
+const QUICK: VideoTool[] = ["cut", "zoom", "text", "frame", "colour", "audio"];
+
+/** The tools that hold a change, so the rail can mark them. */
+function editedTools(s: VideoSettings, duration: number): Set<VideoTool> {
+  const on = new Set<VideoTool>();
+  // clips that each run their file's whole length are not a cut
+  const whole = s.segments.length === s.reels.length && s.reels.every((r) => s.segments.some((g) => g.start <= r.at + 0.05 && g.end >= Math.min(duration, r.at + r.dur) - 0.05));
+  if (!whole) on.add("cut");
+  if (s.speed !== 1 || s.segments.some((x) => x.speed && x.speed !== 1)) on.add("cut");
+  if (s.mute || s.volume || s.fadeIn || s.fadeOut || s.denoise || !isFlatEq(s.eq)) on.add("audio");
+  if (s.zooms.length || s.highlight.kind !== "none") on.add("zoom");
+  if (JSON.stringify(s.style) !== JSON.stringify(NO_STYLE)) on.add("style");
+  if (s.rotate || s.flipH || s.flipV || s.crop || s.aspect) on.add("frame");
+  if (s.height !== null || s.fps !== null) on.add("frame");
+  if (!isNeutralLook(s.look) || s.key.enabled) on.add("colour");
+  if (s.effects.length) on.add("colour");
+  if (s.texts.length) on.add("text");
+  if (s.layers.length) on.add("text");
+  if (s.dip.kind !== "none") on.add("cut");
+  if (!isNoMotion(s.motion) || s.vfadeIn || s.vfadeOut) on.add("motion");
+  return on;
+}
 
 const PREVIEW_SIDE = 1280;
+
+/** a file of another shape sits inside the project's frame, as large as it fits, on black */
+function drawFitted(ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, el: HTMLVideoElement, w: number, h: number) {
+  const vw = el.videoWidth || w;
+  const vh = el.videoHeight || h;
+  const k = Math.min(w / vw, h / vh);
+  const dw = vw * k;
+  const dh = vh * k;
+  if (Math.abs(dw - w) > 1 || Math.abs(dh - h) > 1) {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, w, h);
+  }
+  ctx.drawImage(el, (w - dw) / 2, (h - dh) / 2, dw, dh);
+}
 const barBtn = "press flex h-8 items-center justify-center gap-1.5 rounded-lg text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
 const kbd = "rounded bg-sunken px-1 text-[0.66rem] font-semibold text-faint";
 const isRange = (el: EventTarget | null) => el instanceof HTMLInputElement && el.type === "range";
@@ -153,7 +208,7 @@ function Clockface({ playhead, total, toOut }: { playhead: Clock; total: number;
 const RATES = [1, 1.5, 2];
 
 /** The playhead a few times a second, not every frame, so readouts follow it without re-rendering the whole editor. */
-function useCoarseNow(playhead: Clock, media: RefObject<HTMLVideoElement | null>) {
+function useCoarseNow(playhead: Clock, media: RefObject<Deck | null>) {
   const [now, setNow] = useState(playhead.get);
   useEffect(() => {
     let last = -1;
@@ -168,11 +223,11 @@ function useCoarseNow(playhead: Clock, media: RefObject<HTMLVideoElement | null>
   return now;
 }
 
-function AtPlayhead({ playhead, media, children }: { playhead: Clock; media: RefObject<HTMLVideoElement | null>; children(now: number): ReactNode }) {
+function AtPlayhead({ playhead, media, children }: { playhead: Clock; media: RefObject<Deck | null>; children(now: number): ReactNode }) {
   return children(useCoarseNow(playhead, media));
 }
 
-function SplitButton({ playhead, media }: { playhead: Clock; media: RefObject<HTMLVideoElement | null> }) {
+function SplitButton({ playhead, media }: { playhead: Clock; media: RefObject<Deck | null> }) {
   const now = useCoarseNow(playhead, media);
   const segments = useVideoStudio((st) => st.s.segments);
   const split = useVideoStudio((st) => st.split);
@@ -194,7 +249,7 @@ function ActiveEdits({ playhead }: { playhead: Clock }) {
   const set = useVideoStudio((st) => st.set);
   const inside = <T extends { from: number; to: number }>(x: T) => now >= x.from && now < x.to;
   const items: { id: string; label: string; tool: VideoTool; remove(): void }[] = [
-    ...s.effects.filter(inside).map((e) => ({ id: e.id, label: fxLabel(e), tool: "fx" as const, remove: () => set((st) => ({ effects: st.effects.filter((x) => x.id !== e.id) })) })),
+    ...s.effects.filter(inside).map((e) => ({ id: e.id, label: fxLabel(e), tool: "colour" as const, remove: () => set((st) => ({ effects: st.effects.filter((x) => x.id !== e.id) })) })),
     ...s.zooms.filter(inside).map((z) => ({ id: z.id, label: `Zoom ${z.scale}×`, tool: "zoom" as const, remove: () => set((st) => ({ zooms: st.zooms.filter((x) => x.id !== z.id) })) })),
     ...s.texts.filter(inside).map((t) => ({ id: t.id, label: `“${(t.text || "Text").slice(0, 18)}${t.text.length > 18 ? "…" : ""}”`, tool: "text" as const, remove: () => set((st) => ({ texts: st.texts.filter((x) => x.id !== t.id) })) })),
     ...s.layers.filter(inside).map((l) => ({ id: l.id, label: l.name, tool: "layers" as const, remove: () => set((st) => ({ layers: st.layers.filter((x) => x.id !== l.id) })) })),
@@ -204,7 +259,7 @@ function ActiveEdits({ playhead }: { playhead: Clock }) {
   return (
     <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex flex-wrap gap-1.5" aria-label="Edits at the playhead">
       {clip && (
-        <button type="button" onClick={() => (select(clip.id), setTool("speed"))} className="press pointer-events-auto rounded-full bg-black/65 px-2.5 py-1 text-[0.72rem] font-semibold text-white backdrop-blur hover:bg-black/80">
+        <button type="button" onClick={() => (select(clip.id), setTool("cut"))} className="press pointer-events-auto rounded-full bg-black/65 px-2.5 py-1 text-[0.72rem] font-semibold text-white backdrop-blur hover:bg-black/80">
           Speed {clip.speed}×
         </button>
       )}
@@ -271,9 +326,9 @@ function Shortcuts({ onClose }: { onClose(): void }) {
 }
 
 export default function VideoStudio({ dragging }: { dragging: boolean }) {
-  const { file, ext, stem, info, error, tool, s, selected } = useVideoStudio(useShallow((st) => ({ file: st.file, ext: st.ext, stem: st.stem, info: st.info, error: st.error, tool: st.tool, s: st.s, selected: st.selected })));
+  const { file, pool, stem, info, error, tool, s, selected } = useVideoStudio(useShallow((st) => ({ file: st.file, pool: st.pool, stem: st.stem, info: st.info, error: st.error, tool: st.tool, s: st.s, selected: st.selected })));
   const load = useVideoStudio((st) => st.load);
-  const setInfo = useVideoStudio((st) => st.setInfo);
+  const addMedia = useVideoStudio((st) => st.addMedia);
   const setError = useVideoStudio((st) => st.setError);
   const clear = useVideoStudio((st) => st.clear);
   const setTool = useVideoStudio((st) => st.setTool);
@@ -286,22 +341,24 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const canUndo = useVideoStudio((st) => st.past.length > 0);
   const canRedo = useVideoStudio((st) => st.future.length > 0);
   const fileInput = useRef<HTMLInputElement>(null);
-  const media = useRef<HTMLVideoElement>(null);
+  const media = useRef<Deck | null>(null);
+  const deckHost = useRef<HTMLDivElement>(null);
+  const [deck, setDeck] = useState<Deck | null>(null);
   const view = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   const audioGraph = useRef<{ ctx: AudioContext; gain: GainNode; low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode } | null>(null);
   /** a review of the moments around a point: where to stop, on the edited timeline, and where to come back to */
   const review = useRef<{ stopOut: number; back: number } | null>(null);
-  const pendingLook = useRef<{ look: LiveLook; from: number } | null>(null);
+  const pendingLook = useRef<{ look: LiveLook; clip: string } | null>(null);
+  /** players whose sound already goes through the page's level and equaliser */
+  const routed = useRef(new WeakSet<HTMLVideoElement>());
   const [rate, setRate] = useState(1);
   const rateRef = useRef(rate);
   rateRef.current = rate;
   const [recording, setRecording] = useState(false);
   const dirty = useRef(true);
-  const [url, setUrl] = useState<string | null>(null);
-  const [frames, setFrames] = useState<string[]>([]);
-  const [peaks, setPeaks] = useState<number[] | null>(null);
   const [playing, setPlaying] = useState(false);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   const [ratio, setRatio] = useState<number | null>(null);
@@ -309,6 +366,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [out, setOut] = useState<Output | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportBtn = useRef<HTMLButtonElement>(null);
   const [keys, setKeys] = useState(false);
   const playhead = useMemo(createClock, []);
   const assets = useVideoStudio((st) => st.assets);
@@ -316,47 +375,46 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const settingsRef = useRef(s);
   settingsRef.current = s;
 
-  // a new file: its address for the player, its facts, and the timeline pictures and waveform
+  const looks = usePoolLooks(pool);
+  const { frames, peaks } = useMemo(() => tapeLooks(s.reels, pool, looks), [s.reels, pool, looks]);
+
+  // a new project starts at its beginning, with nothing saved yet
   useEffect(() => {
-    if (!file) return;
-    const u = URL.createObjectURL(file);
-    setUrl(u);
-    setFrames([]);
-    setPeaks(null);
     setOut(null);
     playhead.set(0);
-    let live = true;
-    const made: string[] = [];
-    void pools.media
-      .run((api) => api.probe(file))
-      .then(async (i) => {
-        if (!live) return;
-        if (!i.hasVideo && !i.hasAudio) throw new Error("no tracks");
-        setInfo(i);
-        const pending = pendingLook.current;
-        pendingLook.current = null;
-        if (pending && i.hasVideo && pending.from < i.duration - 0.1) {
-          useVideoStudio.getState().set((st) => ({ effects: [...st.effects, { id: segId(), from: pending.from, to: i.duration, ...pending.look }] }));
-        }
-        const [blobs, p] = await Promise.all([
-          i.hasVideo ? pools.media.run((api) => api.frames(file, 32, 96)) : Promise.resolve([] as Blob[]),
-          i.hasAudio ? pools.media.run((api) => api.peaks(file, 600)) : Promise.resolve(null),
-        ]);
-        const urls = blobs.map((b) => URL.createObjectURL(b));
-        made.push(...urls);
-        if (!live) return;
-        setFrames(urls);
-        setPeaks(p);
-      })
-      .catch(() => live && setError("This browser can't read this file. Convert it to MP4 or MP3 first, then edit it here."));
+  }, [file]);
+
+  // the player is made once its hidden home is on the page, and follows the pool and the reels from then on
+  useLayoutEffect(() => {
+    const host = deckHost.current;
+    if (!host) return;
+    const d = new Deck(host);
+    d.onChange = () => (dirty.current = true);
+    d.onPlayState = setPlaying;
+    d.onElement = (el) => connectSound(el);
+    media.current = d;
+    setDeck(d);
     return () => {
-      live = false;
-      URL.revokeObjectURL(u);
-      made.forEach((x) => URL.revokeObjectURL(x));
+      d.dispose();
+      media.current = null;
+      setDeck(null);
       void audioGraph.current?.ctx.close();
       audioGraph.current = null;
+      routed.current = new WeakSet();
     };
-  }, [file]);
+  }, [Boolean(file)]);
+  useEffect(() => void deck?.setMedia(Object.fromEntries(Object.entries(looks).map(([id, l]) => [id, l.url]))), [deck, looks]);
+  useEffect(() => void deck?.setReels(s.reels), [deck, s.reels]);
+
+  // a look recorded with the camera is applied once its clip is on the timeline
+  useEffect(() => {
+    const pending = pendingLook.current;
+    if (!pending || !info) return;
+    const clip = s.segments.find((g) => g.id === pending.clip) ?? (pending.clip === "first" ? s.segments[0] : undefined);
+    if (!clip) return;
+    pendingLook.current = null;
+    if (info.hasVideo) useVideoStudio.getState().set((st) => ({ effects: [...st.effects, { id: segId(), from: clip.start, to: clip.end, ...pending.look }] }));
+  }, [info, s.segments]);
 
   useEffect(() => {
     let live = true;
@@ -418,6 +476,9 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const ph = Math.max(2, Math.round(vh * pk));
   const composer = useMemo(() => new Composer(layoutFor(pw, ph, spec, null), spec, pw, ph), [spec, pw, ph]);
   const layout = useMemo(() => layoutFor(pw, ph, spec, null), [spec, pw, ph]);
+  const fitK = box ? Math.max(0.01, Math.min((box.w - 32) / layout.outW, (box.h - 32) / layout.outH)) : 0;
+  const stageZoom = useStageZoom(viewport, { fitPct: fitK || 1, maxPct: 4, resetKey: file });
+  const fit = fitK * stageZoom.zoom;
   useEffect(() => void (dirty.current = true), [composer]);
 
   useLayoutEffect(() => {
@@ -434,6 +495,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     if (!el) return;
     let raf = 0;
     const tick = () => {
+      el.tick();
       const st = settingsRef.current;
       const m = spanOf(st).map;
       const t = el.currentTime;
@@ -458,8 +520,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       el.playbackRate = Math.min(16, Math.max(0.0625, m.speedAt(el.currentTime) * rateRef.current));
       // a quicker review is easier on the ear at its own pitch; at 1× the pitch follows the export's speed
       const keepPitch = rateRef.current !== 1;
-      const pe = el as HTMLVideoElement & { preservesPitch: boolean };
-      if (pe.preservesPitch !== keepPitch) pe.preservesPitch = keepPitch;
+      el.preservesPitch = keepPitch;
       const g = audioGraph.current;
       if (g) {
         if (g.low.gain.value !== st.eq.low) g.low.gain.value = st.eq.low;
@@ -479,21 +540,15 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    const mark = () => (dirty.current = true);
-    el.addEventListener("seeked", mark);
-    el.addEventListener("loadeddata", mark);
-    return () => {
-      cancelAnimationFrame(raf);
-      el.removeEventListener("seeked", mark);
-      el.removeEventListener("loadeddata", mark);
-    };
-  }, [url, composer]);
+    return () => cancelAnimationFrame(raf);
+  }, [deck, composer]);
 
   function draw() {
-    const el = media.current;
+    const deck = media.current;
+    const el = deck?.element;
     const c = view.current;
-    if (!el || !c) return;
-    const frame = composer.render((ctx, w, h) => ctx.drawImage(el, 0, 0, w, h), el.currentTime, spanOf(settingsRef.current).map.toOut(el.currentTime) ?? 0);
+    if (!deck || !el || !c) return;
+    const frame = composer.render((ctx, w, h) => drawFitted(ctx, el, w, h), deck.currentTime, spanOf(settingsRef.current).map.toOut(el.currentTime) ?? 0);
     if (c.width !== frame.width || c.height !== frame.height) {
       c.width = frame.width;
       c.height = frame.height;
@@ -502,6 +557,18 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   }
 
   /** Starts playback from where the playhead is; it never pauses. */
+  /** routes a player's sound through the level and equaliser, once the page has made them */
+  function connectSound(el: HTMLVideoElement) {
+    const g = audioGraph.current;
+    if (!g || routed.current.has(el)) return;
+    try {
+      g.ctx.createMediaElementSource(el).connect(g.low);
+      routed.current.add(el);
+    } catch {
+      // a player that cannot be routed still plays, just without the preview's level
+    }
+  }
+
   const start = async () => {
     const el = media.current;
     if (!el) return;
@@ -509,18 +576,18 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     if (!audioGraph.current) {
       try {
         const ctx = new AudioContext();
-        const src = ctx.createMediaElementSource(el);
         // the same bands as the export's equaliser
         const low = new BiquadFilterNode(ctx, { type: "lowshelf", frequency: 120 });
         const mid = new BiquadFilterNode(ctx, { type: "peaking", frequency: 1800, Q: 0.7 });
         const high = new BiquadFilterNode(ctx, { type: "highshelf", frequency: 6500 });
         const gain = ctx.createGain();
-        src.connect(low).connect(mid).connect(high).connect(gain).connect(ctx.destination);
+        low.connect(mid).connect(high).connect(gain).connect(ctx.destination);
         audioGraph.current = { ctx, gain, low, mid, high };
       } catch {
         audioGraph.current = null;
       }
     }
+    for (const p of deckHost.current?.querySelectorAll("video") ?? []) connectSound(p);
     await audioGraph.current?.ctx.resume();
     const segs = spanOf(settingsRef.current).map.segments;
     const t = el.currentTime;
@@ -616,7 +683,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
         const clip = useVideoStudio.getState().clipboard;
         if (clip && useVideoStudio.getState().paste(playhead.get(), info.duration)) {
           e.preventDefault();
-          setTool(clip.kind === "texts" ? "text" : clip.kind === "effects" ? "fx" : clip.kind === "zooms" ? "zoom" : "layers");
+          setTool(clip.kind === "texts" ? "text" : clip.kind === "effects" ? "colour" : clip.kind === "zooms" ? "zoom" : "layers");
         }
         return;
       }
@@ -702,34 +769,64 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     };
   }, [file]);
 
-  const composeFor = (): ComposeSpec | null => {
+  const composeFor = (always = false): ComposeSpec | null => {
     const layers = s.layers.filter((l) => l.visible);
     const smart = s.zooms.length > 0 || s.style.padding > 0 || (s.highlight.kind !== "none" && Boolean(track));
     const moved = smart || s.rotate || s.flipH || s.flipV || s.crop || s.aspect || !isNeutralLook(s.look) || s.texts.length || layers.length || !isNoMotion(s.motion) || s.key.enabled || s.dip.kind !== "none" || s.effects.length || s.vfadeIn || s.vfadeOut;
-    return moved
+    // several files are always drawn into one frame, so they need the picture built even when nothing else changed
+    return moved || always
       ? { rotate: s.rotate, flipH: s.flipH, flipV: s.flipV, crop: s.crop, aspect: s.aspect, fill: s.fill, shader: s.shader, look: s.look, texts: s.texts, layers, motion: s.motion, key: s.key, dip: s.dip, effects: s.effects, style: s.style, zooms: s.zooms, zoomEase: s.zoomEase, zoomBlur: s.zoomBlur, track, highlight: s.highlight }
       : null;
   };
 
   const joinInput = useRef<HTMLInputElement>(null);
-  /** Appends more clips after this one, then carries on editing the joined video. */
-  const join = async (extra: File[], look: LiveLook | null = null) => {
-    if (!file || !extra.length) return;
-    setBusy(true);
-    setProgress(0);
-    setError(null);
-    setOut(null);
-    const fmt = VIDEO_FORMATS.includes(s.format) && s.format !== "gif" ? s.format : "mp4";
+  /** Puts a picture from the pool on the graphics track, starting at a moment. */
+  const placePicture = async (asset: string, from: number) => {
+    const st = useVideoStudio.getState();
+    const f = st.assets[asset];
+    if (!f) return;
+    let bmp: ImageBitmap;
     try {
-      const r = await pools.media.run((api) => api.join([file, ...extra], fmt, Comlink.proxy((p: number) => setProgress(p)), tabFolder()));
-      if (look && info) pendingLook.current = { look, from: info.duration };
-      load(new File([r.blob], `${stem}-joined.${r.ext}`, { type: r.blob.type }));
-    } catch (e) {
-      const msg = (e as Error).message || "";
-      setError(/browser|codec|demux|read/i.test(msg) ? "This browser can't join these clips. Try MP4 or WebM files." : msg || "Something went wrong.");
-    } finally {
-      setBusy(false);
+      bmp = await createImageBitmap(f);
+    } catch {
+      return;
     }
+    const ratio = bmp.height / bmp.width;
+    bmp.close();
+    const total = st.info?.duration ?? 0;
+    const name = f instanceof File ? f.name.replace(/\.[^.]+$/, "") || "Image" : "Image";
+    const l = { ...newLayer({ kind: "image", name, asset, w: 0.3, ratio, x: 0.82, y: 0.15 }), from, to: Math.min(total, from + Math.max(2, Math.min(5, total / 4))) };
+    st.set((x) => ({ layers: [...x.layers, l] }));
+    st.select(l.id);
+    st.setTool("layers");
+  };
+  /** Files brought in: videos and sounds join the pool, pictures go over the video. */
+  const bring = async (files: File[], at?: number, t?: number) => {
+    const pictures = files.filter((f) => f.type.startsWith("image/"));
+    const media = files.filter((f) => isEditableMedia(f.name));
+    if (media.length) {
+      if (at === undefined) setTool("media");
+      await addMedia(media, at);
+    }
+    // pictures wait in the pool like any media, unless they were dropped straight on the timeline
+    const keys = pictures.map((f) => useVideoStudio.getState().addAsset(f));
+    if (t !== undefined && isVideo) for (const k of keys) await placePicture(k, t);
+    else if (keys.length && !media.length) setTool("media");
+  };
+  const bringRef = useRef(bring);
+  bringRef.current = bring;
+  useEffect(() => {
+    const on = (e: Event) => void bringRef.current((e as CustomEvent<File[]>).detail);
+    window.addEventListener("ac-video-files", on);
+    return () => window.removeEventListener("ac-video-files", on);
+  }, []);
+
+  /** Brings more files in and puts them after the last clip, as clips of their own; nothing is encoded. */
+  const join = async (extra: File[], look: LiveLook | null = null) => {
+    if (!extra.length) return;
+    setError(null);
+    const clips = await addMedia(extra, "end");
+    if (look && clips[0]) pendingLook.current = { look, clip: clips[0] };
   };
 
   const save = async () => {
@@ -764,7 +861,21 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       fast: s.fast,
     };
     try {
-      const r = await pools.media.run((api) => api.edit(file, ext, plan, Comlink.proxy((p: number) => setProgress(p)), tabFolder()));
+      const onProgress = Comlink.proxy((p: number) => setProgress(p));
+      const used = new Set(s.reels.map((r) => r.media));
+      const plain = pool.find((m) => m.id === s.reels[0]?.media);
+      // one file in its own order keeps the path that can copy untouched video without re-encoding it
+      const r =
+        isPlainTape(s.reels) && plain
+          ? await pools.media.run((api) => api.edit(plain.file, canonical(extOf(plain.file.name)), plan, onProgress, tabFolder()))
+          : await pools.media.run((api) =>
+              api.editTape(
+                Object.fromEntries(pool.filter((m) => used.has(m.id)).map((m) => [m.id, m.file])),
+                { ...plan, compose: isVideo ? composeFor(true) : null, reels: s.reels, frame: isVideo && info.width && info.height ? { w: info.width, h: info.height } : null },
+                onProgress,
+                tabFolder(),
+              ),
+            );
       const name = `${stem}-edited.${r.ext}`;
       setOut({ blob: r.blob, url: URL.createObjectURL(r.blob), name, ext: r.ext });
       download(r.blob, name);
@@ -778,23 +889,24 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
 
   /** The frame under the playhead at full resolution, with every change applied. */
   const snapshot = async () => {
-    const el = media.current;
-    if (!el || !info?.width || !info.height) return;
+    const deck = media.current;
+    const el = deck?.element;
+    if (!deck || !el || !info?.width || !info.height) return;
     const full: ComposeSpec = { ...spec, crop: s.crop, aspect: s.aspect, texts: s.texts, layers: s.layers.filter((l) => l.visible), motion: s.motion, style: s.style, zooms: s.zooms, highlight: s.highlight };
-    const c = new Composer(layoutFor(info.width, info.height, full, null), full, info.width, info.height).render((ctx, w, h) => ctx.drawImage(el, 0, 0, w, h), el.currentTime, span.map.toOut(el.currentTime) ?? 0);
+    const c = new Composer(layoutFor(info.width, info.height, full, null), full, info.width, info.height).render((ctx, w, h) => drawFitted(ctx, el, w, h), deck.currentTime, span.map.toOut(deck.currentTime) ?? 0);
     const blob = await c.convertToBlob({ type: "image/png" });
-    download(blob, `${stem}-${clock(el.currentTime).replace(/[:.]/g, "-")}.png`);
+    download(blob, `${stem}-${clock(deck.currentTime).replace(/[:.]/g, "-")}.png`);
   };
 
   const recorded = (rec: File, append: boolean, look: LiveLook | null) => {
     setRecording(false);
     if (append && file) return void join([rec], look);
-    if (look) pendingLook.current = { look, from: 0 };
+    if (look) pendingLook.current = { look, clip: "first" };
     load(rec);
   };
   const recorder = <RecordDialog open={recording} canAppend={Boolean(file && isVideo)} onClose={() => setRecording(false)} onDone={recorded} />;
 
-  const joinPicker = <input ref={joinInput} type="file" multiple accept="video/*,.mkv,.mov" hidden onChange={(e) => (e.target.files && void join([...e.target.files].filter((f) => isEditableMedia(f.name))), (e.target.value = ""))} />;
+  const joinPicker = <input ref={joinInput} type="file" multiple accept="video/*,audio/*,image/*,.mkv,.mov,.m4a,.flac,.opus" hidden onChange={(e) => (e.target.files && void bring([...e.target.files]), (e.target.value = ""))} />;
 
   const pickFiles = (
     <input ref={fileInput} type="file" accept="video/*,audio/*,.mkv,.mov,.m4a,.flac,.opus" hidden onChange={(e) => (e.target.files?.[0] && isEditableMedia(e.target.files[0].name) && load(e.target.files[0]), (e.target.value = ""))} />
@@ -806,22 +918,33 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
         {pickFiles}
         {recorder}
         <StudioDropZone icon={Film} title="Drop a video or a recording" note="Everything stays on your device. Long videos are fine." dragging={dragging} onPick={() => fileInput.current?.click()}>
-          <div className="mt-3 flex justify-center">
-            <button type="button" onClick={() => setRecording(true)} className="press flex h-10 items-center gap-2 rounded-xl bg-sunken px-4 text-[0.84rem] font-medium text-ink-2 hover:text-ink">
-              <Video className="h-4 w-4" /> Record with your camera
+          <QuickStart
+            items={QUICK.map((q) => {
+              const r = RAIL_FLAT.find((x) => x.id === q)!;
+              return { id: q, label: r.label, hint: r.title, icon: r.icon };
+            })}
+            active={tool}
+            onPick={(q) => (setTool(q), fileInput.current?.click())}
+          />
+          <div className="mt-1 flex justify-center">
+            <button type="button" onClick={() => setRecording(true)} className="press inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink">
+              <Video className="h-3.5 w-3.5" /> Record with your camera
             </button>
           </div>
+          {error && <p className="mt-2 text-center text-[0.8rem] text-bad" role="alert">{error}</p>}
         </StudioDropZone>
       </>
     );
 
-  const rail = RAIL.filter((r) => isVideo || !r.video);
-  const railItem = rail.find((r) => r.id === tool) ?? rail[0]!;
+  const groups = RAIL.map((g) => g.filter((r) => isVideo || !r.video)).filter((g) => g.length);
+  const rail = groups.flat();
+  const edited = info ? editedTools(s, info.duration) : new Set<VideoTool>();
+  const panelItem = tool === "layers" && isVideo ? OVERLAY : (rail.find((r) => r.id === tool) ?? rail.find((r) => r.id === "cut")!);
+  const railItem = panelItem === OVERLAY ? rail.find((r) => r.id === "text")! : panelItem;
   const audioOut = AUDIO_FORMATS.includes(s.format);
   const final = layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, s.height);
   const turned = s.rotate === 90 || s.rotate === 270;
   const turnedRatio = turned ? vh / vw : vw / vh;
-  const fit = box ? Math.min((box.w - 32) / layout.outW, (box.h - 32) / layout.outH) : 0;
   const cssW = Math.max(1, layout.outW * fit);
   const cssH = Math.max(1, layout.outH * fit);
   const wide = "min(100rem, calc(100vw - 2rem))";
@@ -838,8 +961,28 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       {pickFiles}
       {joinPicker}
       {recorder}
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2 sm:px-4">
-        <p className="min-w-0 flex-1 truncate text-[0.82rem] font-medium text-ink">
+      <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-line px-3 py-2 sm:px-4 lg:grid-cols-[1fr_auto_1fr]">
+        <div className="scrollbar-none flex min-w-0 items-center gap-0.5 max-sm:overflow-x-auto sm:gap-1">
+          <CloseButton dirty={canUndo} onClose={clear} className={barBtn} />
+          <span className="mx-1 hidden h-5 w-px shrink-0 bg-line sm:block" />
+          <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
+            <Undo2 className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" className={`${barBtn} w-8`}>
+            <Redo2 className="h-4 w-4" />
+          </button>
+          {isVideo && (
+            <>
+              <span className="mx-1 hidden h-5 w-px bg-line sm:block" />
+              {/* phones pinch to zoom, and the bar needs the room for close */}
+          <span className="hidden sm:contents">
+            <ZoomControls zoom={stageZoom} className={barBtn} compact />
+          </span>
+            </>
+          )}
+        </div>
+
+        <p className="order-last col-span-2 min-w-0 truncate text-center text-[0.82rem] font-medium text-ink lg:order-none lg:col-span-1 lg:max-w-[28rem]">
           {file.name}
           {info && (
             <span className="tabular ml-2 font-normal text-faint">
@@ -848,62 +991,53 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
             </span>
           )}
         </p>
-        <div className="flex items-center">
-          <button type="button" onClick={undo} disabled={!canUndo} aria-label="Undo" title="Undo (Ctrl+Z)" className={`${barBtn} w-8`}>
-            <Undo2 className="h-4 w-4" />
-          </button>
-          <button type="button" onClick={redo} disabled={!canRedo} aria-label="Redo" title="Redo (Ctrl+Shift+Z)" className={`${barBtn} w-8`}>
-            <Redo2 className="h-4 w-4" />
-          </button>
-          <span className="mx-1.5 h-5 w-px bg-line" />
-          <button type="button" onClick={() => setRecording(true)} disabled={busy} title="Record a clip with your camera" className={`${barBtn} px-2.5`}>
-            <Video className="h-4 w-4" /> <span className="hidden sm:inline">Record</span>
-          </button>
-          <button type="button" onClick={() => fileInput.current?.click()} className={`${barBtn} px-2.5`}>
-            Replace
-          </button>
-          <button type="button" onClick={clear} className={`${barBtn} px-2.5 text-mute`}>
-            Close
-          </button>
+
+        <div className="flex items-center justify-end gap-0.5 sm:gap-1.5">
+          {info && (
+            <>
+              <SaveButton kind="video" className={barBtn} />
+              <ExportButton ref={exportBtn} open={exportOpen} onClick={() => setExportOpen(!exportOpen)} progress={busy ? progress : null} done={Boolean(out)} />
+              <Popover open={exportOpen} onClose={() => setExportOpen(false)} anchor={exportBtn} place="below" className="w-[min(21rem,calc(100vw-1.5rem))] overflow-y-auto! p-3.5">
+                {exportBody()}
+              </Popover>
+            </>
+          )}
         </div>
       </header>
 
       <div className="grid min-h-0 flex-1 lg:grid-cols-[4.75rem_minmax(0,1fr)_21rem]">
         <nav aria-label="Tools" className="scrollbar-none flex gap-1 overflow-x-auto border-b border-line p-2 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-b-0">
-          {rail.map((r, i) => {
-            const on = r.id === railItem.id;
-            return (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setTool(r.id)}
-                aria-pressed={on}
-                title={`${r.title} (${i + 1})`}
-                disabled={!info}
-                className={`press flex w-[3.75rem] shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-[0.66rem] font-medium transition-colors disabled:opacity-40 ${on ? "bg-accent-soft text-accent" : "text-mute hover:bg-sunken hover:text-ink"}`}
-              >
-                <r.icon className="h-[18px] w-[18px]" strokeWidth={on ? 2.1 : 1.8} />
-                {r.label}
-              </button>
-            );
-          })}
+          {groups.map((group, gi) => (
+            <div key={gi} className={`flex gap-1 lg:flex-col ${gi ? "border-l border-line pl-1 lg:mt-1 lg:border-t lg:border-l-0 lg:pt-1.5 lg:pl-0" : ""}`}>
+              {group.map((r) => {
+                const on = r.id === railItem.id;
+                const n = rail.indexOf(r) + 1;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setTool(r.id)}
+                    aria-pressed={on}
+                    title={`${r.title}${n <= 10 ? ` (${n % 10})` : ""}${edited.has(r.id) ? ", changed" : ""}`}
+                    disabled={!info}
+                    className={`press relative flex w-[3.75rem] shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-[0.66rem] font-medium transition-colors disabled:opacity-40 lg:py-1.5 ${on ? "bg-accent-soft text-accent" : "text-mute hover:bg-sunken hover:text-ink"}`}
+                  >
+                    <r.icon className="h-[18px] w-[18px]" strokeWidth={on ? 2.1 : 1.8} />
+                    {r.label}
+                    <EditedDot on={edited.has(r.id)} />
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div className="flex min-h-0 min-w-0 flex-col">
           <div ref={stage} className={`studio-stage relative flex min-h-0 items-center justify-center ${isVideo || !info ? "h-[min(56vh,32rem)] lg:h-auto lg:flex-1" : "h-44"}`}>
-            {url && (
-              <video
-                ref={media}
-                src={url}
-                playsInline
-                preload="auto"
-                onPlay={() => setPlaying(true)}
-                onPause={() => setPlaying(false)}
-                className="pointer-events-none absolute h-px w-px opacity-0"
-                aria-hidden
-              />
-            )}
+            <div ref={deckHost} className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0" aria-hidden />
             {isVideo && (
+              <div ref={stageZoom.ref} onPointerDownCapture={stageZoom.onPointerDownCapture} className={`absolute inset-0 ${stageZoom.viewportClass}`} style={stageZoom.viewportStyle}>
+              <div data-pan-surface className="flex min-h-full min-w-full items-center justify-center p-4" style={scrollArea(cssW, cssH, box, 32)}>
               <div className="relative shrink-0 shadow-[0_10px_40px_-12px_rgb(0_0_0/0.5)]" style={{ width: cssW, height: cssH }}>
                 <canvas ref={view} className="block h-full w-full bg-black" aria-label="Preview of the edited video" role="img" onClick={() => tool !== "text" && void play()} />
                 {uncropped && (
@@ -926,6 +1060,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                     }}
                   />
                 )}
+              </div>
+              </div>
               </div>
             )}
             {!isVideo && info && (
@@ -982,119 +1118,138 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                   {keys && <Shortcuts onClose={() => setKeys(false)} />}
                 </div>
               </div>
-              <Timeline duration={info.duration} frames={frames} peaks={peaks} playhead={playhead} onSeek={seek} isVideo={isVideo} />
+              <Timeline duration={info.duration} frames={frames} peaks={peaks} playhead={playhead} onSeek={seek} isVideo={isVideo} onFiles={(f, at, t) => void bring(f, at, t)} onPicture={(k, t) => void placePicture(k, t)} />
             </div>
           )}
         </div>
 
-        <aside className="flex min-h-0 flex-col border-t border-line bg-canvas/40 lg:border-t-0 lg:border-l" aria-label={railItem.title}>
-          <h2 className="px-4 pt-4 pb-1 text-[0.98rem] font-semibold tracking-[-0.01em] text-ink">{railItem.title}</h2>
+        <aside className="flex min-h-0 flex-col border-t border-line bg-canvas/40 lg:border-t-0 lg:border-l" aria-label={panelItem.title}>
+          <h2 className="flex items-center gap-2 px-4 pt-4 pb-1 text-[0.98rem] font-semibold tracking-[-0.01em] text-ink">
+            {panelItem === OVERLAY && (
+              <button type="button" onClick={() => setTool("text")} aria-label="Back to text and graphics" title="Back to text and graphics" className="press -ml-1 flex h-6 w-6 items-center justify-center rounded-md text-mute hover:bg-sunken hover:text-ink">
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            )}
+            {panelItem.title}
+          </h2>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
             {!info ? (
               <p className="animate-pulse pt-2 text-[0.84rem] text-mute">{error ? "" : "Reading the file…"}</p>
             ) : (
               <>
-                {railItem.id === "cut" && <AtPlayhead playhead={playhead} media={media}>{(now) => <CutPanel now={now} duration={info.duration} isVideo={isVideo} hasAudio={info.hasAudio} onJoin={() => joinInput.current?.click()} onRecord={() => setRecording(true)} busy={busy} />}</AtPlayhead>}
-                {railItem.id === "zoom" && <AtPlayhead playhead={playhead} media={media}>{(now) => <ZoomPanel now={now} duration={info.duration} source={{ w: vw, h: vh }} />}</AtPlayhead>}
-                {railItem.id === "style" && <StylePanel />}
-                {railItem.id === "frame" && <FramePanel ratio={s.aspect ?? ratio} setRatio={setRatio} mode={s.aspect ? "fit" : frameMode} setMode={setFrameMode} turnedRatio={turnedRatio} />}
-                {railItem.id === "resize" && <ResizePanel outW={final.outW} outH={final.outH} fullH={layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, null).outH} />}
-                {railItem.id === "colour" && <ColourPanel frame={frames[Math.floor(frames.length / 3)]} />}
-                {railItem.id === "fx" && <AtPlayhead playhead={playhead} media={media}>{(now) => <EffectsPanel now={now} duration={info.duration} />}</AtPlayhead>}
-                {railItem.id === "text" && <AtPlayhead playhead={playhead} media={media}>{(now) => <VideoTextPanel now={now} duration={info.duration} />}</AtPlayhead>}
-                {railItem.id === "layers" && <AtPlayhead playhead={playhead} media={media}>{(now) => <VideoLayersPanel now={now} duration={info.duration} />}</AtPlayhead>}
-                {railItem.id === "motion" && <MotionPanel clips={s.segments.length} />}
-                {railItem.id === "speed" && <SpeedPanel />}
-                {railItem.id === "audio" && <AudioPanel isVideo={isVideo} audioOut={audioOut} hasAudio={info.hasAudio} />}
+                {panelItem.id === "media" && <MediaPanel looks={looks} onAdd={() => joinInput.current?.click()} onRecord={() => setRecording(true)} onPicture={(k) => void placePicture(k, playhead.get())} busy={busy} />}
+                {panelItem.id === "cut" && <CutPanel duration={info.duration} hasAudio={info.hasAudio} />}
+                {panelItem.id === "cut" && (
+                  <>
+                    <ClipSpeed />
+                    {isVideo && <TransitionsSection clips={s.segments.length} />}
+                    {s.segments.length > 1 && <SpeedSection />}
+                  </>
+                )}
+                {panelItem.id === "zoom" && <AtPlayhead playhead={playhead} media={media}>{(now) => <ZoomPanel now={now} duration={info.duration} source={{ w: vw, h: vh }} />}</AtPlayhead>}
+                {panelItem.id === "style" && <StylePanel />}
+                {panelItem.id === "frame" && <FramePanel ratio={s.aspect ?? ratio} setRatio={setRatio} mode={s.aspect ? "fit" : frameMode} setMode={setFrameMode} turnedRatio={turnedRatio} />}
+                {panelItem.id === "colour" && <ColourPanel frame={frames[Math.floor(frames.length / 3)]} />}
+                {panelItem.id === "colour" && <AtPlayhead playhead={playhead} media={media}>{(now) => <EffectsPanel now={now} duration={info.duration} />}</AtPlayhead>}
+                {panelItem.id === "text" && <AtPlayhead playhead={playhead} media={media}>{(now) => <VideoTextPanel now={now} duration={info.duration} />}</AtPlayhead>}
+                {panelItem.id === "layers" && <AtPlayhead playhead={playhead} media={media}>{(now) => <VideoLayersPanel now={now} duration={info.duration} />}</AtPlayhead>}
+                {panelItem.id === "motion" && <MotionPanel />}
+                {panelItem.id === "audio" && <AudioPanel isVideo={isVideo} audioOut={audioOut} hasAudio={info.hasAudio} />}
               </>
             )}
           </div>
 
-          {info && (
-            <div className="border-t border-line px-4 py-3">
-              <div className="flex items-center gap-2">
-                <span className="text-[0.8rem] font-medium text-ink-2">Save as</span>
-                <Select value={s.format} onChange={(e) => set({ format: e.target.value })} aria-label="Format" className="ml-auto w-32">
-                  {isVideo && (
-                    <optgroup label="Video">
-                      {VIDEO_FORMATS.map((f) => (
-                        <option key={f} value={f}>
-                          {f.toUpperCase()}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  <optgroup label={isVideo ? "Sound only" : "Audio"}>
-                    {AUDIO_FORMATS.map((f) => (
-                      <option key={f} value={f}>
-                        {f.toUpperCase()}
-                      </option>
-                    ))}
-                  </optgroup>
-                </Select>
-              </div>
-              {s.format !== "wav" && s.format !== "flac" && s.format !== "gif" && (
-                <div className="mt-2 flex items-center gap-2">
-                  <span className="text-[0.8rem] font-medium text-ink-2">Quality</span>
-                  <span className="ml-auto">
-                    <Segmented value={s.tier} onChange={(v) => set({ tier: v as typeof s.tier })} options={[{ value: "high", label: "High" }, { value: "balanced", label: "Balanced" }, { value: "small", label: "Small" }]} />
-                  </span>
-                </div>
-              )}
-              <p className="tabular mt-2 text-[0.74rem] text-faint">
-                {clock(span.duration)}
-                {isVideo && !audioOut ? `, ${final.outW} × ${final.outH}` : ""}
-                {s.speed !== 1 ? `, ${s.speed}×` : ""}
-                {s.mute && !audioOut ? ", no sound" : ""}
-                {s.format === "gif" ? ", first 60 s, no sound" : ""}
-              </p>
-              <div className="mt-2.5 flex gap-2">
-                <button type="button" disabled={busy || !s.format} onClick={() => void save()} className="press flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-accent text-[0.9rem] font-semibold text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-40">
-                  <Download className="h-4 w-4" /> Save {audioOut ? "audio" : s.format === "gif" ? "GIF" : "video"}
-                </button>
-                {isVideo && (
-                  <button type="button" onClick={() => void snapshot()} aria-label="Save this frame as a picture" title="Save the frame under the playhead as a PNG" className="press flex h-11 w-11 items-center justify-center rounded-xl bg-sunken text-ink-2 hover:text-ink">
-                    <Camera className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-              {busy && (
-                <div className="relative mt-2 h-10 overflow-hidden rounded-xl bg-sunken" role="status">
-                  <div className="absolute inset-y-0 left-0 bg-accent/15 transition-[width] duration-200" style={{ width: `${progress * 100}%` }} />
-                  <p className="tabular relative flex h-full items-center justify-center text-[0.82rem] font-medium text-ink-2">Encoding {Math.round(progress * 100)}%</p>
-                </div>
-              )}
-              {error && info && (
-                <p className="mt-2 rounded-lg bg-bad-soft px-3 py-2 text-[0.78rem] text-bad" role="alert">
-                  {error}
-                </p>
-              )}
-              {out && !busy && (
-                <div className="mt-2 rounded-xl border border-line bg-surface p-2.5">
-                  <div className="tabular flex items-center gap-1.5 text-[0.76rem] text-ink-2">
-                    <Check className="h-3.5 w-3.5 text-ok" strokeWidth={3} />
-                    <span className="min-w-0 flex-1 truncate">
-                      Saved, {bytes(file.size)} to {bytes(out.blob.size)}
-                    </span>
-                    <button type="button" onClick={() => download(out.blob, out.name)} className="press shrink-0 font-medium text-accent hover:underline">
-                      Again
-                    </button>
-                    <NextSteps blob={out.blob} name={out.name} from="video" />
-                  </div>
-                  {/* the saved file itself, to check it */}
-                  {out.ext === "gif" ? (
-                    <img src={out.url} alt="Preview of the GIF" className="mt-2 max-h-40 w-full rounded-lg object-contain" />
-                  ) : AUDIO_FORMATS.includes(out.ext) ? (
-                    <audio src={out.url} controls className="mt-2 w-full" />
-                  ) : (
-                    <video src={out.url} controls playsInline className="mt-2 max-h-40 w-full rounded-lg bg-black" />
-                  )}
-                </div>
-              )}
-            </div>
-          )}
         </aside>
       </div>
     </section>
   );
+
+  // called, not rendered as a component, so the panel keeps its state while the editor draws again
+  function exportBody() {
+    if (!file || !info) return null;
+    const lossless = s.format === "wav" || s.format === "flac" || s.format === "gif";
+    const VIDEO_SUB: Record<string, string> = { mp4: "Plays anywhere", webm: "For the web", mov: "Apple apps", mkv: "Keeps it all", gif: "No sound" };
+    const audio: Choice<string>[] = AUDIO_FORMATS.map((f) => ({ id: f, label: f.toUpperCase() }));
+    return (
+      <>
+        {isVideo && (
+          <>
+            <ExportHeading first>Video</ExportHeading>
+            <ChoiceTiles layoutId="video-format" options={VIDEO_FORMATS.map((f) => ({ id: f, label: f.toUpperCase(), sub: VIDEO_SUB[f] }))} value={s.format} onChange={(f) => set({ format: f })} />
+          </>
+        )}
+        <ExportHeading first={!isVideo}>{isVideo ? "Sound only" : "Format"}</ExportHeading>
+        <ChoiceTiles layoutId="video-format" options={audio} value={s.format} onChange={(f) => set({ format: f })} cols={4} small />
+        {!lossless && (
+          <div className="flex items-center gap-2 pt-3.5">
+            <span className="text-[0.76rem] font-semibold text-ink">Quality</span>
+            <span className="ml-auto">
+              <Segmented value={s.tier} onChange={(v) => set({ tier: v as typeof s.tier })} options={[{ value: "high", label: "High" }, { value: "balanced", label: "Balanced" }, { value: "small", label: "Small" }]} />
+            </span>
+          </div>
+        )}
+        {isVideo && !audioOut && s.segments.length === 1 && s.reels.length === 1 && s.format !== "gif" && (
+          <div className="pt-2">
+            <Switch label="Fast save" hint="No re-encoding when only the ends are trimmed; the cut lands on a key frame." checked={s.fast} onChange={(fast) => set({ fast })} />
+          </div>
+        )}
+        {isVideo && !audioOut && s.format !== "gif" && (
+          <>
+            <div className="flex items-center gap-2 pt-3.5">
+              <span className="text-[0.76rem] font-semibold text-ink">Size</span>
+              <select aria-label="Resolution" value={s.height ?? ""} onChange={(e) => set({ height: e.target.value ? Number(e.target.value) : null })} className="ml-auto h-8 rounded-lg bg-sunken px-2 text-[0.76rem] font-medium text-ink-2">
+                <option value="">Original</option>
+                {HEIGHTS.filter((h) => h < layoutFor(vw, vh, { rotate: s.rotate, crop: s.crop, aspect: s.aspect }, null).outH).map((h) => (
+                  <option key={h} value={h}>
+                    {h >= 2160 ? "4K" : `${h}p`}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-2 pt-2">
+              <span className="text-[0.76rem] font-semibold text-ink">Frame rate</span>
+              <span className="ml-auto">
+                <Segmented value={String(s.fps ?? "same")} onChange={(v) => set({ fps: v === "same" ? null : Number(v) })} options={[{ value: "same", label: "Same" }, { value: "60", label: "60" }, { value: "30", label: "30" }, { value: "24", label: "24" }]} />
+              </span>
+            </div>
+          </>
+        )}
+        <p className="tabular pt-2.5 text-[0.72rem] text-faint">
+          {clock(span.duration)}
+          {isVideo && !audioOut ? `, ${final.outW} × ${final.outH}` : ""}
+          {s.speed !== 1 ? `, ${s.speed}×` : ""}
+          {s.mute && !audioOut ? ", no sound" : ""}
+          {s.format === "gif" ? ", first 60 s, no sound" : ""}
+        </p>
+        <ExportPrimary label={`Save ${audioOut ? "audio" : s.format === "gif" ? "GIF" : "video"}`} onClick={() => void save()} busy={busy} disabled={busy || !s.format} />
+        {busy && <ExportProgress label="Encoding" progress={progress} />}
+        {error && <ExportError>{error}</ExportError>}
+        <AnimatePresence initial={false}>
+          {out && !busy && (
+            <ExportDone key="done" onAgain={() => download(out.blob, out.name)} extra={<NextSteps blob={out.blob} name={out.name} from="video" />}>
+              Saved, {bytes(file.size)} to {bytes(out.blob.size)}
+            </ExportDone>
+          )}
+        </AnimatePresence>
+        {out && !busy && (
+          // the saved file itself, to check it
+          out.ext === "gif" ? (
+            <img src={out.url} alt="Preview of the GIF" className="mt-2 max-h-40 w-full rounded-[11px] object-contain" />
+          ) : AUDIO_FORMATS.includes(out.ext) ? (
+            <audio src={out.url} controls className="mt-2 w-full" />
+          ) : (
+            <video src={out.url} controls playsInline className="mt-2 max-h-40 w-full rounded-[11px] bg-black" />
+          )
+        )}
+        {isVideo && (
+          <div className="mt-3.5 border-t border-line pt-3">
+            <button type="button" onClick={() => void snapshot()} className="press flex h-9 w-full items-center justify-center gap-2 rounded-[11px] bg-sunken text-[0.8rem] font-medium text-ink-2 hover:text-ink">
+              <Camera className="h-4 w-4" /> Save this frame as a picture
+            </button>
+            <p className="pt-1.5 text-center text-[0.7rem] text-faint">The frame under the playhead, as a full size PNG.</p>
+          </div>
+        )}
+      </>
+    );
+  }
 }

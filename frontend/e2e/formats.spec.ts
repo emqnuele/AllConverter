@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { FIXTURES, WORK, rgba } from "./media";
+import { FIXTURES, WORK, mean, rgba } from "./media";
 
 const fixture = (name: string) => join(FIXTURES, name);
 
@@ -14,9 +14,10 @@ async function saveFrom(page: Page, button: Locator, to: string): Promise<string
 }
 
 /** Converts one file on the home page into the target picked from its row's menu, and saves the result. */
-async function convert(page: Page, name: string, target: string): Promise<string> {
+async function convert(page: Page, file: string, target: string): Promise<string> {
   await page.goto("/");
-  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(fixture(name));
+  const name = file.split("/").pop()!;
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(file.startsWith("/") ? file : fixture(file));
   const row = page.locator("li").filter({ hasText: name }).first();
   await row.locator("[aria-haspopup=listbox]").first().click();
   await page.getByRole("listbox").getByRole("option").filter({ hasText: new RegExp(`^\\.${target}(?=[A-Z]|$)`) }).first().click();
@@ -132,4 +133,65 @@ test("files shared from another app land in the converter, and results go to the
   await expect(row.getByRole("button", { name: "Save" })).toBeVisible();
   await row.getByTestId("share-result").click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { shared: string[] }).shared)).toEqual([expect.stringMatching(/^astronaut\./)]);
+});
+
+/** Layers of a PSD as (name, left, top, width, height, opacity), read the way Photoshop does. */
+function psdLayers(path: string): { name: string; w: number; h: number; opacity: number }[] {
+  const b = readFileSync(path);
+  expect(b.subarray(0, 4).toString("latin1")).toBe("8BPS");
+  let at = 26;
+  at += 4 + b.readUInt32BE(at);
+  at += 4 + b.readUInt32BE(at);
+  at += 4 + 4; // section length, then layer info length
+  const count = Math.abs(b.readInt16BE(at));
+  at += 2;
+  const out: { name: string; w: number; h: number; opacity: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const [top, left, bottom, right] = [0, 4, 8, 12].map((o) => b.readInt32BE(at + o)) as [number, number, number, number];
+    const channels = b.readUInt16BE(at + 16);
+    at += 18 + channels * 6 + 8;
+    const opacity = b[at]!;
+    at += 4;
+    const extra = b.readUInt32BE(at);
+    const extraAt = at + 4;
+    let p = extraAt + 4 + b.readUInt32BE(extraAt);
+    p += 4 + b.readUInt32BE(p);
+    const name = b.subarray(p + 1, p + 1 + b[p]!).toString("latin1");
+    out.push({ name, w: right - left, h: bottom - top, opacity });
+    at = extraAt + extra;
+  }
+  return out;
+}
+
+test("saves a photo as a Photoshop file and opens it again", async ({ page }) => {
+  const uploads: string[] = [];
+  page.on("request", (r) => r.url().includes("/api/jobs") && uploads.push(r.url()));
+  const psd = await convert(page, "astronaut.jpg", "psd");
+  const layers = psdLayers(psd);
+  expect(layers).toHaveLength(1);
+  const src = rgba(fixture("astronaut.jpg"));
+  // ffmpeg reads the merged picture on its own, so it checks the encoder independently
+  const merged = rgba(psd);
+  expect([merged.w, merged.h]).toEqual([src.w, src.h]);
+  expect(Math.abs(mean(merged, 0, 0.3, 0.3, 0.7, 0.7) - mean(src, 0, 0.3, 0.3, 0.7, 0.7))).toBeLessThan(3);
+  // and back: the PSD is decoded on the device too
+  const png = rgba(await convert(page, psd, "png"));
+  expect([png.w, png.h]).toEqual([src.w, src.h]);
+  expect(uploads).toEqual([]);
+});
+
+test("the image editor saves a layered PSD", async ({ page }) => {
+  await page.goto("/image");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(fixture("astronaut.jpg"));
+  await expect(page.getByRole("img", { name: /Preview of/ })).toBeVisible();
+  await page.getByRole("button", { name: "Text", exact: true }).click();
+  await page.getByRole("button", { name: "Add text" }).click();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^PSD/ }).click();
+  const path = await saveFrom(page, page.getByRole("button", { name: /^Save image/ }), "studio");
+  const layers = psdLayers(path);
+  expect(layers.length).toBe(2);
+  expect(layers[0]!.name).toBe("Photo");
+  // the text layer holds only the text, not a full-size transparent sheet
+  expect(layers[1]!.w).toBeLessThan(layers[0]!.w);
 });

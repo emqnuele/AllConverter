@@ -2,6 +2,7 @@ import { useStore } from "@/state/store";
 import Toggle from "./ui/Toggle";
 import Select from "./ui/Select";
 import Segmented from "./ui/Segmented";
+import { defaultOcrLangs, OCR_LANGS } from "@/engine/ocr";
 
 export function Field({ label, hint, children, stack }: { label: string; hint?: string; children: React.ReactNode; stack?: boolean }) {
   return (
@@ -28,7 +29,10 @@ export default function OptionsPanel({ kinds, targets }: { kinds: Set<string>; t
   const lossy = [...targets].some((t) => ["jpg", "webp", "avif"].includes(t));
   const vector = targets.has("svg") && kinds.has("image");
   // a picture traced into shapes has none of the raster settings
-  const raster = [...targets].some((t) => t !== "svg");
+  const raster = [...targets].some((t) => t !== "svg" && t !== "txt");
+  // pictures read into text by tesseract on the device
+  const ocr = targets.has("txt") && kinds.has("image");
+  const ocrLangs = doc.lang ? doc.lang.split("+") : defaultOcrLangs();
   const pdfRender = kinds.has("pdf") && [...targets].some((t) => ["png", "jpg", "webp", "pptx"].includes(t));
   // slides and spreadsheets always take the whole document
   const pdfAny = kinds.has("pdf") && [...targets].some((t) => !["pptx", "xlsx"].includes(t));
@@ -37,6 +41,29 @@ export default function OptionsPanel({ kinds, targets }: { kinds: Set<string>; t
 
   return (
     <div className="divide-y divide-line">
+      {ocr && (
+        <Field label="Languages in the pictures" hint="Pick up to three; the right ones read far better. Each is downloaded once, about 2 MB." stack>
+          <div className="flex max-w-[26rem] flex-wrap gap-1.5 sm:justify-end" role="group" aria-label="Text languages">
+            {OCR_LANGS.map((l) => {
+              const on = ocrLangs.includes(l.code);
+              return (
+                <button
+                  key={l.code}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => {
+                    const next = on ? (ocrLangs.length > 1 ? ocrLangs.filter((c) => c !== l.code) : ocrLangs) : [...ocrLangs, l.code].slice(-3);
+                    setOptions("document", { lang: next.join("+") });
+                  }}
+                  className={`press rounded-lg border px-2 py-0.5 text-[0.74rem] font-medium ${on ? "border-accent bg-accent-soft text-accent" : "border-line text-ink-2 hover:border-faint"}`}
+                >
+                  {l.name}
+                </button>
+              );
+            })}
+          </div>
+        </Field>
+      )}
       {vector && (
         <>
           <Field label="Trace as" hint={img.vector_mode === "bw" ? "Logos, line art and scans" : img.vector_mode === "pixel" ? "Keeps every pixel square" : "Photos, illustrations and icons"} stack>

@@ -130,12 +130,22 @@ async function writeFiles(kind: ProjectKind, blobs: Map<string, Blob>): Promise<
         throw e;
       }
     }
-    for (const name of await names(dir)) if (name !== ".probe" && !blobs.has(name)) await dir.removeEntry(name).catch(() => {});
     return;
   }
   const stored = ((await tx(BLOBS, "readonly", (s) => s.getAllKeys())) ?? []) as string[];
   for (const [k, b] of blobs) if (!stored.includes(prefix + k)) await tx(BLOBS, "readwrite", (s) => void s.put(b, prefix + k));
-  for (const name of stored) if (name.startsWith(prefix) && !blobs.has(name.slice(prefix.length))) await tx(BLOBS, "readwrite", (s) => void s.delete(name));
+}
+
+/** Removes the files the saved state no longer points at; only ever run once that state is written. */
+async function pruneFiles(kind: ProjectKind, keep: Map<string, Blob>): Promise<void> {
+  const dir = await folder(kind);
+  if (dir) {
+    for (const name of await names(dir)) if (name !== ".probe" && !keep.has(name)) await dir.removeEntry(name).catch(() => {});
+    return;
+  }
+  const prefix = `${kind}/`;
+  const stored = ((await tx(BLOBS, "readonly", (s) => s.getAllKeys())) ?? []) as string[];
+  for (const name of stored) if (name.startsWith(prefix) && !keep.has(name.slice(prefix.length))) await tx(BLOBS, "readwrite", (s) => void s.delete(name));
 }
 
 async function readFile(kind: ProjectKind, dir: FileSystemDirectoryHandle | null, ref: BlobRef): Promise<File | null> {
@@ -187,14 +197,15 @@ async function write(kind: ProjectKind, state: unknown): Promise<void> {
   await locked(kind, async () => {
     if (state === null) {
       await tx(PROJECTS, "readwrite", (s) => void s.delete(kind));
-      await writeFiles(kind, new Map());
+      await pruneFiles(kind, new Map());
       return;
     }
     const blobs = new Map<string, Blob>();
     const packed = pack(state, blobs);
-    // files first, so a stored state never points at a file that is not there yet
+    // new files first and old ones last, so a tab closed halfway never leaves a stored state pointing at a missing file
     await writeFiles(kind, blobs);
     await tx(PROJECTS, "readwrite", (s) => void s.put({ kind, at: Date.now(), state: packed } satisfies Record_));
+    await pruneFiles(kind, blobs);
   });
 }
 
@@ -212,6 +223,22 @@ export function onSaveStatus(f: () => void) {
 
 const flushers = new Set<() => void>();
 const cancels: Partial<Record<ProjectKind, () => void>> = {};
+const forcers: Partial<Record<ProjectKind, () => void>> = {};
+
+/** Saves the editor's work now, changed or not; resolves once it is written, false when it could not be. */
+export function saveNow(kind: ProjectKind): Promise<boolean> {
+  const force = forcers[kind];
+  if (!force) return Promise.resolve(false);
+  return new Promise((done) => {
+    const off = onSaveStatus(() => {
+      if (status[kind] === "saved" || status[kind] === "failed") {
+        off();
+        done(status[kind] === "saved");
+      }
+    });
+    force();
+  });
+}
 
 /** Removes the saved project now, dropping a save that was about to happen. */
 export async function dropProject(kind: ProjectKind): Promise<void> {
@@ -272,6 +299,7 @@ export function autosave<S>(kind: ProjectKind, subscribe: (f: (s: S, prev: S) =>
     if (timer) run();
   };
   flushers.add(flush);
+  forcers[kind] = run;
   cancels[kind] = () => {
     window.clearTimeout(timer);
     timer = 0;
