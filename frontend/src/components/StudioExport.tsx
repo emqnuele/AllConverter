@@ -1,5 +1,5 @@
 import { AnimatePresence, m } from "motion/react";
-import { Check, Download, type LucideIcon } from "lucide-react";
+import { Check, Download, LoaderCircle, type LucideIcon } from "lucide-react";
 import type { ReactNode, Ref } from "react";
 import { SPRING } from "./mockup/motion";
 
@@ -20,8 +20,8 @@ export function ExportButton({ ref, open, onClick, progress, done }: { ref: Ref<
     >
       {busy && <m.span className="absolute inset-y-0 left-0 bg-white/25" animate={{ width: `${progress * 100}%` }} transition={SPRING} />}
       <AnimatePresence mode="popLayout" initial={false}>
-        <m.span key={done && !busy ? "done" : "dl"} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={SPRING} className="relative flex">
-          {done && !busy ? <Check className="h-4 w-4" strokeWidth={2.6} /> : <Download className="h-4 w-4" />}
+        <m.span key={busy ? "busy" : done ? "done" : "dl"} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={SPRING} className="relative flex">
+          {busy ? <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" strokeWidth={2.4} /> : done ? <Check className="h-4 w-4" strokeWidth={2.6} /> : <Download className="h-4 w-4" />}
         </m.span>
       </AnimatePresence>
       <span className="tabular relative">{busy ? `${Math.round(progress * 100)}%` : "Export"}</span>
@@ -66,12 +66,12 @@ export function ChoiceTiles<T extends string>({ options, value, onChange, layout
 }
 
 /** The main save button of the export panel, with a quieter one beside it. */
-export function ExportPrimary({ label, onClick, disabled, children }: { label: string; onClick(): void; disabled?: boolean; children?: ReactNode }) {
+export function ExportPrimary({ label, onClick, disabled, busy = false, children }: { label: string; onClick(): void; disabled?: boolean; busy?: boolean; children?: ReactNode }) {
   return (
     <div className="mt-3 flex gap-2">
       <button type="button" disabled={disabled} onClick={onClick} className="press flex h-10 flex-1 items-center justify-center gap-2 rounded-[12px] bg-accent text-[0.86rem] font-semibold text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-40">
-        <Download className="h-4 w-4" />
-        {label}
+        {busy ? <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" /> : <Download className="h-4 w-4" />}
+        {busy ? "Saving…" : label}
       </button>
       {children}
     </div>

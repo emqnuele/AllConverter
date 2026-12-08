@@ -976,7 +976,7 @@ export default function ImageStudio({ dragging }: { dragging: boolean }) {
           <input type="checkbox" checked={asSaved} disabled={stage !== "full"} onChange={(e) => setAsSaved(e.target.checked)} className="accent-[var(--color-accent)]" />
           Preview the saved file on the picture
         </label>
-        <ExportPrimary label={count > 1 ? `Save ${count} images` : "Save image"} onClick={save} disabled={Boolean(busy) || !usable.length}>
+        <ExportPrimary label={count > 1 ? `Save ${count} images` : "Save image"} onClick={save} busy={Boolean(busy)} disabled={Boolean(busy) || !usable.length}>
           <button
             type="button"
             onClick={() => void copy()}

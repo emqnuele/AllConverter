@@ -1,5 +1,6 @@
 import { AnimatePresence, m } from "motion/react";
 import { CloseButton, SaveButton, ZoomControls } from "../StudioBits";
+import { ExportButton } from "../StudioExport";
 import { useStageZoom } from "../useStageZoom";
 import {
   ArrowDown,
@@ -731,21 +732,7 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
             <span className="hidden xl:inline">{playing ? "Pause" : "Play"}</span>
           </button>
           <SaveButton kind="mockup" className={barBtn} />
-          <button
-            ref={exportBtn}
-            type="button"
-            onClick={() => setExportOpen(!exportOpen)}
-            aria-expanded={exportOpen}
-            className="press relative flex h-9 items-center gap-2 overflow-hidden rounded-[12px] bg-accent px-3 text-[0.84rem] font-semibold sm:px-4 text-accent-ink shadow-[0_6px_18px_-8px_var(--color-accent)] transition-opacity hover:opacity-90"
-          >
-            {busy && <m.span className="absolute inset-y-0 left-0 bg-white/25" animate={{ width: `${busy.p * 100}%` }} transition={SPRING} />}
-            <AnimatePresence mode="popLayout" initial={false}>
-              <m.span key={done && !busy ? "done" : "dl"} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={SPRING} className="relative flex">
-                {done && !busy ? <Check className="h-4 w-4" strokeWidth={2.6} /> : <Download className="h-4 w-4" />}
-              </m.span>
-            </AnimatePresence>
-            <span className="tabular relative">{busy ? `${Math.round(busy.p * 100)}%` : "Export"}</span>
-          </button>
+          <ExportButton ref={exportBtn} open={exportOpen} onClick={() => setExportOpen(!exportOpen)} progress={busy ? busy.p : null} done={Boolean(done)} />
           <Popover open={exportOpen} onClose={() => setExportOpen(false)} anchor={exportBtn} place="below" className="w-[min(21rem,calc(100vw-1.5rem))] overflow-y-auto! p-3.5">
             <ExportBody />
           </Popover>

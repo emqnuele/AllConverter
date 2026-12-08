@@ -1121,7 +1121,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
           {s.mute && !audioOut ? ", no sound" : ""}
           {s.format === "gif" ? ", first 60 s, no sound" : ""}
         </p>
-        <ExportPrimary label={`Save ${audioOut ? "audio" : s.format === "gif" ? "GIF" : "video"}`} onClick={() => void save()} disabled={busy || !s.format} />
+        <ExportPrimary label={`Save ${audioOut ? "audio" : s.format === "gif" ? "GIF" : "video"}`} onClick={() => void save()} busy={busy} disabled={busy || !s.format} />
         {busy && <ExportProgress label="Encoding" progress={progress} />}
         {error && <ExportError>{error}</ExportError>}
         <AnimatePresence initial={false}>
