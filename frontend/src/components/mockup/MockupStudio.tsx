@@ -602,9 +602,12 @@ export default function MockupStudio({ dragging }: { dragging: boolean }) {
     setPlaying(false);
     setSending(0);
     try {
-      const o = { format: "mp4" as const, scale: k, fps: Math.max(...list.map((s) => s.anim.fps)), signal: ctrl.signal, onProgress: (p: number) => setSending(p) };
+      const { canEncodeVideo } = await import("mediabunny");
+      // browsers without an h.264 encoder, like chromium on linux, still get an editable webm
+      const format = (await canEncodeVideo("avc", { width: Math.round(first.w * k), height: Math.round(first.h * k) })) ? ("mp4" as const) : ("webm" as const);
+      const o = { format, scale: k, fps: Math.max(...list.map((s) => s.anim.fps)), signal: ctrl.signal, onProgress: (p: number) => setSending(p) };
       const blob = list.length > 1 ? await exportShow(list, o) : await exportClip(first, o);
-      useVideoStudio.getState().load(new File([blob], list.length > 1 ? "presentation.mp4" : "mockup.mp4", { type: "video/mp4" }));
+      useVideoStudio.getState().load(new File([blob], `${list.length > 1 ? "presentation" : "mockup"}.${format}`, { type: `video/${format}` }));
       navigate("/video");
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message || "The video could not be made.");
