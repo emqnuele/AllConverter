@@ -78,7 +78,7 @@ async function clipFrames(slides: Slide[]) {
     const track = await input.getPrimaryVideoTrack();
     if (!track) continue;
     const scale = Math.min(1, 2160 / Math.max(m.w, m.h));
-    sinks.set(id, { sink: new CanvasSink(track, { width: Math.round(m.w * scale), height: Math.round(m.h * scale), poolSize: 2 }), dur: (await track.computeDuration()) || m.duration || 1, w: m.w, h: m.h });
+    sinks.set(id, { sink: new CanvasSink(track, { width: Math.round(m.w * scale), height: Math.round(m.h * scale), fit: "fill", poolSize: 2 }), dur: (await track.computeDuration()) || m.duration || 1, w: m.w, h: m.h });
   }
   const current = new Map<string, ScreenSource>();
   const mediaOf = (s: Slide) => [...s.items.map((i) => i.media), s.bg.kind === "image" ? s.bg.image : null].filter((x): x is string => Boolean(x && sinks.has(x)));

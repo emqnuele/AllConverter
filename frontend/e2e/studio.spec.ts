@@ -329,3 +329,13 @@ test("an empty device that was only opened comes back after a reload", async ({ 
   await page.reload();
   await expect(page.getByRole("img", { name: "Mockup preview" })).toBeVisible();
 });
+
+test("a mockup with a screen recording goes over to the video editor", async ({ page }) => {
+  await page.goto("/mockup");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "screen.webm"));
+  await expect(page.getByRole("img", { name: "Mockup preview" })).toBeVisible();
+  await page.getByRole("button", { name: "Motion", exact: true }).click();
+  await page.getByRole("button", { name: "Open in the video editor" }).click();
+  await expect(page).toHaveURL(/\/video$/, { timeout: 60_000 });
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+});
