@@ -8,6 +8,8 @@ import { NO_HIGHLIGHT, NO_STYLE, type FrameStyle, type Highlight, type Levels, t
 import type { VideoPreset, VideoToolId } from "@/seo/video";
 import type { DenoiseStrength } from "@/engine/types";
 import { autosave, highestId, loadProject } from "@/engine/projects";
+import { pools } from "@/engine";
+import { byTape, dropMedia, insertMedia, moveClip, tapeLength, type Reel } from "@/engine/videoReels";
 
 export interface MediaInfo {
   duration: number;
@@ -20,9 +22,19 @@ export interface MediaInfo {
 /** The panels in the editor's rail; several public pages open the same one. */
 export type VideoTool = "cut" | "zoom" | "style" | "frame" | "resize" | "colour" | "fx" | "text" | "layers" | "motion" | "speed" | "audio";
 
+/** A file brought into the editor; the timeline shows stretches of it as reels. */
+export interface PoolMedia {
+  id: string;
+  file: File;
+  info: MediaInfo | null;
+  error?: string;
+}
+
 export interface VideoSettings {
-  /** the parts of the source that are kept, in source seconds */
+  /** the parts of the tape that are kept, in tape seconds */
   segments: Segment[];
+  /** the files laid end to end that make up the tape */
+  reels: Reel[];
   speed: number;
   rotate: 0 | 90 | 180 | 270;
   flipH: boolean;
@@ -71,6 +83,7 @@ export const AUDIO_FORMATS = ["mp3", "m4a", "aac", "wav", "flac", "opus", "ogg"]
 
 const DEFAULTS: VideoSettings = {
   segments: [],
+  reels: [],
   speed: 1,
   rotate: 0,
   flipH: false,
@@ -130,7 +143,19 @@ const readSnap = () => {
 };
 
 interface State {
+  /** the first file, which names the project and the saved result */
   file: File | null;
+  pool: PoolMedia[];
+  /** brings files into the pool; with a place they also go on the timeline there, as clips in that order */
+  addMedia(files: File[], place?: number | "end"): Promise<string[]>;
+  /** puts a pool file on the timeline as a clip at a position among the clips */
+  placeMedia(id: string, at: number | "end"): string | null;
+  /** moves a clip to a position among the clips */
+  moveClip(id: string, to: number): void;
+  /** takes a file out of the pool and its clips off the timeline */
+  removeMedia(id: string): boolean;
+  /** reads every file in the pool again, after a reload, since what a file holds is not saved */
+  readPool(): void;
   ext: string;
   stem: string;
   info: MediaInfo | null;
@@ -160,7 +185,6 @@ interface State {
   /** puts a copy of the clipboard at a moment and selects it */
   paste(at: number, duration: number): boolean;
   load(file: File): void;
-  setInfo(info: MediaInfo): void;
   setError(e: string | null): void;
   clear(): void;
   setTool(t: VideoTool): void;
@@ -226,7 +250,50 @@ export function spanOf(s: Pick<VideoSettings, "segments" | "speed">) {
   return lastSpan.span;
 }
 
+const mediaId = () => `m${++seq}`;
+const UNREADABLE = "This browser can't read this file. Convert it to MP4 or MP3 first, then edit it here.";
+
+/** The facts the editor works from: the tape's length, and the frame of the first video on it. Null while a file on it is still being read. */
+function projectInfo(pool: PoolMedia[], reels: Reel[]): MediaInfo | null {
+  if (!reels.length) return null;
+  const byId = new Map(pool.map((m) => [m.id, m.info]));
+  const used = byTape(reels).map((r) => byId.get(r.media));
+  if (used.some((i) => !i)) return null;
+  const infos = used as MediaInfo[];
+  const video = infos.find((i) => i.hasVideo);
+  return { duration: tapeLength(reels), width: video?.width, height: video?.height, hasAudio: infos.some((i) => i.hasAudio), hasVideo: Boolean(video) };
+}
+
 export const useVideoStudio = create<State>((set, get) => {
+  const patchMedia = (id: string, p: Partial<PoolMedia>) => set((st) => ({ pool: st.pool.map((m) => (m.id === id ? { ...m, ...p } : m)) }));
+  /** reads a file's facts; the first file of a new project also becomes its first clip */
+  const probe = async (m: PoolMedia): Promise<MediaInfo | null> => {
+    let info: MediaInfo | null = null;
+    try {
+      const i = await pools.media.run((api) => api.probe(m.file));
+      if (!i.hasVideo && !i.hasAudio) throw new Error("no tracks");
+      info = i;
+    } catch {
+      info = null;
+    }
+    const st = get();
+    if (!st.pool.some((x) => x.id === m.id && x.file === m.file)) return null;
+    patchMedia(m.id, info ? { info, error: undefined } : { error: UNREADABLE });
+    if (st.pool[0]?.id === m.id && !st.s.reels.length) {
+      if (!info) return set({ error: UNREADABLE }), null;
+      const reel: Reel = { id: segId(), media: m.id, at: 0, from: 0, dur: info.duration };
+      const format = st.s.format || defaultFormat(st.ext, info, st.preset);
+      // a project saved before files had reels already has its cuts; it only gains the reel under them
+      if (st.s.segments.length) set({ s: { ...st.s, reels: [reel], format } });
+      else {
+        const fade = st.preset?.fade ? Math.min(2, info.duration / 4) : 0;
+        set({ s: { ...st.s, reels: [reel], segments: [{ id: segId(), start: 0, end: info.duration }], format, fadeIn: fade, fadeOut: fade } });
+      }
+    }
+    return info;
+  };
+  let opening: Promise<unknown> = Promise.resolve();
+
   const commit = (next: VideoSettings, key?: string) => {
     const t = performance.now();
     const merge = key && key === lastKey && t - lastAt < 1200;
@@ -237,6 +304,60 @@ export const useVideoStudio = create<State>((set, get) => {
 
   return {
     file: null,
+    pool: [],
+    async addMedia(files, place) {
+      if (!files.length) return [];
+      if (!get().file) {
+        get().load(files[0]!);
+        files = files.slice(1);
+        place = place === undefined ? undefined : "end";
+      }
+      await opening;
+      const items: PoolMedia[] = files.map((file) => ({ id: mediaId(), file, info: null }));
+      set((st) => ({ pool: [...st.pool, ...items] }));
+      const clips: string[] = [];
+      let k = place;
+      for (const m of items) {
+        const info = await probe(m);
+        if (!info || k === undefined) continue;
+        const c = get().placeMedia(m.id, k);
+        if (!c) continue;
+        clips.push(c);
+        if (typeof k === "number") k++;
+      }
+      return clips;
+    },
+    readPool() {
+      const [first, ...rest] = get().pool;
+      if (!first) return;
+      opening = probe(first);
+      void opening.then(() => Promise.all(rest.map(probe)));
+    },
+    placeMedia(id, at) {
+      const { s, pool } = get();
+      const m = pool.find((x) => x.id === id);
+      if (!m?.info || !s.reels.length) return null;
+      const r = insertMedia(s, id, m.info.duration, at === "end" ? s.segments.length : at, segId);
+      commit(r.s);
+      set({ selected: r.clip });
+      return r.clip;
+    },
+    moveClip(id, to) {
+      const { s } = get();
+      const next = moveClip(s, id, to, segId);
+      if (next !== s) commit(next);
+    },
+    removeMedia(id) {
+      const { s, pool } = get();
+      const next = dropMedia(s, id);
+      if (!next) return false;
+      const rest = pool.filter((m) => m.id !== id);
+      const first = rest[0];
+      lastKey = null;
+      // older steps still show the removed file, so the history starts again from here
+      set({ pool: rest, s: next, past: [], future: [], selected: null, track: null, levels: null, ...(first && first.file !== get().file ? { file: first.file, ext: canonical(extOf(first.file.name)) } : {}) });
+      return true;
+    },
     ext: "",
     stem: "",
     info: null,
@@ -291,20 +412,12 @@ export const useVideoStudio = create<State>((set, get) => {
     },
     load(file) {
       lastKey = null;
-      set({ assets: {}, track: null, levels: null, marks: [], file, ext: canonical(extOf(file.name)), stem: stemOf(file.name), info: null, error: null, selected: null, past: [], future: [], s: { ...DEFAULTS, mute: get().preset?.mute ?? false } });
-    },
-    setInfo(info) {
-      const { ext, preset, s } = get();
-      // a project brought back after a reload already has its cuts; only the facts about the file are new
-      if (s.segments.length) return set({ info, s: s.format ? s : { ...s, format: defaultFormat(ext, info, preset) } });
-      const fade = preset?.fade ? Math.min(2, info.duration / 4) : 0;
-      set({
-        info,
-        s: { ...s, segments: [{ id: segId(), start: 0, end: info.duration }], format: defaultFormat(ext, info, preset), fadeIn: fade, fadeOut: fade },
-      });
+      const m: PoolMedia = { id: mediaId(), file, info: null };
+      set({ assets: {}, track: null, levels: null, marks: [], file, pool: [m], ext: canonical(extOf(file.name)), stem: stemOf(file.name), info: null, error: null, selected: null, past: [], future: [], s: { ...DEFAULTS, mute: get().preset?.mute ?? false } });
+      opening = probe(m);
     },
     setError: (error) => set({ error }),
-    clear: () => set({ track: null, levels: null, marks: [], file: null, info: null, error: null, s: DEFAULTS, past: [], future: [], selected: null }),
+    clear: () => set({ track: null, levels: null, marks: [], file: null, pool: [], info: null, error: null, s: DEFAULTS, past: [], future: [], selected: null }),
     setTool: (tool) => set({ tool }),
     select: (selected) => set({ selected }),
     set(p, key) {
@@ -357,6 +470,8 @@ export const useVideoStudio = create<State>((set, get) => {
 /** what a reload brings back: the file and the edit, not the undo history or the analysis */
 interface SavedVideo {
   file: File;
+  /** absent in projects saved before the editor took several files */
+  pool?: { id: string; file: File }[];
   ext: string;
   stem: string;
   s: VideoSettings;
@@ -364,8 +479,8 @@ interface SavedVideo {
 }
 
 function snapshot(): SavedVideo | null {
-  const { file, ext, stem, s, assets } = useVideoStudio.getState();
-  return file ? { file, ext, stem, s, assets } : null;
+  const { file, pool, ext, stem, s, assets } = useVideoStudio.getState();
+  return file ? { file, pool: pool.map((m) => ({ id: m.id, file: m.file })), ext, stem, s, assets } : null;
 }
 
 async function restore() {
@@ -375,11 +490,19 @@ async function restore() {
   seq = Math.max(seq, highestId(p));
   lastKey = null;
   // settings added in a later version start from their defaults
-  useVideoStudio.setState({ file: p.file, ext: p.ext, stem: p.stem, s: { ...DEFAULTS, ...p.s }, assets: Object.fromEntries(Object.entries(p.assets).filter(([, b]) => b)), info: null, error: null, selected: null, past: [], future: [] });
+  const pool: PoolMedia[] = (p.pool?.length ? p.pool : [{ id: mediaId(), file: p.file }]).filter((m) => m.file).map((m) => ({ ...m, info: null }));
+  useVideoStudio.setState({ file: p.file, pool, ext: p.ext, stem: p.stem, s: { ...DEFAULTS, ...p.s }, assets: Object.fromEntries(Object.entries(p.assets).filter(([, b]) => b)), info: null, error: null, selected: null, past: [], future: [] });
+  useVideoStudio.getState().readPool();
 }
 
 if (typeof window !== "undefined") {
-  void restore().finally(() => autosave("video", useVideoStudio.subscribe, snapshot, (st, prev) => st.file !== prev.file || st.s !== prev.s || st.assets !== prev.assets));
+  // the project's facts follow its files and reels, so every change to either keeps them right
+  useVideoStudio.subscribe((st, prev) => {
+    if (st.pool === prev.pool && st.s.reels === prev.s.reels) return;
+    const info = projectInfo(st.pool, st.s.reels);
+    if (JSON.stringify(info) !== JSON.stringify(st.info)) useVideoStudio.setState({ info });
+  });
+  void restore().finally(() => autosave("video", useVideoStudio.subscribe, snapshot, (st, prev) => st.file !== prev.file || st.pool !== prev.pool || st.s !== prev.s || st.assets !== prev.assets));
 }
 
 // lets the browser console and end-to-end tests read the editor's state during development

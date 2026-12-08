@@ -58,6 +58,8 @@ import RecordDialog, { type LiveLook } from "./RecordDialog";
 import { addZoom } from "./smart";
 import { clock, createClock, type Clock } from "./time";
 import NextSteps from "../NextSteps";
+import { Deck } from "./deck";
+import { tapeLooks, usePoolLooks } from "./poolMedia";
 
 interface RailItem {
   id: VideoTool;
@@ -116,6 +118,20 @@ function editedTools(s: VideoSettings, duration: number): Set<VideoTool> {
 }
 
 const PREVIEW_SIDE = 1280;
+
+/** a file of another shape sits inside the project's frame, as large as it fits, on black */
+function drawFitted(ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, el: HTMLVideoElement, w: number, h: number) {
+  const vw = el.videoWidth || w;
+  const vh = el.videoHeight || h;
+  const k = Math.min(w / vw, h / vh);
+  const dw = vw * k;
+  const dh = vh * k;
+  if (Math.abs(dw - w) > 1 || Math.abs(dh - h) > 1) {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, w, h);
+  }
+  ctx.drawImage(el, (w - dw) / 2, (h - dh) / 2, dw, dh);
+}
 const barBtn = "press flex h-8 items-center justify-center gap-1.5 rounded-lg text-[0.8rem] font-medium text-ink-2 hover:bg-sunken hover:text-ink disabled:pointer-events-none disabled:opacity-30";
 const kbd = "rounded bg-sunken px-1 text-[0.66rem] font-semibold text-faint";
 const isRange = (el: EventTarget | null) => el instanceof HTMLInputElement && el.type === "range";
@@ -188,7 +204,7 @@ function Clockface({ playhead, total, toOut }: { playhead: Clock; total: number;
 const RATES = [1, 1.5, 2];
 
 /** The playhead a few times a second, not every frame, so readouts follow it without re-rendering the whole editor. */
-function useCoarseNow(playhead: Clock, media: RefObject<HTMLVideoElement | null>) {
+function useCoarseNow(playhead: Clock, media: RefObject<Deck | null>) {
   const [now, setNow] = useState(playhead.get);
   useEffect(() => {
     let last = -1;
@@ -203,11 +219,11 @@ function useCoarseNow(playhead: Clock, media: RefObject<HTMLVideoElement | null>
   return now;
 }
 
-function AtPlayhead({ playhead, media, children }: { playhead: Clock; media: RefObject<HTMLVideoElement | null>; children(now: number): ReactNode }) {
+function AtPlayhead({ playhead, media, children }: { playhead: Clock; media: RefObject<Deck | null>; children(now: number): ReactNode }) {
   return children(useCoarseNow(playhead, media));
 }
 
-function SplitButton({ playhead, media }: { playhead: Clock; media: RefObject<HTMLVideoElement | null> }) {
+function SplitButton({ playhead, media }: { playhead: Clock; media: RefObject<Deck | null> }) {
   const now = useCoarseNow(playhead, media);
   const segments = useVideoStudio((st) => st.s.segments);
   const split = useVideoStudio((st) => st.split);
@@ -306,9 +322,9 @@ function Shortcuts({ onClose }: { onClose(): void }) {
 }
 
 export default function VideoStudio({ dragging }: { dragging: boolean }) {
-  const { file, ext, stem, info, error, tool, s, selected } = useVideoStudio(useShallow((st) => ({ file: st.file, ext: st.ext, stem: st.stem, info: st.info, error: st.error, tool: st.tool, s: st.s, selected: st.selected })));
+  const { file, pool, ext, stem, info, error, tool, s, selected } = useVideoStudio(useShallow((st) => ({ file: st.file, pool: st.pool, ext: st.ext, stem: st.stem, info: st.info, error: st.error, tool: st.tool, s: st.s, selected: st.selected })));
   const load = useVideoStudio((st) => st.load);
-  const setInfo = useVideoStudio((st) => st.setInfo);
+  const addMedia = useVideoStudio((st) => st.addMedia);
   const setError = useVideoStudio((st) => st.setError);
   const clear = useVideoStudio((st) => st.clear);
   const setTool = useVideoStudio((st) => st.setTool);
@@ -321,7 +337,9 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const canUndo = useVideoStudio((st) => st.past.length > 0);
   const canRedo = useVideoStudio((st) => st.future.length > 0);
   const fileInput = useRef<HTMLInputElement>(null);
-  const media = useRef<HTMLVideoElement>(null);
+  const media = useRef<Deck | null>(null);
+  const deckHost = useRef<HTMLDivElement>(null);
+  const [deck, setDeck] = useState<Deck | null>(null);
   const view = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -329,15 +347,14 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const audioGraph = useRef<{ ctx: AudioContext; gain: GainNode; low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode } | null>(null);
   /** a review of the moments around a point: where to stop, on the edited timeline, and where to come back to */
   const review = useRef<{ stopOut: number; back: number } | null>(null);
-  const pendingLook = useRef<{ look: LiveLook; from: number } | null>(null);
+  const pendingLook = useRef<{ look: LiveLook; clip: string } | null>(null);
+  /** players whose sound already goes through the page's level and equaliser */
+  const routed = useRef(new WeakSet<HTMLVideoElement>());
   const [rate, setRate] = useState(1);
   const rateRef = useRef(rate);
   rateRef.current = rate;
   const [recording, setRecording] = useState(false);
   const dirty = useRef(true);
-  const [url, setUrl] = useState<string | null>(null);
-  const [frames, setFrames] = useState<string[]>([]);
-  const [peaks, setPeaks] = useState<number[] | null>(null);
   const [playing, setPlaying] = useState(false);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   const [ratio, setRatio] = useState<number | null>(null);
@@ -354,47 +371,46 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   const settingsRef = useRef(s);
   settingsRef.current = s;
 
-  // a new file: its address for the player, its facts, and the timeline pictures and waveform
+  const looks = usePoolLooks(pool);
+  const { frames, peaks } = useMemo(() => tapeLooks(s.reels, pool, looks), [s.reels, pool, looks]);
+
+  // a new project starts at its beginning, with nothing saved yet
   useEffect(() => {
-    if (!file) return;
-    const u = URL.createObjectURL(file);
-    setUrl(u);
-    setFrames([]);
-    setPeaks(null);
     setOut(null);
     playhead.set(0);
-    let live = true;
-    const made: string[] = [];
-    void pools.media
-      .run((api) => api.probe(file))
-      .then(async (i) => {
-        if (!live) return;
-        if (!i.hasVideo && !i.hasAudio) throw new Error("no tracks");
-        setInfo(i);
-        const pending = pendingLook.current;
-        pendingLook.current = null;
-        if (pending && i.hasVideo && pending.from < i.duration - 0.1) {
-          useVideoStudio.getState().set((st) => ({ effects: [...st.effects, { id: segId(), from: pending.from, to: i.duration, ...pending.look }] }));
-        }
-        const [blobs, p] = await Promise.all([
-          i.hasVideo ? pools.media.run((api) => api.frames(file, 32, 96)) : Promise.resolve([] as Blob[]),
-          i.hasAudio ? pools.media.run((api) => api.peaks(file, 600)) : Promise.resolve(null),
-        ]);
-        const urls = blobs.map((b) => URL.createObjectURL(b));
-        made.push(...urls);
-        if (!live) return;
-        setFrames(urls);
-        setPeaks(p);
-      })
-      .catch(() => live && setError("This browser can't read this file. Convert it to MP4 or MP3 first, then edit it here."));
+  }, [file]);
+
+  // the player is made once its hidden home is on the page, and follows the pool and the reels from then on
+  useLayoutEffect(() => {
+    const host = deckHost.current;
+    if (!host) return;
+    const d = new Deck(host);
+    d.onChange = () => (dirty.current = true);
+    d.onPlayState = setPlaying;
+    d.onElement = (el) => connectSound(el);
+    media.current = d;
+    setDeck(d);
     return () => {
-      live = false;
-      URL.revokeObjectURL(u);
-      made.forEach((x) => URL.revokeObjectURL(x));
+      d.dispose();
+      media.current = null;
+      setDeck(null);
       void audioGraph.current?.ctx.close();
       audioGraph.current = null;
+      routed.current = new WeakSet();
     };
-  }, [file]);
+  }, [Boolean(file)]);
+  useEffect(() => void deck?.setMedia(Object.fromEntries(Object.entries(looks).map(([id, l]) => [id, l.url]))), [deck, looks]);
+  useEffect(() => void deck?.setReels(s.reels), [deck, s.reels]);
+
+  // a look recorded with the camera is applied once its clip is on the timeline
+  useEffect(() => {
+    const pending = pendingLook.current;
+    if (!pending || !info) return;
+    const clip = s.segments.find((g) => g.id === pending.clip) ?? (pending.clip === "first" ? s.segments[0] : undefined);
+    if (!clip) return;
+    pendingLook.current = null;
+    if (info.hasVideo) useVideoStudio.getState().set((st) => ({ effects: [...st.effects, { id: segId(), from: clip.start, to: clip.end, ...pending.look }] }));
+  }, [info, s.segments]);
 
   useEffect(() => {
     let live = true;
@@ -475,6 +491,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     if (!el) return;
     let raf = 0;
     const tick = () => {
+      el.tick();
       const st = settingsRef.current;
       const m = spanOf(st).map;
       const t = el.currentTime;
@@ -499,8 +516,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       el.playbackRate = Math.min(16, Math.max(0.0625, m.speedAt(el.currentTime) * rateRef.current));
       // a quicker review is easier on the ear at its own pitch; at 1× the pitch follows the export's speed
       const keepPitch = rateRef.current !== 1;
-      const pe = el as HTMLVideoElement & { preservesPitch: boolean };
-      if (pe.preservesPitch !== keepPitch) pe.preservesPitch = keepPitch;
+      el.preservesPitch = keepPitch;
       const g = audioGraph.current;
       if (g) {
         if (g.low.gain.value !== st.eq.low) g.low.gain.value = st.eq.low;
@@ -520,21 +536,15 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    const mark = () => (dirty.current = true);
-    el.addEventListener("seeked", mark);
-    el.addEventListener("loadeddata", mark);
-    return () => {
-      cancelAnimationFrame(raf);
-      el.removeEventListener("seeked", mark);
-      el.removeEventListener("loadeddata", mark);
-    };
-  }, [url, composer]);
+    return () => cancelAnimationFrame(raf);
+  }, [deck, composer]);
 
   function draw() {
-    const el = media.current;
+    const deck = media.current;
+    const el = deck?.element;
     const c = view.current;
-    if (!el || !c) return;
-    const frame = composer.render((ctx, w, h) => ctx.drawImage(el, 0, 0, w, h), el.currentTime, spanOf(settingsRef.current).map.toOut(el.currentTime) ?? 0);
+    if (!deck || !el || !c) return;
+    const frame = composer.render((ctx, w, h) => drawFitted(ctx, el, w, h), deck.currentTime, spanOf(settingsRef.current).map.toOut(el.currentTime) ?? 0);
     if (c.width !== frame.width || c.height !== frame.height) {
       c.width = frame.width;
       c.height = frame.height;
@@ -543,6 +553,18 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   }
 
   /** Starts playback from where the playhead is; it never pauses. */
+  /** routes a player's sound through the level and equaliser, once the page has made them */
+  function connectSound(el: HTMLVideoElement) {
+    const g = audioGraph.current;
+    if (!g || routed.current.has(el)) return;
+    try {
+      g.ctx.createMediaElementSource(el).connect(g.low);
+      routed.current.add(el);
+    } catch {
+      // a player that cannot be routed still plays, just without the preview's level
+    }
+  }
+
   const start = async () => {
     const el = media.current;
     if (!el) return;
@@ -550,18 +572,18 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     if (!audioGraph.current) {
       try {
         const ctx = new AudioContext();
-        const src = ctx.createMediaElementSource(el);
         // the same bands as the export's equaliser
         const low = new BiquadFilterNode(ctx, { type: "lowshelf", frequency: 120 });
         const mid = new BiquadFilterNode(ctx, { type: "peaking", frequency: 1800, Q: 0.7 });
         const high = new BiquadFilterNode(ctx, { type: "highshelf", frequency: 6500 });
         const gain = ctx.createGain();
-        src.connect(low).connect(mid).connect(high).connect(gain).connect(ctx.destination);
+        low.connect(mid).connect(high).connect(gain).connect(ctx.destination);
         audioGraph.current = { ctx, gain, low, mid, high };
       } catch {
         audioGraph.current = null;
       }
     }
+    for (const p of deckHost.current?.querySelectorAll("video") ?? []) connectSound(p);
     await audioGraph.current?.ctx.resume();
     const segs = spanOf(settingsRef.current).map.segments;
     const t = el.currentTime;
@@ -753,24 +775,12 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
   };
 
   const joinInput = useRef<HTMLInputElement>(null);
-  /** Appends more clips after this one, then carries on editing the joined video. */
+  /** Brings more files in and puts them after the last clip, as clips of their own; nothing is encoded. */
   const join = async (extra: File[], look: LiveLook | null = null) => {
-    if (!file || !extra.length) return;
-    setBusy(true);
-    setProgress(0);
+    if (!extra.length) return;
     setError(null);
-    setOut(null);
-    const fmt = VIDEO_FORMATS.includes(s.format) && s.format !== "gif" ? s.format : "mp4";
-    try {
-      const r = await pools.media.run((api) => api.join([file, ...extra], fmt, Comlink.proxy((p: number) => setProgress(p)), tabFolder()));
-      if (look && info) pendingLook.current = { look, from: info.duration };
-      load(new File([r.blob], `${stem}-joined.${r.ext}`, { type: r.blob.type }));
-    } catch (e) {
-      const msg = (e as Error).message || "";
-      setError(/browser|codec|demux|read/i.test(msg) ? "This browser can't join these clips. Try MP4 or WebM files." : msg || "Something went wrong.");
-    } finally {
-      setBusy(false);
-    }
+    const clips = await addMedia(extra, "end");
+    if (look && clips[0]) pendingLook.current = { look, clip: clips[0] };
   };
 
   const save = async () => {
@@ -819,18 +829,19 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
 
   /** The frame under the playhead at full resolution, with every change applied. */
   const snapshot = async () => {
-    const el = media.current;
-    if (!el || !info?.width || !info.height) return;
+    const deck = media.current;
+    const el = deck?.element;
+    if (!deck || !el || !info?.width || !info.height) return;
     const full: ComposeSpec = { ...spec, crop: s.crop, aspect: s.aspect, texts: s.texts, layers: s.layers.filter((l) => l.visible), motion: s.motion, style: s.style, zooms: s.zooms, highlight: s.highlight };
-    const c = new Composer(layoutFor(info.width, info.height, full, null), full, info.width, info.height).render((ctx, w, h) => ctx.drawImage(el, 0, 0, w, h), el.currentTime, span.map.toOut(el.currentTime) ?? 0);
+    const c = new Composer(layoutFor(info.width, info.height, full, null), full, info.width, info.height).render((ctx, w, h) => drawFitted(ctx, el, w, h), deck.currentTime, span.map.toOut(deck.currentTime) ?? 0);
     const blob = await c.convertToBlob({ type: "image/png" });
-    download(blob, `${stem}-${clock(el.currentTime).replace(/[:.]/g, "-")}.png`);
+    download(blob, `${stem}-${clock(deck.currentTime).replace(/[:.]/g, "-")}.png`);
   };
 
   const recorded = (rec: File, append: boolean, look: LiveLook | null) => {
     setRecording(false);
     if (append && file) return void join([rec], look);
-    if (look) pendingLook.current = { look, from: 0 };
+    if (look) pendingLook.current = { look, clip: "first" };
     load(rec);
   };
   const recorder = <RecordDialog open={recording} canAppend={Boolean(file && isVideo)} onClose={() => setRecording(false)} onDone={recorded} />;
@@ -962,18 +973,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
 
         <div className="flex min-h-0 min-w-0 flex-col">
           <div ref={stage} className={`studio-stage relative flex min-h-0 items-center justify-center ${isVideo || !info ? "h-[min(56vh,32rem)] lg:h-auto lg:flex-1" : "h-44"}`}>
-            {url && (
-              <video
-                ref={media}
-                src={url}
-                playsInline
-                preload="auto"
-                onPlay={() => setPlaying(true)}
-                onPause={() => setPlaying(false)}
-                className="pointer-events-none absolute h-px w-px opacity-0"
-                aria-hidden
-              />
-            )}
+            <div ref={deckHost} className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0" aria-hidden />
             {isVideo && (
               <div ref={stageZoom.ref} onPointerDownCapture={stageZoom.onPointerDownCapture} className={`absolute inset-0 ${stageZoom.viewportClass}`} style={stageZoom.viewportStyle}>
               <div data-pan-surface className="flex min-h-full min-w-full items-center justify-center p-4" style={scrollArea(cssW, cssH, box, 32)}>
