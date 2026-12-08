@@ -800,12 +800,12 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     }
   };
   /** Files brought in: videos and sounds join the pool, pictures go over the video. */
-  const bring = async (files: File[]) => {
+  const bring = async (files: File[], at?: number) => {
     const pictures = files.filter((f) => f.type.startsWith("image/"));
     const media = files.filter((f) => isEditableMedia(f.name));
     if (media.length) {
-      setTool("media");
-      await addMedia(media);
+      if (at === undefined) setTool("media");
+      await addMedia(media, at);
     }
     if (pictures.length && isVideo) await addPictures(pictures);
   };
@@ -1114,7 +1114,7 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
                   {keys && <Shortcuts onClose={() => setKeys(false)} />}
                 </div>
               </div>
-              <Timeline duration={info.duration} frames={frames} peaks={peaks} playhead={playhead} onSeek={seek} isVideo={isVideo} />
+              <Timeline duration={info.duration} frames={frames} peaks={peaks} playhead={playhead} onSeek={seek} isVideo={isVideo} onFiles={(f, at) => void bring(f, at)} />
             </div>
           )}
         </div>

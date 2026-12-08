@@ -1,3 +1,7 @@
+import { reelAt } from "@/engine/videoReels";
+import { MEDIA_DRAG } from "./MediaPanel";
+import { claimedDrops } from "@/lib/useDropTarget";
+import { filesFromDataTransfer } from "@/lib/intake";
 import { AudioLines, Film, Focus, Layers, Magnet, Sparkles, Type, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from "react";
 import { cssFilter, fxLabel } from "@/engine/videoCompose";
@@ -132,6 +136,7 @@ export default function Timeline({
   playhead,
   onSeek,
   isVideo,
+  onFiles,
 }: {
   duration: number;
   frames: string[];
@@ -139,7 +144,10 @@ export default function Timeline({
   playhead: Clock;
   onSeek(t: number): void;
   isVideo: boolean;
+  onFiles(files: File[], at: number): void;
 }) {
+  const placeMedia = useVideoStudio((st) => st.placeMedia);
+  const [dropAt, setDropAt] = useState<number | null>(null);
   const s = useVideoStudio((st) => st.s);
   const set = useVideoStudio((st) => st.set);
   const selected = useVideoStudio((st) => st.selected);
@@ -275,8 +283,10 @@ export default function Timeline({
       const prev = segs[i - 1];
       const next = segs[i + 1];
       let t = snap(raw, g.id);
-      if (g.kind === "seg-start") t = clamp(t, prev?.end ?? 0, g.to - minLen);
-      else t = clamp(t, g.from + minLen, next?.start ?? duration);
+      const reel = reelAt(s.reels, g.from);
+      // a clip cannot reach past the footage of the file it comes from
+      if (g.kind === "seg-start") t = clamp(t, Math.max(prev?.end ?? 0, reel?.at ?? 0), g.to - minLen);
+      else t = clamp(t, g.from + minLen, Math.min(next?.start ?? duration, reel ? reel.at + reel.dur : duration));
       set((st) => ({ segments: st.segments.map((x) => (x.id === g.id ? { ...x, [g.kind === "seg-start" ? "start" : "end"]: t } : x)) }), key);
       onSeek(t);
     } else if (g.kind === "text-move") {
@@ -335,7 +345,39 @@ export default function Timeline({
     marks.map(([a, b]) => <div key={`${key}${a}`} className="pointer-events-none absolute inset-y-0" style={{ left: pct(a), width: `calc(${pct(b)} - ${pct(a)})`, background: QUIET_HATCH }} />);
 
   return (
-    <div ref={root} className="relative select-none">
+    <div
+      ref={root}
+      className="relative select-none"
+      onDragOver={(e) => {
+        const types = e.dataTransfer.types;
+        if (!types.includes(MEDIA_DRAG) && !types.includes("Files")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        const t = timeAt(e.clientX);
+        const k = segs.filter((g) => (g.start + g.end) / 2 < t).length;
+        setDropAt(k < segs.length ? segs[k]!.start : (segs[segs.length - 1]?.end ?? 0));
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropAt(null);
+      }}
+      onDrop={async (e) => {
+        setDropAt(null);
+        const t = timeAt(e.clientX);
+        const k = segs.filter((g) => (g.start + g.end) / 2 < t).length;
+        const id = e.dataTransfer.getData(MEDIA_DRAG);
+        if (id) {
+          e.preventDefault();
+          placeMedia(id, k);
+          return;
+        }
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        claimedDrops.add(e.nativeEvent);
+        const files = await filesFromDataTransfer(e.dataTransfer);
+        if (files.length) onFiles(files, k);
+      }}
+    >
+      {dropAt !== null && <div className="pointer-events-none absolute top-6 bottom-0 z-20 w-0.5 -translate-x-1/2 rounded-full bg-accent shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_25%,transparent)]" style={{ left: `calc(3rem + (100% - 4rem) * ${dropAt / duration} * ${zoom} - ${scrollX}px)` }} />}
       <HoverCard bind={hover} frames={isVideo ? frames : []} duration={duration} />
       <div ref={scroller} onScroll={(e) => setScrollX(e.currentTarget.scrollLeft)} className="scrollbar-none overflow-x-auto overflow-y-hidden pr-4 pl-12">
         <div ref={track} className="relative touch-none" style={{ width: `${zoom * 100}%` }} onPointerDown={down("seek")} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={() => hover.current(null)}>
@@ -397,8 +439,9 @@ export default function Timeline({
                           e.preventDefault();
                           e.stopPropagation();
                           const step = d * (e.shiftKey ? 1 : 1 / 30);
-                          const prev = segs[i - 1];
-                          const next = segs[i + 1];
+                          const reel = reelAt(s.reels, g.start);
+                          const prev = { end: Math.max(segs[i - 1]?.end ?? 0, reel?.at ?? 0) };
+                          const next = { start: Math.min(segs[i + 1]?.start ?? duration, reel ? reel.at + reel.dur : duration) };
                           const v = k === "seg-start" ? clamp(g.start + step, prev?.end ?? 0, g.end - minLen) : clamp(g.end + step, g.start + minLen, next?.start ?? duration);
                           set((st) => ({ segments: st.segments.map((x) => (x.id === g.id ? { ...x, [k === "seg-start" ? "start" : "end"]: v } : x)) }), `${k}-${g.id}`);
                           onSeek(v);
