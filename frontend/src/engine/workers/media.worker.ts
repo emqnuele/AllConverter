@@ -28,6 +28,7 @@ import {
   WebMOutputFormat,
   canEncodeAudio,
   type AudioCodec,
+  type ConversionAudioOptions,
   type InputAudioTrack,
   type OutputFormat,
   type Target,
@@ -96,6 +97,72 @@ const AUDIO_CODEC: Record<string, AudioCodec> = {
   webm: "opus", ogg: "opus", opus: "opus", mp3: "mp3", flac: "flac", wav: "pcm-s16",
 };
 const QUALITY = { high: QUALITY_HIGH, balanced: QUALITY_MEDIUM, small: QUALITY_LOW };
+
+// Windows' AAC encoder (Media Foundation) only takes these bitrates, 44.1 or 48 kHz, and mono, stereo or 5.1
+const AAC_RATES = [96_000, 128_000, 160_000, 192_000];
+
+interface SoundWish {
+  codec?: AudioCodec;
+  quality?: Quality;
+  /** the bitrate behind `quality`, when it has one, so a refused rate can be swapped for the nearest accepted one */
+  bitrate?: number;
+  sampleRate?: number;
+  numberOfChannels?: number;
+  force?: boolean;
+  /** false when the sound must be re-encoded (effects, retiming), so copying the source packets is no way out */
+  copyable?: boolean;
+}
+
+/**
+ * Mediabunny drops a sound track it cannot re-encode without a word, and the video comes out silent: Firefox and
+ * Chromium on Linux have no AAC encoder, and Windows refuses AAC at most bitrates. This picks options that keep
+ * the sound: the asked codec as asked, then at settings the platform encoder accepts, then the source packets
+ * copied as they are, then any codec the container takes.
+ */
+async function keepSound(track: InputAudioTrack, format: OutputFormat, w: SoundWish): Promise<ConversionAudioOptions> {
+  const base = { forceTranscode: w.force || undefined };
+  const source = await track.getCodec().catch(() => null);
+  const canCopy = w.copyable !== false && source !== null && format.getSupportedAudioCodecs().includes(source);
+  const asked = { ...base, codec: w.codec, quality: w.quality, sampleRate: w.sampleRate, numberOfChannels: w.numberOfChannels };
+  if (!(await track.canDecode().catch(() => false))) return canCopy ? base : asked;
+  if (!w.codec) return asked;
+
+  const channels = w.numberOfChannels ?? track.numberOfChannels;
+  const rate = w.sampleRate ?? track.sampleRate;
+  const qualities: (Quality | undefined)[] = [w.quality];
+  if (w.codec === "aac") {
+    const want = w.bitrate ?? 128_000;
+    const near = [...AAC_RATES].sort((a, b) => Math.abs(a - want) - Math.abs(b - want) || a - b);
+    qualities.push(...near.map((b) => new Quality({ bitrate: b })));
+  }
+  const layouts: [number, number][] = [[channels, rate]];
+  if (channels > 2 || ![44_100, 48_000].includes(rate)) layouts.push([Math.min(channels, 2), 48_000]);
+  for (const [numberOfChannels, sampleRate] of layouts) {
+    for (const quality of qualities) {
+      if (await canEncodeAudio(w.codec, { numberOfChannels, sampleRate, quality })) {
+        return {
+          ...base,
+          codec: w.codec,
+          quality,
+          numberOfChannels: numberOfChannels !== track.numberOfChannels ? numberOfChannels : undefined,
+          sampleRate: sampleRate !== track.sampleRate ? sampleRate : undefined,
+        };
+      }
+    }
+  }
+  // with no codec named, mediabunny copies the packets when it can and otherwise takes whichever codec the container
+  // accepts and the browser can write
+  if (canCopy) return {};
+  return { ...base, quality: w.quality, sampleRate: w.sampleRate, numberOfChannels: w.numberOfChannels };
+}
+
+/** Throws when the source had sound we meant to keep and the output would come out without it. */
+async function assertSound(input: Input, conversion: Conversion, keep: boolean, error: (reason: string) => Error) {
+  if (!keep || conversion.utilizedTracks.some((t) => t.type === "audio")) return;
+  if (!(await input.getPrimaryAudioTrack())) return;
+  const why = conversion.discardedTracks.filter((t) => t.track.type === "audio").map((t) => t.reason).join(", ") || "unknown";
+  throw error(why);
+}
 
 const UNCOMPRESSED = new Set(["wav", "flac"]);
 
@@ -182,8 +249,11 @@ const HEIGHTS = [2160, 1440, 1080, 720, 540, 480, 360, 240];
 
 interface Plan {
   height?: number;
+  /** frame rate cap; a 60 fps screen recording at 30 halves the frames to encode and doubles the bits each one gets */
+  fps?: number;
   video?: Quality;
   audio: Quality;
+  audioBps?: number;
 }
 
 /** Splits a byte budget between the tracks and picks the tallest picture that still gets enough bits per pixel. */
@@ -191,7 +261,10 @@ function budget(target: number, duration: number, width: number, height: number,
   // containers and keyframes take a few percent of the file
   const bits = target * 8 * 0.94;
   const total = bits / Math.max(0.1, duration);
-  if (audioOnly) return { audio: new Quality({ bitrate: Math.round(Math.min(320_000, Math.max(24_000, total))), bitrateMode: "constant" }) };
+  if (audioOnly) {
+    const bps = Math.round(Math.min(320_000, Math.max(24_000, total)));
+    return { audio: new Quality({ bitrate: bps, bitrateMode: "constant" }), audioBps: bps };
+  }
   const audioBps = hasAudio ? Math.min(128_000, Math.max(32_000, total * 0.1)) : 0;
   const videoBps = total - audioBps;
   if (videoBps < 60_000) throw new Error("This video is too long to fit in that size. Pick a larger size.");
@@ -207,6 +280,8 @@ function budget(target: number, duration: number, width: number, height: number,
     height: pick < height ? pick : undefined,
     video: new Quality({ bitrate: Math.round(videoBps), bitrateMode: "constant" }),
     audio: new Quality({ bitrate: Math.round(audioBps || 64_000), bitrateMode: "constant" }),
+    audioBps: Math.round(audioBps || 64_000),
+    fps: fps > 32 ? 30 : undefined,
   };
 }
 
@@ -232,12 +307,23 @@ async function encodeOnce(file: Blob, srcExt: string, ext: string, plan: Plan, o
         : (track) => ({
             codec: VIDEO_CODEC[ext],
             height: plan.height && plan.height < track.displayHeight ? plan.height : undefined,
+            frameRate: plan.fps,
             quality: plan.video,
             forceTranscode: true,
           }),
-      audio: opts.mute ? { discard: true } : { codec: AUDIO_CODEC[ext], quality: plan.audio, sampleRate: ext === "webm" || ext === "ogg" ? 48000 : undefined, forceTranscode: opts.force },
+      audio: opts.mute
+        ? { discard: true }
+        : (track) =>
+            keepSound(track, output.format, {
+              codec: AUDIO_CODEC[ext],
+              quality: plan.audio,
+              bitrate: plan.audioBps,
+              sampleRate: ext === "webm" || ext === "ogg" ? 48000 : undefined,
+              force: opts.force,
+            }),
     });
     if (!conversion.isValid) throw new LocalUnsupported(`browser codecs cannot handle this file (${conversion.discardedTracks.map((t) => t.reason).join(", ")})`);
+    await assertSound(input, conversion, !opts.mute, () => new Error("This browser can't re-encode this file's sound, so the result would be silent. Try it in Chrome, Edge or Safari."));
     conversion.onProgress = (p) => progress(span[0] + (span[1] - span[0]) * Math.min(0.99, p), "compressing");
     await conversion.execute();
     return await finish();
@@ -253,7 +339,7 @@ async function compressMedia(file: Blob, srcExt: string, s: CompressSettings, pr
   progress(0.01, "reading");
   const info = await api.probe(file);
   if (!audioOnly && !info.hasVideo) throw new Error("This file has no video track.");
-  const fps = 30;
+  const fps = info.fps ?? 30;
   let plan: Plan;
   if (s.mode === "size") {
     if (file.size <= s.target) return { blob: file, ext: srcExt, kept: true };
@@ -265,6 +351,8 @@ async function compressMedia(file: Blob, srcExt: string, s: CompressSettings, pr
       height: info.height && cap < info.height ? cap : undefined,
       video: new Quality({ quality: lvl.quality }),
       audio: new Quality({ bitrate: AUDIO_KBPS[s.level] * 1000 }),
+      audioBps: AUDIO_KBPS[s.level] * 1000,
+      fps: s.level === "small" && fps > 32 ? 30 : undefined,
     };
   }
   if (!audioOnly && s.height && (!plan.height || s.height < plan.height) && info.height && s.height < info.height) plan.height = s.height;
@@ -288,9 +376,10 @@ const DENOISE_OUT: Record<string, string> = {
 };
 
 /** Follows the source's bitrate, with headroom for the second lossy pass, so a small voice memo stays small. */
-async function cleanBitrate(track: InputAudioTrack): Promise<Quality> {
+async function cleanBitrate(track: InputAudioTrack): Promise<{ quality: Quality; bitrate: number }> {
   const { averageBitrate } = await track.computePacketStats(500);
-  return new Quality({ bitrate: Math.round(Math.min(192_000, Math.max(64_000, averageBitrate * 1.5))) });
+  const bitrate = Math.round(Math.min(192_000, Math.max(64_000, averageBitrate * 1.5)));
+  return { quality: new Quality({ bitrate }), bitrate };
 }
 
 async function denoiseMedia(file: Blob, srcExt: string, s: DenoiseSettings, progress: ProgressFn, tab: string): Promise<AiResult> {
@@ -318,10 +407,7 @@ async function denoiseMedia(file: Blob, srcExt: string, s: DenoiseSettings, prog
       // the picture is copied as it is; only the sound is rebuilt
       video: audioOnly ? { discard: true } : {},
       audio: {
-        codec: AUDIO_CODEC[ext],
-        sampleRate: DENOISE_RATE,
-        quality: await cleanBitrate(track),
-        forceTranscode: true,
+        ...(await keepSound(track, output.format, { codec: AUDIO_CODEC[ext], sampleRate: DENOISE_RATE, ...(await cleanBitrate(track)), force: true, copyable: false })),
         process: (sample) => denoiser.process(sample),
         processedSampleRate: DENOISE_RATE,
       },
@@ -917,11 +1003,14 @@ const api = {
         audio:
           plan.mute && !audioOnly
             ? { discard: true }
-            : {
+            : (track) => keepSound(track, output.format, {
                 codec: AUDIO_CODEC[target],
                 sampleRate: denoiser ? DENOISE_RATE : target === "opus" || target === "webm" || target === "ogg" ? 48000 : undefined,
                 quality,
-                forceTranscode: shaped || retimed || Boolean(denoiser) || undefined,
+                force: shaped || retimed || Boolean(denoiser),
+                copyable: !(shaped || retimed || denoiser),
+              }).then((o) => ({
+                ...o,
                 processedSampleRate: denoiser ? DENOISE_RATE : undefined,
                 process:
                   shaped || retimed || denoiser
@@ -933,13 +1022,14 @@ const api = {
                         return shaped ? parts.map((p) => shape(p, plan, length, eqFilter)) : parts;
                       }
                     : undefined,
-              },
+              })),
       });
       if (!conversion.isValid) {
         throw new LocalUnsupported(`browser codecs cannot handle this file (${conversion.discardedTracks.map((t) => t.reason).join(", ")})`);
       }
       const essential = audioOnly ? "audio" : "video";
       if (!conversion.utilizedTracks.some((t) => t.type === essential)) throw new Error(audioOnly ? "This file has no sound to keep." : "This file has no picture to keep.");
+      await assertSound(input, conversion, !plan.mute, (why) => new LocalUnsupported(`the browser cannot encode this file's sound (${why})`));
       conversion.onProgress = (p) => progress(Math.min(0.99, p), "encoding");
       await conversion.execute();
       progress(1, "done");
@@ -1123,12 +1213,13 @@ const api = {
             }),
         audio: opts.mute
           ? { discard: true }
-          : {
-              codec: AUDIO_CODEC[target],
-              numberOfChannels: opts.channels,
-              sampleRate: target === "opus" || target === "webm" || target === "ogg" ? 48000 : opts.sample_rate,
-              quality,
-            },
+          : (track) =>
+              keepSound(track, output.format, {
+                codec: AUDIO_CODEC[target],
+                numberOfChannels: opts.channels,
+                sampleRate: target === "opus" || target === "webm" || target === "ogg" ? 48000 : opts.sample_rate,
+                quality,
+              }),
         trim: opts.trim_start != null || opts.trim_end != null ? { start: opts.trim_start, end: opts.trim_end } : undefined,
       });
 
@@ -1140,6 +1231,8 @@ const api = {
       if (!conversion.utilizedTracks.some((t) => t.type === essential)) {
         throw new LocalUnsupported(`no usable ${essential} track for the browser encoder`);
       }
+      // the server can still make it with sound
+      await assertSound(input, conversion, !opts.mute, (why) => new LocalUnsupported(`the browser cannot encode this file's sound (${why})`));
 
       conversion.onProgress = (p) => progress(Math.min(0.99, p), "encoding");
       await conversion.execute();
@@ -1154,7 +1247,7 @@ const api = {
     return compressMedia(file, srcExt, settings, progress, tab);
   },
 
-  async probe(file: Blob): Promise<{ duration: number; width?: number; height?: number; hasAudio: boolean; hasVideo: boolean }> {
+  async probe(file: Blob): Promise<{ duration: number; width?: number; height?: number; fps?: number; hasAudio: boolean; hasVideo: boolean }> {
     const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
     try {
       const video = await input.getPrimaryVideoTrack();
@@ -1163,6 +1256,7 @@ const api = {
         duration: await input.computeDuration(),
         width: video?.displayWidth,
         height: video?.displayHeight,
+        fps: video ? (await video.computePacketStats(120).catch(() => null))?.averagePacketRate || undefined : undefined,
         hasAudio: Boolean(audio),
         hasVideo: Boolean(video),
       };
