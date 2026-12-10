@@ -323,7 +323,7 @@ async function encodeOnce(file: Blob, srcExt: string, ext: string, plan: Plan, o
             }),
     });
     if (!conversion.isValid) throw new LocalUnsupported(`browser codecs cannot handle this file (${conversion.discardedTracks.map((t) => t.reason).join(", ")})`);
-    await assertSound(input, conversion, !opts.mute, () => new Error("This browser can't re-encode this file's sound, so the result would be silent. Try it in Chrome, Edge or Safari."));
+    await assertSound(input, conversion, !opts.mute, () => new Error("This browser can't read or re-encode this file's sound, so the result would be silent. Try another browser, or convert it to MP4 first."));
     conversion.onProgress = (p) => progress(span[0] + (span[1] - span[0]) * Math.min(0.99, p), "compressing");
     await conversion.execute();
     return await finish();
