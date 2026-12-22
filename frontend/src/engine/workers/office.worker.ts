@@ -2,7 +2,7 @@
 import * as Comlink from "comlink";
 import type { DocumentOptions, ProgressFn, WorkerResult } from "../types";
 import { LocalUnsupported } from "../types";
-import { htmlPage, escapeHtml, escapeXml, xmlTag } from "../text";
+import { htmlPage, escapeHtml, escapeXml, widest, xmlTag } from "../text";
 
 type Row = unknown[];
 type XLSXModule = typeof import("xlsx");
@@ -77,7 +77,7 @@ async function readWorkbook(file: Blob, ext: string) {
 
 function markdownTable(rows: Row[]): string {
   if (!rows.length) return "";
-  const width = Math.max(...rows.map((r) => r.length));
+  const width = widest(rows);
   const cell = (v: unknown) => String(v ?? "").replace(/\|/g, "\\|").replace(/\n/g, " ");
   const lines = rows.map((r) => "| " + Array.from({ length: width }, (_, i) => cell(r[i])).join(" | ") + " |");
   lines.splice(1, 0, "|" + " --- |".repeat(width));

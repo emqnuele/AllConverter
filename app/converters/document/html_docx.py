@@ -141,10 +141,10 @@ class _Writer:
         cols = max(len(r.find_all(["td", "th"], recursive=False)) for r in rows) or 1
         table = self.doc.add_table(rows=len(rows), cols=cols)
         table.style = "Table Grid"
-        for r_i, row in enumerate(rows):
-            for c_i, cell in enumerate(row.find_all(["td", "th"], recursive=False)[:cols]):
-                para = table.cell(r_i, c_i).paragraphs[0]
-                self.run_inline(para, cell, {"b": cell.name == "th"})
+        # table.cell() rebuilds the whole grid on every call, which turns a few hundred rows into minutes
+        for row, docx_row in zip(rows, table.rows, strict=True):
+            for cell, docx_cell in zip(row.find_all(["td", "th"], recursive=False), docx_row.cells):
+                self.run_inline(docx_cell.paragraphs[0], cell, {"b": cell.name == "th"})
 
 
 def html_to_docx(html: str, out: Path) -> None:

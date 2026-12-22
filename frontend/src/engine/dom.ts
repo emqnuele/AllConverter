@@ -1,3 +1,4 @@
+import { widest } from "./text";
 import type { ProgressFn } from "./types";
 
 /** Conversions that need DOMParser, which workers lack; inputs are small text files. */
@@ -17,7 +18,7 @@ export async function htmlToText(file: Blob, target: "md" | "txt", progress: Pro
     replacement: (_content, node) => {
       const rows = [...(node as HTMLTableElement).rows].map((r) => [...r.cells].map((c) => (c.textContent ?? "").trim().replace(/\|/g, "\\|")));
       if (!rows.length) return "";
-      const width = Math.max(...rows.map((r) => r.length));
+      const width = widest(rows);
       const line = (r: string[]) => "| " + Array.from({ length: width }, (_, i) => r[i] ?? "").join(" | ") + " |";
       return "\n\n" + [line(rows[0]!), "|" + " --- |".repeat(width), ...rows.slice(1).map(line)].join("\n") + "\n\n";
     },
@@ -33,7 +34,10 @@ function elementToJson(el: Element): unknown {
   for (const child of children) {
     const v = elementToJson(child);
     const prev = node[child.tagName];
-    node[child.tagName] = prev === undefined ? v : Array.isArray(prev) ? [...prev, v] : [prev, v];
+    if (prev === undefined) node[child.tagName] = v;
+    // copying the list for every sibling made large files take time with the square of their rows
+    else if (Array.isArray(prev)) prev.push(v);
+    else node[child.tagName] = [prev, v];
   }
   return node;
 }

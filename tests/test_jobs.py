@@ -182,6 +182,25 @@ def test_md_to_docx_structure(client, samples, tmp_path):
     assert len(doc.tables) == 1
 
 
+def test_html_table_to_docx_without_pandoc(client, tmp_path, monkeypatch):
+    from docx import Document
+    from docx.table import Table
+
+    from app.converters.document.html_docx import html_to_docx
+
+    def rebuilt(self):
+        raise AssertionError("the whole grid was rebuilt to reach one cell")
+
+    # reaching cells through the grid takes time with the square of the table's size
+    monkeypatch.setattr(Table, "_cells", property(rebuilt))
+    html = "<table><tr><th>a</th><th>b</th><th>c</th></tr><tr><td>1</td></tr><tr><td>2</td><td>3</td><td>4</td></tr></table>"
+    html_to_docx(html, tmp_path / "out.docx")
+    table = Document(str(tmp_path / "out.docx")).tables[0]
+    assert [[c.text for c in row.cells] for row in table.rows] == [["a", "b", "c"], ["1", "", ""], ["2", "3", "4"]]
+    assert table.rows[0].cells[0].paragraphs[0].runs[0].bold
+    assert not table.rows[1].cells[0].paragraphs[0].runs[0].bold
+
+
 def start_chunked(client, name: str, size: int, target: str) -> dict:
     resp = client.post("/api/jobs/chunked", headers={"X-File-Name": name, "X-Target": target, "X-Upload-Length": str(size)})
     assert resp.status_code == 201, resp.text

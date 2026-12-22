@@ -1,4 +1,5 @@
 // tables out of a pdf: words become rows by their baseline and columns by the gaps that line up down the page
+import { widest } from "./text";
 import { closePdf, openPdf, pageWords, type PositionedWord } from "./pdf";
 
 type Cell = string | number;
@@ -125,6 +126,5 @@ export async function pdfToWorkbook(file: Blob, opts: { oneSheet: boolean }, pro
 }
 
 function widths(t: Cell[][]) {
-  const n = Math.max(0, ...t.map((r) => r.length));
-  return Array.from({ length: n }, (_, i) => ({ wch: Math.min(60, Math.max(6, ...t.map((r) => String(r[i] ?? "").length + 1))) }));
+  return Array.from({ length: widest(t) }, (_, i) => ({ wch: Math.min(60, t.reduce((n, r) => Math.max(n, String(r[i] ?? "").length + 1), 6)) }));
 }

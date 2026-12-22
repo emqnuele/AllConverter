@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { FIXTURES, WORK, mean, rgba } from "./media";
@@ -194,4 +194,18 @@ test("the image editor saves a layered PSD", async ({ page }) => {
   expect(layers[0]!.name).toBe("Photo");
   // the text layer holds only the text, not a full-size transparent sheet
   expect(layers[1]!.w).toBeLessThan(layers[0]!.w);
+});
+
+test("turns a long XML list into JSON and a long CSV into Markdown", async ({ page }) => {
+  const xml = join(WORK, "rows.xml");
+  writeFileSync(xml, `<list>${Array.from({ length: 60_000 }, (_, i) => `<row id="${i}"/>`).join("")}</list>`);
+  const { list } = JSON.parse(readFileSync(await convert(page, xml, "json"), "utf8"));
+  expect(list.row).toHaveLength(60_000);
+  expect(list.row[59_999]).toEqual({ "@id": "59999" });
+
+  // more rows than a function call takes arguments
+  const csv = join(WORK, "rows.csv");
+  writeFileSync(csv, "a,b\n" + "1,2\n".repeat(150_000));
+  const md = readFileSync(await convert(page, csv, "md"), "utf8");
+  expect(md.match(/^\| 1 \| 2 \|$/gm)).toHaveLength(150_000);
 });
