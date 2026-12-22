@@ -7,11 +7,6 @@ on:
     paths: &files
       - Dockerfile
       - .dockerignore
-      - pyproject.toml
-      - uv.lock
-      - frontend/package.json
-      - frontend/package-lock.json
-      - frontend/scripts/**
       - scripts/fetch_models.py
       - .github/workflows/image.yml
   pull_request:
