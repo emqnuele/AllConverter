@@ -1,0 +1,39 @@
+name: Image
+
+# the image takes minutes to build, and only these files can break it in ways the other checks miss
+on:
+  push:
+    branches: [main]
+    paths: &files
+      - Dockerfile
+      - .dockerignore
+      - pyproject.toml
+      - uv.lock
+      - frontend/package.json
+      - frontend/package-lock.json
+      - frontend/scripts/**
+      - scripts/fetch_models.py
+      - .github/workflows/image.yml
+  pull_request:
+    paths: *files
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          # copies made for pull requests would push the ones on main out of the 10 gb limit
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max' || '' }}

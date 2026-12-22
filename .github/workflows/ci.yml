@@ -49,11 +49,13 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
-      - run: npm run build
 
   e2e:
     runs-on: ubuntu-latest
-    needs: [api, web]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -64,30 +66,19 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: uv sync --frozen
-      - run: npm ci --no-audit --no-fund
-        working-directory: frontend
-      - run: npm run build
-        working-directory: frontend
-      - run: npx playwright install --with-deps chromium
-        working-directory: frontend
-      - run: npm run e2e -- --trace off
+      # each part waits on the network or one core, so together they take as long as the slowest
+      - name: Prepare
+        env:
+          BROTLI_QUALITY: "4"
+        run: |
+          (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg) & system=$!
+          uv sync --frozen & python=$!
+          (cd frontend && npm ci --no-audit --no-fund && npm run build && npx playwright install --only-shell chromium) & web=$!
+          wait $system
+          wait $python
+          wait $web
+      - run: npm run e2e -- --trace off --fully-parallel --shard ${{ matrix.shard }}/4
         working-directory: frontend
         env:
           CI: "true"
           E2E_SKIP_AI: "1"
-
-  image:
-    runs-on: ubuntu-latest
-    needs: [api, web]
-    steps:
-      - uses: actions/checkout@v5
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max

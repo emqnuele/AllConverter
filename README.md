@@ -222,7 +222,8 @@ scripts/fetch_models.py    downloads, checks and quantizes the AI models
 frontend/e2e/              end to end tests against the production build
 extension/                 the right-click "Save image as" browser extension
 tests/                     API, converter and static serving tests
-.github/workflows/ci.yml   tests, type checks, build and docker image on every push
+.github/workflows/ci.yml   tests, type checks and build on every push
+.github/workflows/image.yml docker image, when the files it depends on change
 ```
 
 ## License

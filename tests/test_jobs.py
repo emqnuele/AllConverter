@@ -318,7 +318,8 @@ def test_kill_children_stops_engines_below_the_worker():
 def _engine_running(job_id: str) -> bool:
     import subprocess
 
-    return bool(subprocess.run(["pgrep", "-f", job_id], capture_output=True, text=True).stdout.strip())
+    # ffprobe reads the file first and is gone in a moment, so only the encoder counts
+    return bool(subprocess.run(["pgrep", "-f", f"ffmpeg .*{job_id}"], capture_output=True, text=True).stdout.strip())
 
 
 def test_deleting_a_running_job_stops_its_encoder(client, tmp_path):
