@@ -184,7 +184,11 @@ export interface Rendered3D {
   canvas: HTMLCanvasElement;
   /** below 1 when the device was drawn smaller than asked, past the largest canvas the gpu takes */
   scale: number;
-  /** where the model sits on the canvas, in its pixels */
+  /** the side of the square the device was framed in, and where on it the canvas was cut out */
+  size: number;
+  x: number;
+  y: number;
+  /** where the model sits on the square, in its pixels */
   bounds: { x0: number; y0: number; x1: number; y1: number };
 }
 
@@ -206,11 +210,14 @@ class Studio3D {
   private readonly listeners = new Set<() => void>();
   private readonly glassMat: THREE.MeshPhysicalMaterial;
   private readonly shapes = new ShapeKit();
+  /** what the canvas holds now, so a device that did not change is not drawn again */
+  private last: { key: string; out: Rendered3D } | null = null;
   readonly maxSize: number;
 
   constructor() {
     const canvas = document.createElement("canvas");
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true, premultipliedAlpha: true });
+    canvas.addEventListener("webglcontextrestored", () => (this.last = null));
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     // neutral keeps a phone's colour what apple calls it, where filmic curves would shift it
@@ -282,7 +289,7 @@ class Studio3D {
     return p;
   }
 
-  /** Draws one device on a transparent square canvas; the device's centre is the canvas's centre. */
+  /** Draws one device on a transparent canvas, cropped to the part of its square the device covers. */
   render(r: Render3D): Rendered3D | null {
     const def = modelDef(r.model);
     const prep = this.ready.get(r.model);
@@ -290,6 +297,8 @@ class Studio3D {
     const turns = def.turns && r.landscape;
 
     const key = `${turns}|${r.paintKey}`;
+    const drawn = [r.model, r.variant, key, r.rx, r.ry, r.rz, r.px, r.glare].join("|");
+    if (this.last?.key === drawn) return this.last.out;
     if (key !== prep.painted) {
       const tw = prep.canvas.width;
       const th = prep.canvas.height;
@@ -345,11 +354,9 @@ class Studio3D {
     this.camera.far = dist * 10;
     this.camera.aspect = 1;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(1);
-    this.renderer.setSize(size, size, false);
-    this.renderer.render(this.scene, this.camera);
-    // the model's outline on the canvas, for its reflection and the hit box
     this.scene.updateMatrixWorld(true);
+    this.camera.updateMatrixWorld();
+    // the model's outline on the square, for its reflection, the hit box and the crop below
     const box = new THREE.Box3().setFromObject(prep.root, true);
     const lo = new THREE.Vector2(Infinity, Infinity);
     const hi = new THREE.Vector2(-Infinity, -Infinity);
@@ -360,11 +367,26 @@ class Studio3D {
       hi.set(Math.max(hi.x, v.x), Math.max(hi.y, v.y));
     }
     const half = size / 2;
-    return { canvas: this.renderer.domElement, scale, bounds: { x0: half + lo.x * half, x1: half + hi.x * half, y0: half - hi.y * half, y1: half - lo.y * half } };
+    const bounds = { x0: half + lo.x * half, x1: half + hi.x * half, y0: half - hi.y * half, y1: half - lo.y * half };
+    // empty pixels around the device would still be shaded, copied and blurred for its shadow
+    const edge = (n: number) => Math.max(0, Math.min(size, n));
+    const x = edge(Math.floor(bounds.x0) - 2);
+    const y = edge(Math.floor(bounds.y0) - 2);
+    const w = Math.max(1, edge(Math.ceil(bounds.x1) + 2) - x);
+    const h = Math.max(1, edge(Math.ceil(bounds.y1) + 2) - y);
+    this.camera.setViewOffset(size, size, x, y, w, h);
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(w, h, false);
+    this.renderer.render(this.scene, this.camera);
+    this.camera.clearViewOffset();
+    const out = { canvas: this.renderer.domElement, scale, size, x, y, bounds };
+    this.last = { key: drawn, out };
+    return out;
   }
 
   /** Draws one scene shape on a transparent square canvas, `px` across, centred. */
   renderShape(r: ShapeRender): { canvas: HTMLCanvasElement; size: number } {
+    this.last = null;
     this.turn.visible = false;
     this.shapes.root.visible = true;
     const reach = this.shapes.pose(r);

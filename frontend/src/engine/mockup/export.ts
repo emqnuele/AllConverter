@@ -89,7 +89,7 @@ async function clipFrames(slides: Slide[]) {
         const s0 = sinks.get(id)!;
         // a clip shorter than the slide loops, as it does in the preview
         const f = await s0.sink.getCanvas(t % s0.dur);
-        if (f) current.set(id, { image: f.canvas as CanvasImageSource, w: s0.w, h: s0.h });
+        if (f) current.set(id, { image: f.canvas as CanvasImageSource, w: s0.w, h: s0.h, at: f.timestamp });
       }
     },
     frameOf: (id: string) => current.get(id) ?? null,
