@@ -135,6 +135,17 @@ test("the video editor shortcuts keep working after a control is clicked", async
   await expect(page.getByTitle(/^Clip 2:/)).toBeVisible();
 });
 
+test("the video editor takes a shortcut pressed straight after a click", async ({ page }) => {
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.getByRole("button", { name: "Colour", exact: true }).click();
+  await page.getByRole("button", { name: /Pocket green/ }).click();
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("s");
+  await expect(page.getByTitle(/^Clip 2:/)).toBeVisible();
+});
+
 test("the video editor sets the video on a gradient card, zooms in and finds the pauses", async ({ page }) => {
   await page.goto("/video");
   await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));

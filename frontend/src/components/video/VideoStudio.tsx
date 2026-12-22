@@ -688,7 +688,8 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
         return;
       }
       if (mod || e.altKey) return;
-      const inButton = (e.target as HTMLElement).closest("button");
+      // the focus may have just moved off the button this event was aimed at
+      const inButton = document.activeElement?.closest("button");
       if (e.key === " " && !inButton) {
         e.preventDefault();
         void play();
@@ -744,26 +745,37 @@ export default function VideoStudio({ dragging }: { dragging: boolean }) {
     const el = root.current;
     if (!el) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let pending: (() => void) | undefined;
     const handBack = (picked: boolean) => {
       const active = document.activeElement;
       if (!(active instanceof HTMLElement) || active === el || !el.contains(active)) return;
       if (active.closest("[data-keep-focus]") || (popsUp(active) && !picked)) return;
       if (typing(active) && !popsUp(active)) return;
-      // reached with tab: the keyboard user keeps the focus where they put it
-      if (active.matches(":focus-visible")) return;
       el.focus({ preventScroll: true });
     };
     // moving focus while the release is still being dispatched can leave a drag stuck
     const later = (picked: boolean) => {
       clearTimeout(timer);
-      timer = setTimeout(() => handBack(picked));
+      pending = undefined;
+      // reached with tab: the keyboard user keeps the focus; asked now, as any key press turns focus-visible on
+      if (document.activeElement?.matches(":focus-visible")) return;
+      pending = () => {
+        clearTimeout(timer);
+        pending = undefined;
+        handBack(picked);
+      };
+      timer = setTimeout(pending);
     };
+    // a shortcut pressed right after a click can arrive before the timer
+    const onKeyDown = () => pending?.();
     const onPointerUp = (e: PointerEvent) => e.pointerType === "mouse" && later(false);
     const onChange = (e: Event) => e.target instanceof Element && popsUp(e.target) && later(true);
     document.addEventListener("pointerup", onPointerUp, true);
+    document.addEventListener("keydown", onKeyDown, true);
     el.addEventListener("change", onChange);
     return () => {
       document.removeEventListener("pointerup", onPointerUp, true);
+      document.removeEventListener("keydown", onKeyDown, true);
       el.removeEventListener("change", onChange);
       clearTimeout(timer);
     };
