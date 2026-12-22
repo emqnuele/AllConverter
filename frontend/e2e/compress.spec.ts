@@ -7,7 +7,7 @@ for (const level of ["Smallest", "Balanced"]) {
   test(`compressing a video at ${level} keeps its sound`, async ({ page }) => {
     await page.goto("/compress");
     await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.mp4"));
-    await page.getByRole("button", { name: level, exact: true }).click();
+    await page.getByRole("radio", { name: level, exact: true }).click();
     await page.getByRole("button", { name: /^Compress 1 file/ }).click();
     const save = page.getByRole("button", { name: "Save", exact: true }).first();
     await expect(save).toBeVisible();

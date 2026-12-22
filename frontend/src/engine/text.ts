@@ -11,6 +11,9 @@ export function xmlTag(name: string, i: number): string {
   return /^[A-Za-z_]/.test(tag) ? tag : `_${tag}`;
 }
 
+/** The most cells any row has; spreading a long table into Math.max overflows the call stack. */
+export const widest = (rows: ArrayLike<unknown>[]): number => rows.reduce((n, r) => Math.max(n, r.length), 0);
+
 const PAGE_CSS = `
 :root{color-scheme:light dark}
 body{max-width:46rem;margin:3rem auto;padding:0 1.25rem;font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}

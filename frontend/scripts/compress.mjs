@@ -10,6 +10,8 @@ const gz = promisify(gzip);
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const COMPRESSIBLE = /\.(js|mjs|css|html|md|svg|wasm|json|webmanifest|txt|xml|map|bcmap|pfb|ttf|icc)$/;
 const MIN_BYTES = 1024;
+// the slowest setting takes most of the build, and ci throws its build away
+const QUALITY = Number(process.env.BROTLI_QUALITY ?? constants.BROTLI_MAX_QUALITY);
 
 async function* walk(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -28,7 +30,7 @@ for await (const path of walk(dist)) {
     (async () => {
       const data = await readFile(path);
       const [b, g] = await Promise.all([
-        br(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: data.length } }),
+        br(data, { params: { [constants.BROTLI_PARAM_QUALITY]: QUALITY, [constants.BROTLI_PARAM_SIZE_HINT]: data.length } }),
         gz(data, { level: 9 }),
       ]);
       // a compressed copy that saves nothing only costs a disk read

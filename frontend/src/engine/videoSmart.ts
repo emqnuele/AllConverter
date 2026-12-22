@@ -473,11 +473,12 @@ export class ActionFinder {
     // footage with things moving in several places makes the focus leap about; a pointer travels
     let jumps = 0;
     let active = 0;
+    let p = -1;
     for (let f = 1; f < n; f++) {
       if (act[f] !== 1) continue;
       active++;
-      const p = fx.findLastIndex((v, j) => j < f && !Number.isNaN(v));
       if (p >= 0 && f - p <= 2 && Math.hypot(fx[f]! - fx[p]!, fy[f]! - fy[p]!) > 0.25) jumps++;
+      p = f;
     }
     const scattered = active > fps ? Math.min(1, (jumps / active) * fps * 1.5) : 0;
     const r3 = (a: number[]) => a.map((v) => Math.round(v * 1000) / 1000);

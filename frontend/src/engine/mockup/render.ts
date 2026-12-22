@@ -300,9 +300,6 @@ function drawItem(c: Ctx, it: Item, s: Slide, W: number, H: number, cam: Camera,
   const alpha = it.opacity * pose.alpha;
   if (alpha <= 0.001) return null;
 
-  let img: CanvasImageSource | null = null;
-  let dw = 0;
-  let dh = 0;
   let box = { x0: 0, y0: 0, x1: 0, y1: 0 };
   let hitW = px;
   let hitH = px;
@@ -323,18 +320,18 @@ function drawItem(c: Ctx, it: Item, s: Slide, W: number, H: number, cam: Camera,
     }
     const sp = screenPainter(it, s, o);
     const media = getMedia(it.media);
-    const paintKey = `${it.media ?? "-"}|${it.fit}|${sp.pan.toFixed(4)}|${media?.kind === "video" || o.frameOf ? o.t : 0}`;
+    const paintKey = `${it.media ?? "-"}|${it.fit}|${sp.pan.toFixed(4)}|${sp.src?.at ?? (media?.kind === "video" ? o.t : 0)}`;
     const r = studio.render({ model: model.id, variant: it.variant, paint: sp.paint, paintKey, rx, ry, rz, landscape: it.landscape, px, glare: it.glare * 0.6 });
     if (!r) return null;
     const k = 1 / r.scale;
-    dw = r.canvas.width * k;
-    dh = r.canvas.height * k;
-    img = r.canvas;
-    box = { x0: cx - dw / 2 + r.bounds.x0 * k, y0: cy - dh / 2 + r.bounds.y0 * k, x1: cx - dw / 2 + r.bounds.x1 * k, y1: cy - dh / 2 + r.bounds.y1 * k };
+    // the device's centre is the square's centre
+    const left = cx - (r.size * k) / 2;
+    const top = cy - (r.size * k) / 2;
+    box = { x0: left + r.bounds.x0 * k, y0: top + r.bounds.y0 * k, x1: left + r.bounds.x1 * k, y1: top + r.bounds.y1 * k };
     hitW = box.x1 - box.x0;
     hitH = box.y1 - box.y0;
     // the 3d render has already turned the device, so it is drawn straight
-    drawWithEffects(c, it, img, cx - dw / 2, cy - dh / 2, dw, dh, box, alpha, pose, cam);
+    drawWithEffects(c, it, r.canvas, left + r.x * k, top + r.y * k, r.canvas.width * k, r.canvas.height * k, box, alpha, pose, cam);
     return { id: it.id, kind: "item", cx: (box.x0 + box.x1) / 2, cy: (box.y0 + box.y1) / 2, w: hitW, h: hitH, rot: 0 };
   }
 

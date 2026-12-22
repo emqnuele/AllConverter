@@ -135,6 +135,17 @@ test("the video editor shortcuts keep working after a control is clicked", async
   await expect(page.getByTitle(/^Clip 2:/)).toBeVisible();
 });
 
+test("the video editor takes a shortcut pressed straight after a click", async ({ page }) => {
+  await page.goto("/video");
+  await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
+  await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
+  await page.getByRole("button", { name: "Colour", exact: true }).click();
+  await page.getByRole("button", { name: /Pocket green/ }).click();
+  await page.keyboard.press("Shift+ArrowRight");
+  await page.keyboard.press("s");
+  await expect(page.getByTitle(/^Clip 2:/)).toBeVisible();
+});
+
 test("the video editor sets the video on a gradient card, zooms in and finds the pauses", async ({ page }) => {
   await page.goto("/video");
   await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "talk.webm"));
@@ -183,9 +194,7 @@ test("the video editor puts the card on a moving background that flows through t
 });
 
 test("auto zoom finds where the action is in a screen recording", async ({ page }) => {
-  // a still white screen where only a small dark pointer moves, near the top left
   const screen = join(WORK, "screen.webm");
-  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=white:size=640x360:rate=25:duration=8", "-f", "lavfi", "-i", "color=black:size=10x14:rate=25", "-filter_complex", "[0][1]overlay=x='40+60*mod(t,2)':y='50+30*mod(t,1.5)':enable='between(t,1,6)':shortest=1", "-c:v", "libvpx-vp9", "-b:v", "200k", "-deadline", "realtime", screen]);
   await page.goto("/video");
   await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(screen);
   await expect(page.getByRole("img", { name: "Preview of the edited video" })).toBeVisible();
@@ -351,6 +360,8 @@ test("a mockup with a screen recording goes over to the video editor", async ({ 
   await page.locator("input[type=file]:not([webkitdirectory])").first().setInputFiles(join(WORK, "screen.webm"));
   await expect(page.getByRole("img", { name: "Mockup preview" })).toBeVisible();
   await page.getByRole("button", { name: "Motion", exact: true }).click();
+  // the handoff is what counts here, and ci draws every frame of the clip without a gpu
+  await page.getByRole("slider", { name: "Length", exact: true }).fill("1");
   await page.getByRole("button", { name: "Open in the video editor" }).click();
   // a failed render leaves an alert on the mockup page; showing its text makes the failure readable
   const alert = page.getByRole("alert").first();

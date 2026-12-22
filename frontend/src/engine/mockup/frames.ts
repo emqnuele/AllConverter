@@ -213,6 +213,8 @@ export interface ScreenSource {
   image: CanvasImageSource;
   w: number;
   h: number;
+  /** when in the clip this picture was decoded from */
+  at?: number;
 }
 
 /** Puts the picture in the screen the way the fit asks; a tall picture slides with `pan`. */

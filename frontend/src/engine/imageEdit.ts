@@ -1151,20 +1151,25 @@ function liquify(c: Canvas, r: Retouch) {
   const bh = y1 - y0;
   if (bw < 2 || bh < 2) return;
   const x = ctx2d(c);
-  let cur = x.getImageData(x0, y0, bw, bh);
+  const img = x.getImageData(x0, y0, bw, bh);
+  const cur = img.data;
+  // a stamp reads pixels it is also moving, so it writes to a copy of the area under the brush, not of the whole stroke
+  const patch = new Uint8ClampedArray((2 * Math.ceil(rad2) + 2) ** 2 * 4);
   const inner = Math.min(0.95, r.hardness / 100);
   const px = [0, 0, 0, 0];
   const k = r.strength / 100;
   for (const s of steps) {
     if (r.kind === "push" && !s.mx && !s.my) continue;
-    const next = new ImageData(new Uint8ClampedArray(cur.data), bw, bh);
     const cx = s.x - x0;
     const cy = s.y - y0;
     const ya = Math.max(0, Math.floor(cy - rad2));
     const yb = Math.min(bh - 1, Math.ceil(cy + rad2));
     const xa = Math.max(0, Math.floor(cx - rad2));
     const xb = Math.min(bw - 1, Math.ceil(cx + rad2));
+    const pw = (xb - xa + 1) * 4;
     for (let yy = ya; yy <= yb; yy++) {
+      const from = (yy * bw + xa) * 4;
+      patch.set(cur.subarray(from, from + pw), (yy - ya) * pw);
       for (let xx = xa; xx <= xb; xx++) {
         const dist = Math.hypot(xx - cx, yy - cy) / rad2;
         if (dist >= 1) continue;
@@ -1182,17 +1187,17 @@ function liquify(c: Canvas, r: Retouch) {
           sx = cx + (xx - cx) * sc;
           sy = cy + (yy - cy) * sc;
         }
-        sampleAt(cur.data, bw, bh, sx, sy, px);
-        const o = (yy * bw + xx) * 4;
-        next.data[o] = px[0]!;
-        next.data[o + 1] = px[1]!;
-        next.data[o + 2] = px[2]!;
-        next.data[o + 3] = px[3]!;
+        sampleAt(cur, bw, bh, sx, sy, px);
+        const o = (yy - ya) * pw + (xx - xa) * 4;
+        patch[o] = px[0]!;
+        patch[o + 1] = px[1]!;
+        patch[o + 2] = px[2]!;
+        patch[o + 3] = px[3]!;
       }
     }
-    cur = next;
+    for (let yy = ya; yy <= yb; yy++) cur.set(patch.subarray((yy - ya) * pw, (yy - ya + 1) * pw), (yy * bw + xa) * 4);
   }
-  x.putImageData(cur, x0, y0);
+  x.putImageData(img, x0, y0);
 }
 
 /** Smudge: a patch of the picture is carried along the stroke, like dragging a finger through wet paint. */
